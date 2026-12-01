@@ -1,0 +1,66 @@
+{
+  "description": "MQTT loopback on ONE ESP32 board: the board publishes and subscribes to the same topics, so the broker sends each message back to it. Unlike the ESP-NOW loopback (inside the chip), every message makes the real trip board → WiFi → broker → board, so this checks the WiFi, the broker address and the MQTT link with a single board. Every second a numbered ping goes out on loop/<device>/ping ({\"seq\":12,\"t\":<its time>}); when it comes back, Debug \"Round trip\" shows {\"seq\":12,\"rtt_ms\":35,\"received\":12,\"lost\":0} (also published, retained, on loop/<device>/stats for watching from the PC) and the LED on GPIO 2 flashes. With no echo for 3 s, Debug says so. Messages by hand: type msg hello in the serial terminal; it comes back in Debug \"Message looped back\". Set up: enter the Firmware broker host in the Device panel (test.mosquitto.org, or your PC's address if Mosquitto runs there), then upload. <device> is this board's Device ID, which keeps the topics its own on a shared broker. Try it first with ▶ Simulate (built-in broker on this PC; the C/C++ timing runs on the board only, so there the pings pass through unchanged).",
+  "flow": {
+    "name": "MQTT loopback (one board)",
+    "nodes": [
+      {"id":"tick","type":"inject","label":"Every second","x":45,"y":40,"config":{"payload":"tick","interval":1000}},
+      {"id":"ping","type":"arduino","label":"Ping (seq, time)","x":260,"y":40,"config":{"vars":"/* Numbers each ping and stamps it with this board's time (ms). */\nunsigned long seq = 0;","setup":"","message":"seq++;\nPING = Json().add(\"seq\", seq).add(\"t\", millis());","loop":""}},
+      {"id":"pingOut","type":"mqtt-out","label":"Radio out: loop/<device>/ping","x":500,"y":40,"name":"PING","config":{"protocol":"mqtt","topic":"loop/{{device}}/ping","retain":"no"}},
+      {"id":"echoIn","type":"mqtt-in","label":"Radio in: loop/<device>/ping","x":45,"y":180,"name":"ECHO","config":{"protocol":"mqtt","topic":"loop/{{device}}/ping"}},
+      {"id":"rtt","type":"arduino","label":"Round trip, lost","x":260,"y":180,"config":{"vars":"/* Pings back from the broker: round trip, how many came back, how many were lost. */\nunsigned long got = 0, lost = 0, lastSeq = 0, lastAt = 0, ledAt = 0;\nbool ledOn = false, warned = false;","setup":"","message":"long seq = (long)jsonNumber(ECHO, \"seq\");\nif (seq > 0) {\n  unsigned long rtt = millis() - (unsigned long)jsonNumber(ECHO, \"t\");\n  got++;\n  if (lastSeq && (unsigned long)seq > lastSeq + 1) lost += seq - lastSeq - 1;  /* a gap: lost pings */\n  lastSeq = seq;\n  lastAt = millis();\n  warned = false;\n  RESULT = Json().add(\"seq\", seq).add(\"rtt_ms\", rtt).add(\"received\", got).add(\"lost\", lost);\n  STATS = Json().add(\"seq\", seq).add(\"rtt_ms\", rtt).add(\"received\", got).add(\"lost\", lost);\n  LED2 = 1;  /* a short flash for each echo */\n  ledAt = millis();\n  ledOn = true;\n}","loop":"if (ledOn && millis() - ledAt >= 80) { ledOn = false; LED2 = 0; }\n/* No echo for 3 s (5 s after start): say so once. */\nif (!warned && millis() > 5000 && millis() - lastAt > 3000) {\n  warned = true;\n  RESULT = \"no echo for 3 s: check WiFi and the Firmware broker host (Device panel)\";\n}"}},
+      {"id":"result","type":"debug","label":"Round trip","x":500,"y":150,"name":"RESULT","config":{}},
+      {"id":"statsOut","type":"mqtt-out","label":"Radio out: loop/<device>/stats","x":500,"y":230,"name":"STATS","config":{"protocol":"mqtt","topic":"loop/{{device}}/stats","retain":"yes"}},
+      {"id":"led","type":"pin-out","label":"LED (GPIO 2)","x":500,"y":310,"name":"LED2","config":{"kind":"led","signal":"on","pin":2,"mode":"level"}},
+      {"id":"looped","type":"debug","label":"Ping looped back","x":260,"y":300,"config":{}},
+      {"id":"msgIn","type":"terminal","label":"Terminal: msg <text>","x":45,"y":420,"config":{"command":"msg"}},
+      {"id":"msgOut","type":"mqtt-out","label":"Radio out: loop/<device>/msg","x":300,"y":420,"config":{"protocol":"mqtt","topic":"loop/{{device}}/msg","retain":"no"}},
+      {"id":"msgBack","type":"mqtt-in","label":"Radio in: loop/<device>/msg","x":45,"y":520,"config":{"protocol":"mqtt","topic":"loop/{{device}}/msg"}},
+      {"id":"msgLog","type":"debug","label":"Message looped back","x":300,"y":520,"config":{}}
+    ],
+    "edges": [
+      {"from":"tick","to":"ping"},
+      {"from":"ping","to":"pingOut"},
+      {"from":"echoIn","to":"rtt"},
+      {"from":"echoIn","to":"looped"},
+      {"from":"rtt","to":"result"},
+      {"from":"rtt","to":"statsOut"},
+      {"from":"rtt","to":"led"},
+      {"from":"msgIn","to":"msgOut"},
+      {"from":"msgBack","to":"msgLog"}
+    ],
+    "parts": [
+      {"id":"part1","type":"led","name":"LED (GPIO 2)","pins":{"pin":2},"config":{"active":"high"}}
+    ]
+  },
+  "tests": [
+    {
+      "name": "1 A ping comes back through the broker within 3 s",
+      "steps": [
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/looped",
+          "match": "any",
+          "value": "",
+          "timeout": 3000
+        }
+      ]
+    },
+    {
+      "name": "2 A message on loop/<device>/msg comes back",
+      "steps": [
+        {
+          "op": "publish",
+          "topic": "loop/{{device}}/msg",
+          "payload": "hello"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/msgLog",
+          "match": "equals",
+          "value": "hello",
+          "timeout": 3000
+        }
+      ]
+    }
+  ]
+}

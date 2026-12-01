@@ -747,7 +747,7 @@ details.advanced > label:first-of-type {
   font-size: 11px;
   color: #42584b;
 }
-/* ▶ Simulate: PUSH and SWITCH on GPIO input boxes. */
+/* â–¶ Simulate: PUSH and SWITCH on GPIO input boxes. */
 .sim-controls {
   display: flex;
   gap: 6px;
@@ -846,6 +846,390 @@ textarea.code.msg-box {
 .log-row.web {
   color: #9a6a2a;
 }
+/* â”€â”€ Design panes (peripherals.js): PERIPHERAL DEVICES | CPU PROGRAM â”€â”€ */
+.design {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.design.swapped {
+  flex-direction: row-reverse;
+}
+.design-pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.design-pane[hidden],
+.design-grip[hidden] {
+  display: none;
+}
+.prog-pane {
+  min-width: 300px;
+}
+.peri-pane {
+  min-width: 220px;
+  background: #eef2ec;
+}
+.design-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--line);
+  background: #f7f9f4;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.design-title {
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  font-size: 10px;
+  color: #2c4a3a;
+}
+.design-sub {
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.design-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+.design-actions button {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+.design-actions button[hidden] {
+  display: none;
+}
+.design-grip {
+  flex: none;
+  width: 7px;
+  cursor: col-resize;
+  background: #dfe7dc;
+  border-left: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+}
+.design-grip:hover,
+.design-grip:focus-visible,
+.design-grip.dragging {
+  background: #9fc28a;
+  outline: none;
+}
+.peri-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background-color: #eef2ec;
+  background-image:
+    linear-gradient(#dde5da 1px, transparent 1px),
+    linear-gradient(90deg, #dde5da 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.peri-stage {
+  position: relative;
+  min-height: 100%;
+}
+.peri-wires {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+/* The floated window: the pane fills it. */
+body.peri-window {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+}
+body.peri-window .peri-pane.floated {
+  flex: 1;
+}
+/* The CPU component: the chip, with a row per pin its parts use. */
+.cpu-block {
+  position: absolute;
+  border: 2px solid #33423a;
+  border-radius: 8px;
+  background: #26332c;
+  color: #e9f1ea;
+  box-shadow: 0 4px 12px #172f2730;
+  user-select: none;
+  padding-bottom: 6px;
+  cursor: pointer;
+}
+.cpu-block:hover {
+  border-color: #9fd3a8;
+}
+/* "Click to make the CPU program" (peripherals.js generateProgram) */
+.cpu-make {
+  margin: 6px 8px 0;
+  padding: 4px 6px;
+  border: 1px dashed #5f7a68;
+  border-radius: 5px;
+  color: #9fd3a8;
+  font-size: 10px;
+  text-align: center;
+}
+.cpu-block:hover .cpu-make {
+  border-style: solid;
+  color: #c3e7aa;
+}
+.cpu-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px 7px;
+  border-bottom: 1px solid #44564b;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+.cpu-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cpu-icon {
+  color: #9fd3a8;
+}
+.cpu-chip {
+  margin-left: auto;
+  color: #a9bcae;
+  font-size: 10px;
+}
+.cpu-empty {
+  padding: 6px 12px;
+  color: #a9bcae;
+  font-size: 11px;
+}
+.cpu-pin {
+  position: relative;
+  min-height: 22px;
+  padding: 3px 14px;
+  font:
+    11px ui-monospace,
+    Consolas,
+    monospace;
+  white-space: nowrap;
+}
+.cpu-pin.in b {
+  color: #8fd6e0;
+}
+.cpu-pin.out b {
+  color: #f2b46b;
+}
+.cpu-pin.clash b {
+  color: #ff8a7a;
+}
+.cpu-dot {
+  position: absolute;
+  top: 50%;
+  width: 9px;
+  height: 9px;
+  margin-top: -4.5px;
+  border: 2px solid #9fb3a5;
+  border-radius: 50%;
+  background: #26332c;
+}
+.cpu-dot.left {
+  left: -6px;
+}
+.cpu-dot.right {
+  right: -6px;
+}
+.in > .cpu-dot.wired {
+  border-color: #2f8a99;
+  background: #8fd6e0;
+}
+.out > .cpu-dot.wired {
+  border-color: #b86b1e;
+  background: #f2b46b;
+}
+.clash > .cpu-dot.wired {
+  border-color: #c4483a;
+  background: #ff8a7a;
+}
+/* A part wired to the CPU (a hardware node of the program). */
+.peri-part {
+  position: absolute;
+  display: block;
+  padding: 7px 12px 6px;
+  border: 1px solid #7c9181;
+  border-top: 4px solid var(--color);
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: 0 3px 7px #172f2710;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.peri-part:hover {
+  box-shadow: 0 3px 10px #172f2730;
+}
+.peri-part.selected {
+  outline: 2px solid #3d8a5f;
+  outline-offset: 1px;
+}
+.peri-part-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.peri-part-title strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.peri-part-icon {
+  color: var(--color);
+}
+.peri-part-kind {
+  margin: 2px 0 4px;
+  color: var(--muted);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.peri-part-pin {
+  position: relative;
+  padding: 1px 0;
+  font:
+    10px ui-monospace,
+    Consolas,
+    monospace;
+  color: #50615a;
+}
+.peri-part.left .peri-part-pin {
+  text-align: right;
+}
+.peri-part-pin.in b {
+  color: #2f8a99;
+}
+.peri-part-pin.out b {
+  color: #b86b1e;
+}
+.peri-part-pin .cpu-dot {
+  background: #fff;
+}
+.peri-part.left .peri-part-pin .cpu-dot.right {
+  right: -18px;
+}
+.peri-part.right .peri-part-pin .cpu-dot.left {
+  left: -18px;
+}
+.peri-wire {
+  stroke-width: 2;
+}
+.peri-wire.in {
+  stroke: #2f8a99;
+}
+.peri-wire.out {
+  stroke: #b86b1e;
+}
+.peri-wire.clash {
+  stroke: #c4483a;
+  stroke-dasharray: 6 4;
+}
+.peri-wire.lit {
+  stroke-width: 4;
+}
+/* Parts can be dragged; the program's hardware nodes (until step 2d) are dashed. */
+.peri-part:not(.program) {
+  cursor: grab;
+  touch-action: none;
+}
+.peri-part.program {
+  border-style: dashed;
+  background: #fbfcf9;
+}
+.peri-part.clash {
+  border-color: #c4483a;
+  box-shadow: 0 0 0 2px #c4483a40;
+}
+.peri-tag {
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: #e3e9df;
+  color: #6b7d70;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+.cpu-builtin {
+  margin: 6px 8px 0;
+  padding: 5px 8px;
+  border-top: 1px dashed #44564b;
+  color: #c9d6cc;
+  font-size: 11px;
+}
+.cpu-builtin-label {
+  display: block;
+  color: #8fa596;
+  font-size: 9px;
+  letter-spacing: 0.8px;
+}
+.part-signals {
+  display: grid;
+  gap: 3px;
+  margin: 4px 0 8px;
+  font:
+    11px ui-monospace,
+    Consolas,
+    monospace;
+}
+.part-signal.in {
+  color: #2f8a99;
+}
+.part-signal.out {
+  color: #b86b1e;
+}
+.part-signal {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+/* "+ Read node" / "in program: TEMP" beside a part's signal. */
+.part-signal button {
+  margin-left: auto;
+  padding: 1px 7px;
+  font: inherit;
+  font-size: 10.5px;
+  border: 1px solid currentColor;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.part-signal button.sig-add {
+  border-style: dashed;
+}
+.part-signal button:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.pin-node-note {
+  font-size: 11.5px;
+  margin: -2px 0 8px;
+}
+#properties .group-label {
+  margin: 14px 0 2px;
+}
+.peri-hint {
+  position: absolute;
+  width: 300px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
 .port {
   position: absolute;
   top: 20px;
@@ -919,6 +1303,17 @@ textarea.code.msg-box {
   font-size: 9px;
   border-radius: 4px;
 }
+/* Web page node: âœŽ HTML opens its editor (a small tab on the node's right). */
+.inject-trigger.html-edit {
+  left: auto;
+  right: -46px;
+  top: 14px;
+  width: auto;
+  height: 18px;
+  padding: 0 5px;
+  font-size: 10px;
+  white-space: nowrap;
+}
 .canvas-caption {
   position: absolute;
   top: 10px;
@@ -977,6 +1372,11 @@ textarea.code.msg-box {
   background: #ecf3e7;
   border-color: #dce7d5;
   margin-left: 5px;
+}
+/* â–¶ Simulate (this PC) beside â–¶ Start real (the board): told apart by colour. */
+.test-button.sim-button {
+  background: #eef0fa;
+  border-color: #d3d8ee;
 }
 .console {
   background: #fff;
@@ -1135,6 +1535,44 @@ textarea.code.msg-box {
   color: #28634d;
   border-bottom: 2px solid #28634d;
 }
+/* Hide / show the right panel (app.js): Â» in its tabs, Â« on the right edge. */
+.inspector-tabs button.inspector-hide {
+  width: 30px;
+  flex-shrink: 0;
+  font-size: 16px;
+  border-left: 1px solid var(--line);
+}
+.inspector-tabs button.inspector-hide:hover {
+  background: #eef5f0;
+  color: #28634d;
+}
+.inspector-show {
+  display: none;
+  flex-shrink: 0;
+  width: 26px;
+  padding: 12px 0;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: #fff;
+  color: #52665b;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  writing-mode: vertical-rl;
+  text-align: start;
+}
+.inspector-show:hover {
+  background: #eef5f0;
+  color: #28634d;
+}
+body.inspector-hidden .inspector,
+body.inspector-hidden .inspector-grip {
+  display: none;
+}
+body.inspector-hidden .inspector-show {
+  display: block;
+}
 #devicePanel,
 #nodePanel {
   padding: 14px;
@@ -1174,8 +1612,82 @@ textarea.code {
 textarea.code:focus {
   border-color: #459577;
 }
+/* C/C++ code with green comments: the text box is clear over a coloured copy of its
+   text (app.js commentColours); the copy takes the box's font and padding. */
+.code-wrap {
+  position: relative;
+}
+.code-wrap > textarea.code {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--ink);
+}
+.code-wrap > textarea.code::selection {
+  background: rgba(69, 149, 119, 0.28);
+}
+.code-wrap > pre.code-view {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  overflow: hidden;
+  white-space: pre;
+  border: solid transparent;
+  background: #fbfcfa;
+  color: var(--ink);
+  pointer-events: none;
+}
+.code-view .code-comment {
+  color: #2e8b3e;
+}
+.code-view .code-keyword {
+  color: #1f5fbf;
+}
 .code-editor .code-inputs {
   margin-top: 0;
+}
+/* HTML (Web page node): tags blue like keywords, attribute names brown, values red. */
+.code-view .code-tag {
+  color: #1f5fbf;
+}
+.code-view .code-attr {
+  color: #9a5b13;
+}
+.code-view .code-string {
+  color: #a3262a;
+}
+/* The HTML editor window: code on the left, preview on the right. */
+.html-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 14px;
+}
+.html-panes > label {
+  min-width: 0;
+}
+.html-editor textarea.html-code {
+  width: 100%;
+  min-height: 55vh;
+  resize: vertical;
+}
+.html-preview-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.html-preview {
+  flex: 1;
+  min-height: 55vh;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+@media (max-width: 900px) {
+  .html-panes {
+    grid-template-columns: 1fr;
+  }
 }
 .chip-card {
   display: flex;
@@ -1256,6 +1768,11 @@ textarea.code:focus {
 }
 .board-svg .cam-box {
   fill: #151515;
+}
+/* Square boards (Luckfox): the frame of each 2-row header. */
+.board-svg .header-frame {
+  fill: #111;
+  stroke: #0b0b0b;
 }
 .board-svg .lens {
   fill: #2c3440;
@@ -1456,6 +1973,26 @@ textarea.code:focus {
 .board-svg .pin-text .who {
   font-weight: 700;
 }
+/* Labels on the board itself (square boards' inner header rows): light on green. */
+.board-svg .pin-text.inside {
+  fill: #e6efe8;
+}
+.board-svg .pin-text.inside .tag.pwm {
+  fill: #ffb36b;
+}
+.board-svg .pin-text.inside .tag.adc {
+  fill: #8fe59a;
+}
+.board-svg .pin-text.inside .tag.sda,
+.board-svg .pin-text.inside .tag.scl {
+  fill: #e0a8ff;
+}
+.board-svg .pin-text.inside .tag.sck,
+.board-svg .pin-text.inside .tag.miso,
+.board-svg .pin-text.inside .tag.mosi,
+.board-svg .pin-text.inside .tag.ss {
+  fill: #9cc3ff;
+}
 .tag-chip {
   font:
     700 10px ui-monospace,
@@ -1586,6 +2123,22 @@ dialog.moved {
 }
 dialog.resized {
   max-height: 95vh;
+}
+/* Board drawing (boardview.js): a floating window that does not block the page,
+   so it stays open and redraws while pins are assigned. */
+dialog.board-dialog {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 15; /* above the panes, below toasts and the build bar */
+  max-height: 85vh;
+  box-shadow: 0 20px 60px #193d3240;
+}
+.board-dialog-content {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 18px;
+  overflow: auto;
 }
 dialog::backdrop {
   background: #193d3230;
@@ -1744,7 +2297,7 @@ select:focus-visible {
   }
 }
 
-/* ── v2: board check, simulator, tests, devices ── */
+/* â”€â”€ v2: board check, simulator, tests, devices â”€â”€ */
 .mono {
   font-family: Consolas, monospace;
   overflow-wrap: anywhere;
@@ -1779,6 +2332,14 @@ label.check {
 label.check input {
   width: auto;
   margin: 0;
+}
+/* A sub-option of the check above it (Use MQTT under WiFi and MQTT). */
+label.check.sub-check {
+  padding-top: 6px;
+  padding-left: 20px;
+}
+label.check.sub-check:has(input:disabled) {
+  opacity: 0.55;
 }
 #runtimeMode {
   width: auto;
@@ -1839,6 +2400,34 @@ label.check input {
 .sim-pin.out,
 .sim-pin.pwm {
   background: #eef5f8;
+}
+.resource-report {
+  margin: 8px 0 12px;
+  font-size: 12px;
+}
+.resource-report > b {
+  display: block;
+  margin-bottom: 4px;
+}
+.resource-row {
+  display: grid;
+  grid-template-columns: 18px 120px 1fr;
+  gap: 6px;
+  padding: 2px 0;
+}
+.resource-row.ok .resource-mark {
+  color: #1f7a4a;
+}
+.resource-row.warn .resource-mark,
+.resource-row.warn .resource-text {
+  color: #9a5b13;
+}
+.resource-row.fail .resource-mark,
+.resource-row.fail .resource-text {
+  color: #b3261e;
+}
+.resource-name {
+  font-weight: 600;
 }
 .size-report {
   display: grid;
@@ -1973,6 +2562,21 @@ table.devices td {
     grid-template-columns: 1fr 1fr;
   }
 }
+.eth-pins {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px 8px;
+  margin-top: 6px;
+}
+.eth-pins input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.eth-pins p {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  font-size: 12px;
+}
 .wifi-saved {
   display: flex;
   align-items: center;
@@ -2046,6 +2650,36 @@ table.devices td {
 }
 .verify-step.skip {
   color: var(--muted);
+}
+/* ðŸ” Test serial port: what the board sent at a step */
+.verify-step pre.serial-sample {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  max-height: 160px;
+  overflow: auto;
+  padding: 6px 8px;
+  background: #101511;
+  color: #d9e6dc;
+  border-radius: 4px;
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+/* The serial link at the top of the check windows */
+.serial-link {
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  font-weight: 600;
+  font-size: 12px;
+}
+.serial-link.on {
+  background: #e7f3e4;
+  color: #2c6b38;
+}
+.serial-link.off {
+  background: #f8e9e9;
+  color: #a32d2d;
 }
 #verifyBoard {
   margin-top: 6px;
@@ -2372,6 +3006,16 @@ label.method small {
 .pin-guide p {
   margin: 4px 0 0;
 }
+/* A pin the board wires for you (ESP8266 A0): text instead of a number box. */
+.pin-fixed {
+  margin-top: 4px;
+  padding: 5px 8px;
+  border: 1px solid #cfe3cf;
+  border-radius: 4px;
+  background: #eef7ee;
+  color: #2c6b38;
+  font-weight: 400;
+}
 /* Ask AI: right-click menu and the right-hand panel tab. */
 .ai-menu {
   position: fixed;
@@ -2502,7 +3146,7 @@ label.method small {
 .clash-mark + .pin-led {
   margin-left: 4px;
 }
-/* Camera node: 🖼 opens the latest picture in a floating window. */
+/* Camera node: ðŸ–¼ opens the latest picture in a floating window. */
 .camera-view {
   position: absolute;
   right: -12px;
@@ -2591,7 +3235,7 @@ label.method small {
   margin: 0;
 }
 
-/* ── Compact top bars: more room for the flow screens ── */
+/* â”€â”€ Compact top bars: more room for the flow screens â”€â”€ */
 header {
   height: 30px;
   padding: 0 14px;
@@ -2628,7 +3272,7 @@ header strong {
   }
 }
 
-/* ── Split screen: upper editor, lower live view (splitview.js) ── */
+/* â”€â”€ Split screen: upper editor, lower live view (splitview.js) â”€â”€ */
 #panes {
   flex: 1;
   min-height: 0;
@@ -2726,7 +3370,7 @@ header strong {
   display: none;
 }
 
-/* ── Console: two monitors, one chip each (consolesplit.js) ── */
+/* â”€â”€ Console: two monitors, one chip each (consolesplit.js) â”€â”€ */
 .log-area {
   display: flex;
   flex-direction: column;
@@ -2791,7 +3435,7 @@ header strong {
   max-width: 460px;
 }
 
-/* ── Link table (linktable.js) ── */
+/* â”€â”€ Link table (linktable.js) â”€â”€ */
 dialog.wide {
   width: min(1180px, 96vw);
   max-height: 86vh;
@@ -2905,6 +3549,12 @@ dialog.wide {
 textarea.field-lines {
   width: 100%;
   font: 12px ui-monospace, monospace;
+}
+textarea.field-mono {
+  white-space: pre;
+  overflow-wrap: normal;
+  overflow-x: auto;
+  tab-size: 2;
 }
 
 /* Split screen: the screen being edited shows a big green dot in its flow tab;
@@ -3048,7 +3698,7 @@ textarea.field-lines {
   font-weight: 600;
 }
 
-/* ── Node help example (nodehelp.js) ── */
+/* â”€â”€ Node help example (nodehelp.js) â”€â”€ */
 .help-button {
   margin-top: 10px;
   border-color: #2563eb;
@@ -3148,7 +3798,81 @@ body.help-mode #flowName {
   white-space: nowrap;
 }
 
-/* ── Real board + PC inputs (USB emulation): yellow boxes and box controls ── */
+/* â”€â”€ Pop-up editor beside a clicked node (app.js openNodePopup) â”€â”€ */
+.node-popup {
+  position: fixed;
+  top: 120px;
+  left: 320px;
+  z-index: 55;
+  width: 400px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 40px);
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 2px solid var(--color, #28634d);
+  border-radius: 10px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
+  resize: both;
+  overflow: hidden;
+}
+.node-popup-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+  background: var(--tint, #eef5f0);
+  border-bottom: 1px solid var(--line);
+  border-left: 5px solid var(--color, #28634d);
+  cursor: move;
+  user-select: none;
+}
+.node-popup-head b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+/* The C/C++ pop-up: one program page, and its syntax check (only when wrong). */
+.node-popup:has(.code-page) {
+  width: 520px;
+}
+.node-popup-body textarea.code-page {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  resize: vertical;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.code-check {
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: #fdecea;
+  color: #a12a1d;
+  font: 12px/1.45 var(--mono, monospace);
+}
+.code-check[hidden] {
+  display: none;
+}
+.node-popup-x {
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  padding: 0 6px;
+}
+.node-popup-body {
+  padding: 4px 14px 14px;
+  overflow: auto;
+}
+.node-popup-body > label:first-of-type {
+  margin-top: 10px;
+}
+
+/* â”€â”€ Real board + PC inputs (USB emulation): yellow boxes and box controls â”€â”€ */
 body.emulating #nodes .flow-node {
   border-color: #e0a800;
   border-left-color: var(--color);
@@ -3212,7 +3936,7 @@ body.emulating #nodes .flow-node.selected {
   white-space: nowrap;
 }
 
-/* ── Servo boxes: robot arm (servoview.js) ── */
+/* â”€â”€ Servo boxes: robot arm (servoview.js) â”€â”€ */
 .servo-view {
   margin-top: 6px;
   text-align: center;
@@ -3353,7 +4077,7 @@ body.emulating #nodes .flow-node.selected {
   pointer-events: none;
 }
 
-/* ── Status display (statusview.js): the I2C display drawn on the Status box ── */
+/* â”€â”€ Status display (statusview.js): the I2C display drawn on the Status box â”€â”€ */
 .flow-node.status-node {
   width: 232px;
 }
@@ -3419,7 +4143,7 @@ body.emulating #nodes .flow-node.selected {
   text-align: center;
 }
 
-/* Serial monitor (Console → Simulation, real board) */
+/* Serial monitor (Console â†’ Simulation, real board) */
 .serial-mon {
   display: flex;
   flex-direction: column;
@@ -3442,6 +4166,14 @@ body.emulating #nodes .flow-node.selected {
 .mon-bar select {
   width: auto;
   font-size: 11px;
+}
+.mon-quick {
+  display: inline-flex;
+  gap: 4px;
+}
+.mon-cmd {
+  font: 11px ui-monospace, monospace;
+  padding: 2px 8px;
 }
 .mon-state {
   margin-left: auto;
@@ -3632,6 +4364,12 @@ body.emulating #nodes .flow-node.selected {
   display: block;
   font-size: 12px;
 }
+/* Each example's fixed number (examples/numbers.json), in green: "example #17". */
+.example-no {
+  color: #1e8e4e;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 .palette .example-item .muted {
   margin: 0;
 }
@@ -3645,6 +4383,31 @@ body.emulating #nodes .flow-node.selected {
 .example-item.other-board {
   opacity: 0.6;
 }
+/* Examples of one pane: Peripheral devices | CPU program */
+.example-sides {
+  display: flex;
+  margin: 8px 0 4px;
+  border: 1px solid #b9c7bd;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.example-side {
+  flex: 1;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 0;
+  background: white;
+  font-size: 11px;
+  color: var(--muted);
+}
+.example-side + .example-side {
+  border-left: 1px solid #b9c7bd;
+}
+.example-side[aria-selected="true"] {
+  background: var(--green);
+  color: white;
+  font-weight: 700;
+}
 .example-check {
   display: flex;
   gap: 6px;
@@ -3654,7 +4417,7 @@ body.emulating #nodes .flow-node.selected {
   color: var(--muted);
 }
 
-/* ── Serial connection badge, centre of the top bar ── */
+/* â”€â”€ Serial connection badge, centre of the top bar â”€â”€ */
 header {
   position: relative;
 }
@@ -3693,6 +4456,20 @@ header {
   background: #e8f5ec;
   color: #1d6b3f;
 }
+.serial-badge-off {
+  flex: none;
+  margin-left: 2px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid #9fcfae;
+  background: #fff;
+  color: #8a2b22;
+  font-size: 11px;
+}
+.serial-badge-off:hover {
+  background: #fbe9e7;
+  border-color: #d9958d;
+}
 .serial-badge.on .serial-badge-dot {
   background: #2e9e57;
   box-shadow: 0 0 0 3px #2e9e5733;
@@ -3703,4 +4480,317 @@ header {
     transform: none;
     max-width: 45vw;
   }
+}
+
+/* Linux board (Luckfox) upload dialog */
+.linux-fields { display: flex; gap: 12px; flex-wrap: wrap; margin: 8px 0; }
+.linux-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.9em; }
+.linux-field input { min-width: 180px; }
+.linux-state { border: 1px solid var(--line, #ccc); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
+.linux-state p { margin: 4px 0 0; }
+.linux-state.pass { border-color: #2e8b57; }
+.linux-state.fail, .linux-state .fail { border-color: #c0392b; color: #c0392b; }
+.linux-state.warn { border-color: #d4a017; }
+.linux-setup { margin-top: 12px; }
+.linux-setup summary { cursor: pointer; font-weight: 600; }
+.linux-setup .linux-field { margin: 8px 0; }
+.linux-ri { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line, #d6dde5); }
+.linux-ri-link { font-weight: 600; }
+.linux-ri-link:not([href]) { opacity: 0.5; cursor: not-allowed; }
+.linux-ri p { margin: 4px 0 0; }
+.ri-panel { margin: 8px 0; }
+.ri-state { font-weight: 600; }
+.ri-state.pass { color: #2e8b57; }
+.ri-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.ri-where { font-size: 12px; word-break: break-all; white-space: pre-line; }
+.ri-head { margin: 18px 0 4px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 15px; }
+.ri-where.warn, .ri-state.warn, .ri-note.warn { color: #b35c00; }
+.ri-note { margin-top: 6px; }
+.ri-note.fail { color: #c0392b; }
+.ri-path { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 8px; align-items: center; margin-top: 8px; }
+.ri-path label { grid-column: 1 / -1; font-size: 12px; font-weight: 600; }
+/* Test window (testwindow.js): a floating window, one pane per chip, then tests. */
+dialog.test-dialog {
+  width: min(1100px, 96vw);
+  height: min(760px, 90vh);
+  max-height: 95vh;
+  resize: both;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+dialog.test-dialog:not([open]) {
+  display: none;
+}
+.test-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.test-body > p {
+  margin: 0;
+  font-size: 12px;
+}
+.test-panes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 10px;
+}
+.test-pane,
+.test-scripts {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.test-pane-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.test-pane-head .muted {
+  flex: 1;
+  font-size: 12px;
+}
+.test-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #b9c7bd;
+}
+.test-dot.on {
+  background: #1e8e4e;
+}
+.test-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.test-quick button {
+  font-size: 11px;
+  padding: 2px 7px;
+}
+.test-log {
+  height: 220px;
+  margin: 0;
+  overflow: auto;
+  background: #10201a;
+  color: #d8eadf;
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.test-line {
+  display: flex;
+  gap: 6px;
+}
+.test-line input {
+  flex: 1;
+  font-family: Consolas, monospace;
+}
+.test-script {
+  width: 100%;
+  box-sizing: border-box;
+  font: 12px Consolas, monospace;
+}
+.test-scripts .muted {
+  margin: 0;
+  font-size: 11px;
+}
+.tw-results {
+  margin: 0;
+  padding-left: 4px;
+  list-style: none;
+  font: 12px Consolas, monospace;
+}
+.tw-results .test-pass {
+  color: #1e8e4e;
+}
+.tw-results .test-fail {
+  color: #b3261e;
+}
+.tw-results .test-stop {
+  color: var(--muted);
+}
+
+/* Test window floated into its own browser window (another monitor). */
+body.test-window {
+  margin: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+}
+.test-float-head,
+.test-head-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.test-float-head {
+  justify-content: space-between;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+}
+body.test-window .test-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+body.test-window .test-log {
+  height: 32vh;
+}
+.tw-notice {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #fdecea;
+  color: #b3261e;
+  font-size: 12px;
+}
+/* Upload & Test window: each chip's upload section above its terminal. */
+.test-pane.current {
+  border-color: #1e8e4e;
+  box-shadow: 0 0 0 1px #1e8e4e inset;
+}
+.tw-upload {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed var(--line);
+}
+.tw-upload > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tw-upload p {
+  margin: 0;
+}
+.tw-upload .upload-line {
+  font-size: 12px;
+  color: var(--muted);
+}
+.upload-row {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.upload-row .method-select {
+  flex: 1;
+  min-width: 160px;
+}
+.upload-details summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+}
+.upload-details[open] {
+  max-height: 260px;
+  overflow: auto;
+}
+.upload-details pre {
+  max-height: 180px;
+  overflow: auto;
+}
+.upload-broker summary {
+  cursor: pointer;
+  font-size: 12px;
+}
+
+
+.tw-com {
+  font: 600 12px Consolas, monospace;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: #e3f3ea;
+  color: #1e6b40;
+  border: 1px solid #1e8e4e55;
+}
+
+
+.tw-upstate {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 10px;
+  border: 1px solid currentColor;
+}
+.tw-upstate.busy {
+  color: #8a5a00;
+  background: #fff4d6;
+}
+.tw-upstate.done {
+  color: #1e6b40;
+  background: #e3f3ea;
+}
+.tw-upstate.warn {
+  color: #8a5a00;
+  background: #fff4d6;
+}
+.tw-upstate.fail {
+  color: #b3261e;
+  background: #fdecea;
+}
+/* Quick tests (testwindow.js quickTestsBox): one button per test, results table. */
+.tw-quick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--line);
+}
+.tw-repeat {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+.tw-quick-buttons button.running {
+  background: #fff4d6;
+  border-color: #8a5a00;
+}
+.tw-quick-table {
+  border-collapse: collapse;
+  font: 12px Consolas, monospace;
+  width: 100%;
+}
+.tw-quick-table td {
+  padding: 2px 8px 2px 0;
+  border-bottom: 1px solid #e6ece8;
+  vertical-align: top;
+}
+.tw-quick-table .tw-mark {
+  font-weight: 700;
+}
+.tw-quick-table tr.tw-pass .tw-mark {
+  color: #1e8e4e;
+}
+.tw-quick-table tr.tw-fail .tw-mark,
+.tw-quick-table tr.tw-fail .tw-text {
+  color: #b3261e;
+}
+.tw-quick-table tr.tw-skip {
+  color: var(--muted);
+}
+.tw-quick-table .tw-count {
+  white-space: nowrap;
+}
+.tw-quick .test-pane-head select {
+  width: auto;
+  flex: none;
+}
+.tw-repeat {
+  white-space: nowrap;
 }

@@ -154,3 +154,44 @@ test("browser serial exposes missing API, cancelled chooser and open failures", 
   await assert.rejects(busy.connect(115200), /Close other serial monitors/);
   assert.equal(busy.port, null);
 });
+test("a write that never completes does not keep the port busy: the upload can still close it", async () => {
+  class StuckPort extends MockPort {
+    write(text) {
+      this.sent.push(text); // the driver never calls back
+    }
+  }
+  const monitor = new LocalSerialMonitor(() => {}, StuckPort);
+  await monitor.connect("COM_TEST", 115200);
+  const port = monitor.port;
+  const poll = monitor.send("mf?\n"); // the status poll hangs
+  assert.equal(monitor.busy, true);
+  // The upload closes the monitor while the poll still hangs: it waits a moment, then closes.
+  const closed = await monitor.disconnect();
+  assert.equal(closed.connected, false);
+  assert.equal(port.isOpen, false);
+  await assert.rejects(poll, /writing to the board took longer than 2 s/);
+  assert.equal(monitor.busy, false);
+});
+test("local serial: a disconnect during a slow open waits for it, so an upload gets the port", async () => {
+  let finishOpen;
+  class SlowPort extends MockPort {
+    open(callback) {
+      finishOpen = () => {
+        this.isOpen = true;
+        callback();
+      };
+    }
+  }
+  const monitor = new LocalSerialMonitor(() => {}, SlowPort);
+  const connecting = monitor.connect("COM_TEST", 115200);
+  await new Promise((r) => setTimeout(r, 10));
+  const disconnecting = monitor.disconnect();
+  // The open finishes after the old 1.5 s wait would have given up.
+  setTimeout(() => finishOpen(), 1700);
+  await connecting;
+  const port = monitor.port;
+  await disconnecting;
+  assert.equal(monitor.port, null);
+  assert.equal(port.isOpen, false);
+  assert.equal(monitor.busy, false);
+});

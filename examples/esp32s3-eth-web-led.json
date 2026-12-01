@@ -1,0 +1,145 @@
+{
+  "description": "Waveshare ESP32-S3-ETH: an LED switched from a web page over Ethernet, after Waveshare's demos 06_WiFi_STA (web page, LED on GPIO18) and 10_ETH_DHCP (W5500, address from the router by DHCP). Choose the board \"ESP32-S3 · Waveshare ESP32-S3-ETH / POE-ETH\": the Device panel's LAN connection becomes Ethernet with the onboard W5500 (SCK 13, MISO 12, MOSI 11, CS 14, INT 10, RST 9). Plug the RJ45 into your router or switch and upload over USB-C. The serial monitor prints \"Ethernet connected: <address> (100 Mbps)\" and the page's address; open it on a PC or phone on the same network. The page shows LED ON (green) or LED OFF (red) and switches the LED with its two buttons (Web in \"led\"); it updates every second, so two browsers stay in step. Typing led 1 or led 0 in the serial terminal switches it too. Wiring: an LED with a 220–1 kΩ resistor from GPIO18 (IO18 on the header) to GND. Use MQTT is off, so it uploads without a broker. To use WiFi instead (as in Waveshare's demo), choose WiFi as the LAN connection and enter your network. In the simulator (▶ Start) the page is at /sim/ on this PC.",
+  "flow": {
+    "name": "ESP32-S3-ETH · LED web page over Ethernet",
+    "board": "esp32s3-eth",
+    "mqtt": false,
+    "nodes": [
+      {
+        "id": "page",
+        "type": "web-page",
+        "label": "LED control page",
+        "x": 45,
+        "y": 30,
+        "name": "PAGE",
+        "config": {
+          "path": "/",
+          "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>ESP32-S3-ETH LED Control (GPIO18)</title>\n<style>\n  body { font-family: Arial, sans-serif; text-align: center; background: #f0f0f0; margin: 0; padding: 20px; }\n  h1 { font-size: 24px; }\n  .status { font-size: 2em; margin: 20px auto; padding: 10px; border-radius: 5px; color: #fff; max-width: 360px; }\n  .on { background: green; }\n  .off { background: red; }\n  .unknown { background: #888; }\n  button { font-size: 1.2em; padding: 10px 20px; color: #fff; border: 0; border-radius: 5px; margin: 6px; cursor: pointer; }\n  .link-on { background: green; }\n  .link-off { background: red; }\n  .net { color: #555; font-size: 14px; margin-top: 24px; }\n  .net.lost { color: #c0392b; }\n</style>\n</head>\n<body>\n<h1>ESP32-S3-ETH LED Control (GPIO18)</h1>\n<div id=\"status\" class=\"status unknown\">…</div>\n<button class=\"link-on\" onclick=\"setLed(1)\">Turn LED ON</button>\n<button class=\"link-off\" onclick=\"setLed(0)\">Turn LED OFF</button>\n<div id=\"net\" class=\"net\">Served by the board over Ethernet.</div>\n<script>\n// GET api: every Web out value as JSON. POST api/led: a value for the Web in node \"led\";\n// the board answers with every Web out value, so the page updates at once.\nfunction show(v) {\n  if (v.led == null) return;\n  const on = String(v.led) === \"1\";\n  const s = document.getElementById(\"status\");\n  s.textContent = on ? \"LED ON\" : \"LED OFF\";\n  s.className = \"status \" + (on ? \"on\" : \"off\");\n}\nfunction online(ok) {\n  const n = document.getElementById(\"net\");\n  n.textContent = ok ? \"Served by the board over Ethernet.\" : \"No answer from the board: is its cable plugged in?\";\n  n.className = ok ? \"net\" : \"net lost\";\n}\nasync function poll() {\n  try { show(await (await fetch(\"api\")).json()); online(true); } catch (e) { online(false); }\n}\nasync function setLed(on) {\n  try {\n    const r = await fetch(\"api/led\", { method: \"POST\", headers: { \"Content-Type\": \"application/json\" }, body: JSON.stringify(on) });\n    show(await r.json());\n    online(true);\n  } catch (e) { online(false); }\n}\npoll();\nsetInterval(poll, 1000);\n</script>\n</body>\n</html>"
+        }
+      },
+      {
+        "id": "webLed",
+        "type": "web-in",
+        "label": "Web: set LED",
+        "x": 45,
+        "y": 160,
+        "config": {
+          "name": "led"
+        }
+      },
+      {
+        "id": "termLed",
+        "type": "terminal",
+        "label": "Terminal: led 1|0",
+        "x": 45,
+        "y": 270,
+        "config": {
+          "command": "led"
+        }
+      },
+      {
+        "id": "led",
+        "type": "pin-out",
+        "label": "LED (GPIO 18)",
+        "x": 300,
+        "y": 160,
+        "name": "OUT18",
+        "config": {
+          "kind": "led",
+          "signal": "on",
+          "pin": 18,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "ledState",
+        "type": "web-out",
+        "label": "Web: led",
+        "x": 300,
+        "y": 270,
+        "config": {
+          "name": "led"
+        }
+      },
+      {
+        "id": "ledLog",
+        "type": "debug",
+        "label": "LED",
+        "x": 540,
+        "y": 270,
+        "config": {}
+      }
+    ],
+    "edges": [
+      {
+        "from": "webLed",
+        "to": "led"
+      },
+      {
+        "from": "webLed",
+        "to": "ledState"
+      },
+      {
+        "from": "termLed",
+        "to": "led"
+      },
+      {
+        "from": "termLed",
+        "to": "ledState"
+      },
+      {
+        "from": "ledState",
+        "to": "ledLog"
+      }
+    ],
+    "parts": [
+      {
+        "id": "part1",
+        "type": "led",
+        "name": "LED (GPIO 18)",
+        "pins": {
+          "pin": 18
+        },
+        "config": {
+          "active": "high"
+        }
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "1 The terminal command led 1 switches the LED on",
+      "steps": [
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/cmd",
+          "payload": "led 1"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/ledLog",
+          "match": "equals",
+          "value": "1",
+          "timeout": 3000
+        }
+      ]
+    },
+    {
+      "name": "2 led 0 switches it off again",
+      "steps": [
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/cmd",
+          "payload": "led 0"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/ledLog",
+          "match": "equals",
+          "value": "0",
+          "timeout": 3000
+        }
+      ]
+    }
+  ]
+}

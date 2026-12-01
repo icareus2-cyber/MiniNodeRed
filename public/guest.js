@@ -52,7 +52,13 @@ async function guestApi(url, body, verb) {
   if (one && verb === "GET") {
     const doc = flows()[decodeURIComponent(one[1])];
     if (!doc) throw Object.assign(Error("Flow not found in this browser."), { status: 404 });
-    return doc;
+    // Saved before the peripheral split: the server converts its hardware nodes.
+    if (!doc.nodes?.some((n) => catalog[n.type]?.toPart)) return doc;
+    try {
+      return { ...(await api("validate", doc)), id: doc.id, updated: doc.updated };
+    } catch {
+      return doc;
+    }
   }
   if (one && verb === "DELETE") {
     const all = flows();

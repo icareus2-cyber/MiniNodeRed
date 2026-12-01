@@ -1,0 +1,31 @@
+{
+  "description": "Luckfox Pico Ultra W · Blink an LED on GPIO 42 (left header pin 8). Wire: GPIO 42 → 330 Ω resistor → LED long leg; LED short leg → GND (left header pin 9). A Pulse train switches the LED on for 500 ms and off for 500 ms, forever. Press Upload: the flow goes to the board over SSH and its Microflow runtime runs it with the real pin (the first time, set the board up in the Upload dialog). The Luckfox's GPIOs are 3.3 V. Without the wiring, press ▶ Start to watch it in the simulator.",
+  "flow": {
+    "name": "Luckfox · Blink (GPIO 42)",
+    "board": "luckfox-pico-ultra-w",
+    "nodes": [
+      {"id":"blink","type":"pulse-train","label":"Blink 500/500 ms","x":45,"y":40,"config":{"high":500,"low":500,"count":0,"delay":0}},
+      {"id":"led","type":"pin-out","label":"LED (GPIO 42)","x":260,"y":40,"name":"LED42","config":{"kind":"led","signal":"on","pin":42,"mode":"level"}},
+      {"id":"blinkLog","type":"debug","label":"Blink","x":260,"y":150,"config":{}},
+      {"id":"blinkScope","type":"test-scope","label":"Blink signal","x":475,"y":40,"config":{"window":5}}
+    ],
+    "edges": [
+      {"from":"blink","to":"led"},
+      {"from":"blink","to":"blinkLog"},
+      {"from":"blink","to":"blinkScope"}
+    ],
+    "parts": [
+      {"id":"part1","type":"led","name":"LED (GPIO 42)","pins":{"pin":42},"config":{"active":"high"}}
+    ]
+  },
+  "tests": [
+    {
+      "name": "1 LED goes on and off about every 500 ms",
+      "steps": [
+        {"op":"expect","topic":"microflow/{{device}}/debug/blinkLog","match":"equals","value":"1","timeout":1500},
+        {"op":"expect","topic":"microflow/{{device}}/debug/blinkLog","match":"equals","value":"0","timeout":1200},
+        {"op":"expect","topic":"microflow/{{device}}/debug/blinkLog","match":"equals","value":"1","timeout":1200}
+      ]
+    }
+  ]
+}

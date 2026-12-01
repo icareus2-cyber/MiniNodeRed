@@ -1,0 +1,161 @@
+{
+  "description": "Waveshare ESP32-S3-ETH: the onboard RGB LED (WS2812 on GPIO 21), after Waveshare's demo 02_RGB_LED, plus a web page over Ethernet to choose its colour. At start the C/C++ node Colour show plays Waveshare's sequence: red, green and blue for a second each, then white, red and blue each flashing 10 times (50 ms on, 100 ms off), again and again, at brightness 50 of 255 as in the demo. The page (Ethernet: plug the RJ45 into your router; the serial monitor prints its address) sets a colour with its buttons or the colour picker, which stops the show and holds that colour; ▶ Colour show starts it again; the slider sets the brightness. The LED is an RGB LED part (Peripheral devices) on GPIO 21, written by the Write pin node RGB21: send it red, #ff8000, 255,128,0, off, or JSON such as {\"brightness\":80}. Typing rgb blue (or rgb #00ff80, rgb off) in the serial terminal sets the colour too. For a WS2812 strip, wire its DIN to a free pin and set the number of LEDs in the part; 3:red then sets LED 3 only. The Adafruit NeoPixel library is installed on the first build. In the simulator (▶ Start) the C/C++ show does not run (C/C++ runs on the board only), but the page and the terminal set the colour, shown in the log.",
+  "flow": {
+    "name": "ESP32-S3-ETH · RGB LED colour show and web page",
+    "board": "esp32s3-eth",
+    "mqtt": false,
+    "nodes": [
+      {
+        "id": "page",
+        "type": "web-page",
+        "label": "RGB LED page",
+        "x": 45,
+        "y": 30,
+        "name": "PAGE",
+        "config": {
+          "path": "/",
+          "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>ESP32-S3-ETH RGB LED</title>\n<style>\n  body { font-family: Arial, sans-serif; text-align: center; background: #f0f0f0; margin: 0; padding: 20px; color: #222; }\n  h1 { font-size: 24px; }\n  #swatch { width: 120px; height: 120px; border-radius: 50%; margin: 16px auto; border: 4px solid #fff; box-shadow: 0 2px 8px #0003; background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }\n  #state { font-size: 18px; min-height: 24px; }\n  .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 12px auto; max-width: 460px; }\n  button { font-size: 16px; padding: 10px 16px; border: 0; border-radius: 6px; color: #fff; cursor: pointer; }\n  input[type=color] { width: 60px; height: 44px; border: 0; background: none; cursor: pointer; }\n  input[type=range] { width: 220px; }\n  .net { color: #555; font-size: 14px; margin-top: 20px; }\n  .net.lost { color: #c0392b; }\n</style>\n</head>\n<body>\n<h1>ESP32-S3-ETH RGB LED (GPIO 21)</h1>\n<div id=\"swatch\"></div>\n<div id=\"state\">…</div>\n<div class=\"row\">\n  <button style=\"background:#d32f2f\" onclick=\"setColor('red')\">Red</button>\n  <button style=\"background:#2e7d32\" onclick=\"setColor('green')\">Green</button>\n  <button style=\"background:#1565c0\" onclick=\"setColor('blue')\">Blue</button>\n  <button style=\"background:#9e9e9e\" onclick=\"setColor('white')\">White</button>\n  <button style=\"background:#333\" onclick=\"setColor('off')\">Off</button>\n</div>\n<div class=\"row\">\n  <label>Any colour <input type=\"color\" id=\"pick\" value=\"#ff8000\" onchange=\"setColor(this.value)\"></label>\n  <button style=\"background:#6a1b9a\" onclick=\"setColor('show')\">▶ Colour show</button>\n</div>\n<div class=\"row\">\n  <label>Brightness <input type=\"range\" id=\"bright\" min=\"0\" max=\"255\" value=\"50\" onchange=\"setBrightness(this.value)\"></label> <span id=\"brightValue\">50</span>\n</div>\n<div id=\"net\" class=\"net\">Served by the board over Ethernet.</div>\n<script>\n// GET api: every Web out value. POST api/<name>: a value for the Web in node <name>.\nconst $ = (id) => document.getElementById(id);\nfunction show(v) {\n  if (v.color == null) return;\n  const c = String(v.color);\n  const rainbow = \"conic-gradient(red, yellow, lime, cyan, blue, magenta, red)\";\n  const named = { red: \"#ff0000\", green: \"#00ff00\", blue: \"#0000ff\", white: \"#ffffff\", off: \"#000000\" };\n  $(\"swatch\").style.background = c === \"show\" ? rainbow : named[c] || c;\n  $(\"state\").textContent = c === \"show\" ? \"Colour show (as Waveshare's RGB_LED demo)\" : \"Colour: \" + c;\n}\nfunction online(ok) {\n  $(\"net\").textContent = ok ? \"Served by the board over Ethernet.\" : \"No answer from the board: is its cable plugged in?\";\n  $(\"net\").className = ok ? \"net\" : \"net lost\";\n}\nasync function post(name, value) {\n  try {\n    const r = await fetch(\"api/\" + name, { method: \"POST\", headers: { \"Content-Type\": \"application/json\" }, body: JSON.stringify(value) });\n    show(await r.json());\n    online(true);\n  } catch (e) { online(false); }\n}\nconst setColor = (c) => post(\"color\", c);\nfunction setBrightness(b) { $(\"brightValue\").textContent = b; post(\"brightness\", JSON.stringify({ brightness: Number(b) })); }\nasync function poll() {\n  try { show(await (await fetch(\"api\")).json()); online(true); } catch (e) { online(false); }\n}\npoll();\nsetInterval(poll, 1000);\n</script>\n</body>\n</html>"
+        }
+      },
+      {
+        "id": "webColor",
+        "type": "web-in",
+        "label": "Web: color",
+        "x": 45,
+        "y": 160,
+        "name": "PICK",
+        "config": {
+          "name": "color"
+        }
+      },
+      {
+        "id": "show",
+        "type": "arduino",
+        "label": "Colour show",
+        "x": 300,
+        "y": 160,
+        "name": "SHOW",
+        "config": {
+          "vars": "/* Waveshare's RGB_LED demo for one LED: red, green, blue (1 s each), then white,\n   red and blue each flashing 10 times (50 ms on, 100 ms off), again and again. */\nconst char* const WIPE[] = {\"#ff0000\", \"#00ff00\", \"#0000ff\"};\nconst char* const CHASE[] = {\"#7f7f7f\", \"#7f0000\", \"#00007f\"};\nconst int STEPS = 3 + 3 * 10 * 2;\nint step = 0;\nunsigned long last = 0, wait = 0;\nbool playing = true;  /* false: the page chose a colour */",
+          "setup": "",
+          "message": "/* From the page (Web in \"color\"): a colour holds it; \"show\" starts the show again. */\nif (value == \"show\") {\n  playing = true;\n  step = 0;\n  wait = 0;\n} else {\n  playing = false;\n  RGB21 = value;\n}\nCOLOR = value;",
+          "loop": "if (playing && millis() - last >= wait) {\n  last = millis();\n  String c;\n  if (step < 3) {\n    c = WIPE[step];\n    wait = 1000;\n  } else {\n    int k = step - 3;\n    bool on = k % 2 == 0;\n    c = on ? CHASE[k / 20] : \"off\";\n    wait = on ? 50 : 100;\n  }\n  step = (step + 1) % STEPS;\n  RGB21 = c;\n}"
+        }
+      },
+      {
+        "id": "rgb",
+        "type": "pin-out",
+        "label": "RGB LED (GPIO 21)",
+        "x": 560,
+        "y": 160,
+        "name": "RGB21",
+        "config": {
+          "kind": "rgbled",
+          "signal": "color",
+          "pin": 21
+        }
+      },
+      {
+        "id": "colorOut",
+        "type": "web-out",
+        "label": "Web: color",
+        "x": 560,
+        "y": 260,
+        "name": "COLOR",
+        "config": {
+          "name": "color"
+        }
+      },
+      {
+        "id": "webBright",
+        "type": "web-in",
+        "label": "Web: brightness",
+        "x": 300,
+        "y": 300,
+        "name": "BRIGHT",
+        "config": {
+          "name": "brightness"
+        }
+      },
+      {
+        "id": "term",
+        "type": "terminal",
+        "label": "Terminal: rgb <colour>",
+        "x": 45,
+        "y": 400,
+        "name": "TERM",
+        "config": {
+          "command": "rgb"
+        }
+      },
+      {
+        "id": "termLog",
+        "type": "debug",
+        "label": "Colour",
+        "x": 300,
+        "y": 430,
+        "config": {}
+      }
+    ],
+    "edges": [
+      {
+        "from": "webColor",
+        "to": "show"
+      },
+      {
+        "from": "show",
+        "to": "rgb"
+      },
+      {
+        "from": "show",
+        "to": "colorOut"
+      },
+      {
+        "from": "webBright",
+        "to": "rgb"
+      },
+      {
+        "from": "term",
+        "to": "rgb"
+      },
+      {
+        "from": "term",
+        "to": "termLog"
+      }
+    ],
+    "parts": [
+      {
+        "id": "part1",
+        "type": "rgbled",
+        "name": "Onboard RGB LED (GPIO 21)",
+        "pins": {
+          "pin": 21
+        },
+        "config": {
+          "count": 1,
+          "order": "GRB",
+          "brightness": 50
+        }
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "1 The terminal command rgb blue sets the colour",
+      "steps": [
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/cmd",
+          "payload": "rgb blue"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/termLog",
+          "match": "equals",
+          "value": "blue",
+          "timeout": 3000
+        }
+      ]
+    }
+  ]
+}

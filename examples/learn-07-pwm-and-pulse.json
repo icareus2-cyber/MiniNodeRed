@@ -3,46 +3,90 @@
   "flow": {
     "name": "Lesson 7 · PWM and Pulse",
     "nodes": [
-      {"id": "bright", "type": "inject", "label": "Brightness %", "x": 45, "y": 40, "config": {"payload": "50", "interval": 0}},
-      {"id": "duty", "type": "scale", "label": "% → duty 0–255", "x": 240, "y": 40, "config": {"inMin": 0, "inMax": 100, "outMin": 0, "outMax": 255, "decimals": 0, "clamp": "yes"}},
-      {"id": "dimmer", "type": "pwm-write", "label": "Dimmer (GPIO 13)", "x": 435, "y": 40, "config": {"pin": 13}},
-      {"id": "dutyLog", "type": "debug", "label": "Duty", "x": 435, "y": 125, "config": {}},
-      {"id": "chime", "type": "test-button", "label": "Chime button", "x": 45, "y": 300, "config": {}},
-      {"id": "pulse", "type": "pulse", "label": "1 s pulse (GPIO 14)", "x": 240, "y": 300, "config": {"pin": 14, "width": 1000, "active": "high", "retrigger": "ignore", "fromPayload": "no"}},
-      {"id": "pulseLog", "type": "debug", "label": "Chime", "x": 435, "y": 300, "config": {}},
-      {"id": "pulseScope", "type": "test-scope", "label": "Chime signal", "x": 435, "y": 385, "config": {"window": 5}}
+      {"id":"bright","type":"inject","label":"Brightness %","x":45,"y":40,"config":{"payload":"50","interval":0}},
+      {"id":"duty","type":"scale","label":"% → duty 0–255","x":240,"y":40,"config":{"inMin":0,"inMax":100,"outMin":0,"outMax":255,"decimals":0,"clamp":"yes"}},
+      {"id":"dimmer","type":"pin-out","label":"Dimmer (GPIO 13)","x":435,"y":40,"name":"PWM13","config":{"kind":"led","signal":"brightness","pin":13}},
+      {"id":"dutyLog","type":"debug","label":"Duty","x":435,"y":125,"config":{}},
+      {"id":"chime","type":"test-button","label":"Chime button","x":45,"y":300,"config":{}},
+      {"id":"pulse","type":"pin-out","label":"1 s pulse (GPIO 14)","x":240,"y":300,"name":"PULSE14","config":{"kind":"led","signal":"on","pin":14,"mode":"pulse","width":1000,"retrigger":"ignore","fromPayload":"no"}},
+      {"id":"pulseLog","type":"debug","label":"Chime","x":435,"y":300,"config":{}},
+      {"id":"pulseScope","type":"test-scope","label":"Chime signal","x":435,"y":385,"config":{"window":5}}
     ],
     "edges": [
-      { "from": "bright", "to": "duty" },
-      { "from": "duty", "to": "dimmer" },
-      { "from": "duty", "to": "dutyLog" },
-      { "from": "chime", "to": "pulse" },
-      { "from": "pulse", "to": "pulseLog" },
-      { "from": "pulse", "to": "pulseScope" }
+      {"from":"bright","to":"duty"},
+      {"from":"duty","to":"dimmer"},
+      {"from":"duty","to":"dutyLog"},
+      {"from":"chime","to":"pulse"},
+      {"from":"pulse","to":"pulseLog"},
+      {"from":"pulse","to":"pulseScope"}
+    ],
+    "parts": [
+      {"id":"part1","type":"led","name":"Dimmer (GPIO 13)","pins":{"pin":13},"config":{"active":"high"}},
+      {"id":"part2","type":"led","name":"1 s pulse (GPIO 14)","pins":{"pin":14},"config":{"active":"high"}}
     ]
   },
   "tests": [
     {
       "name": "1 50 % brightness is duty 128",
       "steps": [
-        {"op": "publish", "topic": "microflow/{{device}}/inject/bright", "payload": "50"},
-        {"op": "expect", "topic": "microflow/{{device}}/debug/dutyLog", "match": "equals", "value": "128", "timeout": 3000}
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/inject/bright",
+          "payload": "50"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/dutyLog",
+          "match": "equals",
+          "value": "128",
+          "timeout": 3000
+        }
       ]
     },
     {
       "name": "2 100 % brightness is duty 255",
       "steps": [
-        {"op": "publish", "topic": "microflow/{{device}}/inject/bright", "payload": "100"},
-        {"op": "expect", "topic": "microflow/{{device}}/debug/dutyLog", "match": "equals", "value": "255", "timeout": 3000}
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/inject/bright",
+          "payload": "100"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/dutyLog",
+          "match": "equals",
+          "value": "255",
+          "timeout": 3000
+        }
       ]
     },
     {
       "name": "3 The pulse ends by itself after 1 s",
       "steps": [
-        {"op": "publish", "topic": "microflow/{{device}}/inject/chime", "payload": "1"},
-        {"op": "expect", "topic": "microflow/{{device}}/debug/pulseLog", "match": "equals", "value": "1", "timeout": 3000},
-        {"op": "expect-none", "topic": "microflow/{{device}}/debug/pulseLog", "timeout": 800},
-        {"op": "expect", "topic": "microflow/{{device}}/debug/pulseLog", "match": "equals", "value": "0", "timeout": 700}
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/inject/chime",
+          "payload": "1"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/pulseLog",
+          "match": "equals",
+          "value": "1",
+          "timeout": 3000
+        },
+        {
+          "op": "expect-none",
+          "topic": "microflow/{{device}}/debug/pulseLog",
+          "timeout": 800
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/pulseLog",
+          "match": "equals",
+          "value": "0",
+          "timeout": 700
+        }
       ]
     }
   ]

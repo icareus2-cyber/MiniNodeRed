@@ -30,18 +30,27 @@ class BrowserSerialMonitor {
     if (this.port) throw Error("Disconnect serial first.");
     // requestPort must be called directly from the user's click, before awaiting other work.
     const port = known || (await this.serial.requestPort());
+    // A port another monitor of this page has open (the 🧪 Test window).
+    if (this.isHeld?.(port))
+      throw Error("That port is open in the 🧪 Test window: use it there, or click Disconnect in its pane first.");
+    const options = { baudRate, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" };
     try {
-      await port.open({
-        baudRate,
-        dataBits: 8,
-        stopBits: 1,
-        parity: "none",
-        flowControl: "none",
-      });
+      await port.open(options);
     } catch (error) {
-      throw Error(
-        `Cannot open the browser serial port: ${error.message}. Close other serial monitors and retry.`,
-      );
+      // Still marked open in this tab (e.g. an upload's connection whose board
+      // restarted, which Windows has let go): close it, then open it again.
+      let again = null;
+      if (error.name === "InvalidStateError" || /already open/i.test(error.message)) {
+        await port.close().catch(() => {});
+        again = await port.open(options).then(() => null, (e) => e);
+        if (!again) error = null;
+      }
+      if (error)
+        throw Error(
+          again
+            ? `Cannot open the browser serial port: this page still holds it from an earlier connection (${again.message}). Reload the page (F5), then Connect serial.`
+            : `Cannot open the browser serial port: ${error.message}. Close other serial monitors and retry.`,
+        );
     }
     // The chip's own USB (Espressif VID 0x303A, TinyUSB) passes
     // data only while DTR is on and has no reset line. 0x1001 (USB-Serial-JTAG)

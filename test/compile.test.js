@@ -159,6 +159,10 @@ const compile = (fw) => {
   );
   fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, "sketch.ino"), fw.source);
+  // Libraries outside the cores (screens, broker, sensors): the IDE installs them on
+  // the first compile, so the test does too.
+  if (fw.libraries?.length)
+    spawnSync(cli, ["lib", "install", ...fw.libraries], { encoding: "utf8" });
   const run = spawnSync(cli, ["compile", "--fqbn", fw.fqbn, dir], {
     encoding: "utf8",
     maxBuffer: 1 << 24,
@@ -192,6 +196,57 @@ for (const [board, adc] of [
         );
       },
     );
+// Freenove ESP32-S3 WROOM CAM: the camera example (with and without MQTT) and every
+// node on the pins the camera leaves free.
+const freenoveSettings = { board: "freenove-s3cam", ssid: "net", password: "pw", host: "broker.local", otaKeys: keys };
+for (const [name, options] of [
+  ["camera example, no MQTT (as shipped)", { profile: "debug", ota: false, mqtt: false }],
+  ["camera example, MQTT + OTA", { profile: "debug", ota: true, mqtt: true }],
+  ["camera example, release + OTA", { profile: "release", ota: true, mqtt: true }],
+])
+  test(
+    `Freenove S3 ${name} compiles`,
+    { skip: !cli && "set ARDUINO_CLI to compile", timeout: 600000 },
+    () => {
+      const flow = structuredClone(require("../examples/freenove-s3-camera.json").flow);
+      const fw = build(flow, { ...freenoveSettings, ...options });
+      if (fw.libraries.length) spawnSync(cli, ["lib", "install", ...fw.libraries], { encoding: "utf8" });
+      const size = compile(fw);
+      console.log(`# freenove-s3cam ${name}: flash ${size.flash.used} B, RAM ${size.ram.used} B`);
+    },
+  );
+// The web page example: WiFi, Ethernet (W5500), and Ethernet with MQTT + OTA.
+const ethPins = { cs: 1, irq: -1, rst: -1, sck: 47, miso: 21, mosi: 14 };
+for (const [name, options] of [
+  ["WiFi (as shipped)", { profile: "debug", ota: false, mqtt: false }],
+  ["Ethernet W5500", { profile: "debug", ota: false, mqtt: false, link: "ethernet", eth: ethPins }],
+  // Fills the N8R8's 1.25 MB slot: without dev mode (about 17 KB), as the server's
+  // compile() then builds it.
+  ["Ethernet W5500 + MQTT + OTA", { profile: "debug", ota: true, mqtt: true, link: "ethernet", eth: ethPins, devMode: false }],
+  ["Ethernet W5500 release", { profile: "release", ota: false, mqtt: false, link: "ethernet", eth: ethPins }],
+])
+  test(
+    `Freenove S3 web page example, ${name}, compiles`,
+    { skip: !cli && "set ARDUINO_CLI to compile", timeout: 600000 },
+    () => {
+      const flow = structuredClone(require("../examples/esp32s3-web-page.json").flow);
+      const fw = build(flow, { ...freenoveSettings, ...options });
+      const size = compile(fw);
+      console.log(`# freenove-s3cam web page ${name}: flash ${size.flash.used} B, RAM ${size.ram.used} B`);
+    },
+  );
+test(
+  "every node firmware compiles for the Freenove S3 (debug + OTA)",
+  { skip: !cli && "set ARDUINO_CLI to compile", timeout: 600000 },
+  () => {
+    const flow = everyNode(1);
+    const pins = { btn: 14, rd: 21, wr: 2, pwm: 47, shot: 38 };
+    for (const n of flow.nodes) if (pins[n.id] !== undefined) n.config.pin = pins[n.id];
+    const fw = build(flow, { ...freenoveSettings, username: "u", mqttPassword: "p", profile: "debug", ota: true });
+    const size = compile(fw);
+    console.log(`# freenove-s3cam every node: flash ${size.flash.used} B, RAM ${size.ram.used} B`);
+  },
+);
 // The TTGO T-Display example also needs the Adafruit ST7789 + GFX libraries.
 for (const profile of ["debug", "release"])
   test(
@@ -254,6 +309,7 @@ for (const [board, adc, profile] of [
         require("../examples/web-and-terminal.json").flow,
       );
       flow.nodes.find((n) => n.id === "light").config.pin = adc;
+      flow.parts.find((p) => p.type === "potentiometer").pins.pin = adc; // the wired part moves too
       const fw = build(flow, {
         board,
         ssid: "n",
@@ -275,7 +331,7 @@ for (const board of ["esp32", "esp32s3", "ttgo-t-display"])
     `MQTT broker board firmware compiles for ${board}`,
     { skip: !cli && "set ARDUINO_CLI to compile", timeout: 600000 },
     () => {
-      const { generate } = require("../lib/brokerfw");
+      const { generate, LIBRARY } = require("../lib/brokerfw");
       const fw = generate({
         board,
         ssid: "net",
@@ -285,6 +341,7 @@ for (const board of ["esp32", "esp32s3", "ttgo-t-display"])
         staticIp: "192.168.1.50",
         gateway: "192.168.1.1",
       });
+      if (!fw.libraries?.length) fw.libraries = [LIBRARY]; // as the server installs it
       const size = compile(fw);
       assert.ok(size.flash.used > 0);
       console.log(`# broker ${board}: flash ${size.flash.used} B`);

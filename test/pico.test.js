@@ -39,7 +39,7 @@ test("board list: Pico, Pico W, Pico 2, Pico 2 W on the rp2040 core", () => {
     assert.equal(b.usbSerial, true);
     assert.ok(b.look.left.includes("GP0:0") && b.look.right.includes("GP28:28"));
   }
-  assert.deepEqual(list.find((b) => b.id === "pico").features, []);
+  assert.deepEqual(list.find((b) => b.id === "pico").features, ["uart"]);
   assert.ok(list.find((b) => b.id === "picow").features.includes("wifi"));
 });
 

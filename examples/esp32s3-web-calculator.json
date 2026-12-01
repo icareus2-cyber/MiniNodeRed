@@ -1,0 +1,70 @@
+{
+  "description": "A web page that exchanges data with the board without reloading: a calculator. The ESP32-S3 serves the page (Web page node) on your LAN. Type two numbers, choose + − × ÷, power or square root, and press one of the two = buttons: one sends the request with fetch(), the other with XMLHttpRequest (open the Web page node with a right-click to read both). The request goes to POST /api/calc as JSON, e.g. {\"a\":6,\"b\":7,\"op\":\"*\"}, into the Web in node \"calc\". The C/C++ node Calculate reads a, b and op with jsonNumber() and jsonText(), does the maths and writes the answer to the Web out node \"result\". The board's reply to the same request is every Web out value, {\"result\":{\"a\":6,\"b\":7,\"op\":\"*\",\"value\":42,\"error\":\"\",\"calls\":1}}, so the answer comes back as the return value of the request. Errors such as dividing by zero come back in \"error\". Works on any ESP32 board: choose yours, enter your WiFi (or Ethernet) in the Device panel and upload; the serial monitor prints the page's address. In the simulator the C/C++ code does not run, so the answer stays empty there.",
+  "flow": {
+    "name": "ESP32-S3 web calculator · fetch and XMLHttpRequest",
+    "board": "freenove-s3cam",
+    "mqtt": false,
+    "nodes": [
+      {
+        "id": "page",
+        "type": "web-page",
+        "label": "Calculator page",
+        "x": 45,
+        "y": 30,
+        "name": "PAGE",
+        "config": {
+          "path": "/",
+          "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>ESP32-S3 calculator</title>\n<style>\n  body { margin: 0; font: 16px system-ui, sans-serif; background: #f3f5f1; color: #1d2a21; }\n  main { max-width: 640px; margin: 24px auto; padding: 0 16px; }\n  h1 { font-size: 21px; margin: 0 0 4px; }\n  .muted { color: #607166; font-size: 14px; }\n  .card { background: #fff; border: 1px solid #d6dfd7; border-radius: 12px; padding: 16px; margin-top: 14px; }\n  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }\n  input, select { font: inherit; padding: 8px; border: 1px solid #b9c7bd; border-radius: 8px; width: 110px; }\n  select { width: auto; }\n  button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid #2f7d4f; background: #e8f3ec; cursor: pointer; }\n  #answer { font-size: 30px; font-variant-numeric: tabular-nums; margin: 6px 0; }\n  .error { color: #b3261e; }\n  table { width: 100%; border-collapse: collapse; font-size: 14px; }\n  td, th { text-align: left; padding: 4px 6px; border-bottom: 1px solid #e3e9e4; }\n  th { color: #607166; font-weight: 600; }\n</style>\n</head>\n<body>\n<main>\n  <h1>Calculator on the ESP32-S3</h1>\n  <p class=\"muted\">The page sends the numbers to the board and shows the answer without reloading:\n    with fetch() or with XMLHttpRequest. The C/C++ node on the board does the maths.</p>\n\n  <section class=\"card\">\n    <div class=\"row\">\n      <input id=\"a\" type=\"number\" value=\"6\" step=\"any\" aria-label=\"First number\">\n      <select id=\"op\" aria-label=\"Operation\">\n        <option value=\"+\">+</option>\n        <option value=\"-\">−</option>\n        <option value=\"*\" selected>×</option>\n        <option value=\"/\">÷</option>\n        <option value=\"pow\">to the power of</option>\n        <option value=\"sqrt\">√ (first number only)</option>\n      </select>\n      <input id=\"b\" type=\"number\" value=\"7\" step=\"any\" aria-label=\"Second number\">\n    </div>\n    <div class=\"row\" style=\"margin-top: 10px\">\n      <button id=\"withFetch\">= with fetch()</button>\n      <button id=\"withXhr\">= with XMLHttpRequest</button>\n    </div>\n    <div id=\"answer\">–</div>\n    <div id=\"detail\" class=\"muted\"></div>\n  </section>\n\n  <section class=\"card\">\n    <table>\n      <thead><tr><th>Request</th><th>Answer</th><th>Sent with</th><th>Time</th></tr></thead>\n      <tbody id=\"history\"></tbody>\n    </table>\n  </section>\n</main>\n<script>\n// The request goes to the Web in node \"calc\" as JSON: {\"a\": 6, \"b\": 7, \"op\": \"*\"}.\n// The board's reply is every Web out value after the flow ran: {\"result\": {...}}.\nconst $ = (id) => document.getElementById(id);\nfunction request() {\n  return { a: Number($(\"a\").value), b: Number($(\"b\").value), op: $(\"op\").value };\n}\n\n// 1. fetch(): returns a promise; await waits for the answer.\nasync function calcWithFetch() {\n  const started = performance.now();\n  try {\n    const reply = await fetch(\"api/calc\", {\n      method: \"POST\",\n      headers: { \"Content-Type\": \"application/json\" },\n      body: JSON.stringify(request()),\n    });\n    if (!reply.ok) throw new Error(\"HTTP \" + reply.status);\n    const values = await reply.json();\n    show(values.result, \"fetch()\", performance.now() - started);\n  } catch (e) {\n    failed(e.message);\n  }\n}\n\n// 2. XMLHttpRequest: the older way; onload runs when the answer arrives.\nfunction calcWithXhr() {\n  const started = performance.now();\n  const xhr = new XMLHttpRequest();\n  xhr.open(\"POST\", \"api/calc\");\n  xhr.setRequestHeader(\"Content-Type\", \"application/json\");\n  xhr.timeout = 5000;\n  xhr.onload = () => {\n    if (xhr.status !== 200) return failed(\"HTTP \" + xhr.status);\n    const values = JSON.parse(xhr.responseText);\n    show(values.result, \"XMLHttpRequest\", performance.now() - started);\n  };\n  xhr.onerror = () => failed(\"no answer from the board\");\n  xhr.ontimeout = () => failed(\"the board took too long\");\n  xhr.send(JSON.stringify(request()));\n}\n\nfunction show(r, how, ms) {\n  if (!r) return failed(\"no result: is the Web out node named result?\");\n  const sign = { \"+\": \"+\", \"-\": \"−\", \"*\": \"×\", \"/\": \"÷\", pow: \"^\", sqrt: \"√\" }[r.op] || r.op;\n  const question = r.op === \"sqrt\" ? \"√\" + r.a : r.a + \" \" + sign + \" \" + r.b;\n  $(\"answer\").textContent = r.error ? r.error : question + \" = \" + r.value;\n  $(\"answer\").className = r.error ? \"error\" : \"\";\n  $(\"detail\").textContent = \"Answered by the board in \" + Math.round(ms) + \" ms · calculation \" + r.calls + \" since it started\";\n  const row = document.createElement(\"tr\");\n  for (const text of [question, r.error || r.value, how, Math.round(ms) + \" ms\"]) {\n    const cell = document.createElement(\"td\");\n    cell.textContent = text;\n    row.append(cell);\n  }\n  $(\"history\").prepend(row);\n}\nfunction failed(why) {\n  $(\"answer\").textContent = \"Error: \" + why;\n  $(\"answer\").className = \"error\";\n}\n$(\"withFetch\").onclick = calcWithFetch;\n$(\"withXhr\").onclick = calcWithXhr;\n</script>\n</body>\n</html>"
+        }
+      },
+      {
+        "id": "calc",
+        "type": "web-in",
+        "label": "Web: calc (request)",
+        "x": 45,
+        "y": 170,
+        "name": "CALC",
+        "config": {
+          "name": "calc"
+        }
+      },
+      {
+        "id": "math",
+        "type": "arduino",
+        "label": "Calculate",
+        "x": 280,
+        "y": 170,
+        "name": "MATH",
+        "config": {
+          "vars": "unsigned long calls = 0;  /* calculations since start */",
+          "setup": "",
+          "loop": "",
+          "message": "/* A request from the page (Web in \"calc\"), e.g. {\"a\": 6, \"b\": 7, \"op\": \"*\"}. */\ndouble a = jsonNumber(CALC, \"a\");\ndouble b = jsonNumber(CALC, \"b\");\nString op = jsonText(CALC, \"op\");\ndouble answer = 0;\nString problem = \"\";\nif (op == \"+\") answer = a + b;\nelse if (op == \"-\") answer = a - b;\nelse if (op == \"*\") answer = a * b;\nelse if (op == \"/\") { if (b == 0) problem = \"cannot divide by zero\"; else answer = a / b; }\nelse if (op == \"pow\") answer = pow(a, b);\nelse if (op == \"sqrt\") { if (a < 0) problem = \"no square root of a negative number\"; else answer = sqrt(a); }\nelse problem = \"unknown operation \" + op;\ncalls++;\n/* The return value: Web out \"result\". The board sends it back as the reply to the\n   page's request, so the page gets it without reloading. */\nRESULT = Json().add(\"a\", a).add(\"b\", b).add(\"op\", op).add(\"value\", answer, 6)\n               .add(\"error\", problem).add(\"calls\", calls);"
+        }
+      },
+      {
+        "id": "result",
+        "type": "web-out",
+        "label": "Web: result (answer)",
+        "x": 515,
+        "y": 170,
+        "name": "RESULT",
+        "config": {
+          "name": "result"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "calc",
+        "to": "math"
+      },
+      {
+        "from": "math",
+        "to": "result"
+      }
+    ],
+    "parts": []
+  },
+  "tests": []
+}

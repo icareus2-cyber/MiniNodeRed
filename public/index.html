@@ -37,6 +37,9 @@
       >
         ⇄
       </button>
+      <button id="remoteInstaller" title="Remote Installer: open or close the board tools app on this PC">
+        🧰
+      </button>
       <button id="settings" title="Settings: language (Node-RED or Arduino)">
         ⚙
       </button>
@@ -50,7 +53,8 @@
         </div>
         <button id="serialBadge" class="serial-badge" type="button">
           <span class="serial-badge-dot"></span
-          ><span class="serial-badge-text">Not connected</span>
+          ><span class="serial-badge-text">Not connected</span
+          ><span class="serial-badge-off" title="Disconnect the serial port" hidden>✕ Disconnect</span>
         </button>
         <div class="header-right">
           <span class="local-dot"></span> LOCAL WORKSPACE
@@ -62,7 +66,7 @@
           <span class="eyebrow">PROJECT</span
           ><input
             id="flowName"
-            value="Workspace monitor"
+            value="Untitled flow"
             aria-label="Flow name"
           /><span id="saveState">Unsaved changes</span
           ><button
@@ -84,6 +88,11 @@
           ><button id="tests" title="MQTT test cases for this flow">
             Tests</button
           ><button
+            id="testWindow"
+            title="Test window: every chip on its own USB port (Web Serial), commands and test scripts across chips"
+          >
+            🧪 Test window</button
+          ><button
             id="deleteSelected"
             class="danger"
             title="Delete the selected node or link"
@@ -104,13 +113,21 @@
               role="tab"
               aria-selected="true"
             >
-              NODE LIBRARY <span id="paletteCount"></span></button
+              NODES <span id="paletteCount"></span></button
+            ><button
+              class="palette-tab"
+              data-tab="parts"
+              role="tab"
+              aria-selected="false"
+              title="Peripheral parts (sensors, buttons, LEDs, motors) for the Peripheral devices pane"
+            >
+              PARTS</button
             ><button
               class="palette-tab"
               data-tab="examples"
               role="tab"
               aria-selected="false"
-              title="Test flows for the selected board, and example flows"
+              title="Examples for the pane you work in: board designs and board tests (Peripheral devices), example flows (CPU program)"
             >
               EXAMPLES
             </button>
@@ -127,13 +144,38 @@
           <p class="muted">Click a node to add it to your flow.</p>
           <div id="palette"></div>
           </div>
-          <div id="examplesPane" hidden>
+          <div id="partsPane" hidden>
             <p class="muted">
-              Click a test to open it for the selected board, then upload it
-              over USB.
+              Click a part to add it to the board: it goes on a free pin that
+              suits it. Change the pin in its Properties.
             </p>
-            <div id="boardTests"></div>
-            <div id="exampleFlows"></div>
+            <div id="partPalette"></div>
+          </div>
+          <div id="examplesPane" hidden>
+            <div class="example-sides" role="tablist" aria-label="Examples for">
+              <button class="example-side" data-side="peripheral" role="tab" aria-selected="false">
+                Peripheral devices
+              </button>
+              <button class="example-side" data-side="program" role="tab" aria-selected="true">
+                CPU program
+              </button>
+            </div>
+            <div id="periExamples" hidden>
+              <p class="muted">
+                Click a design to add its parts to the board (each on its pin
+                when it is free). Board tests open as a new flow for the
+                selected board.
+              </p>
+              <div id="partExamples"></div>
+              <div id="boardTests"></div>
+            </div>
+            <div id="progExamples">
+              <p class="muted">
+                Click an example to open it as a new flow, with the parts its
+                Read pin / Write pin nodes need.
+              </p>
+              <div id="exampleFlows"></div>
+            </div>
           </div>
           <div class="tip">
             <span>✦</span><strong>Small chip. Big ideas.</strong>
@@ -142,6 +184,47 @@
           <div class="palette-footer">JAVASCRIPT <span>+</span> SQLITE</div>
         </section>
         <section class="workspace">
+          <!-- Two design panes side by side (peripherals.js): the board's peripheral
+               devices with the CPU as a component, and the CPU program (the flow). -->
+          <div id="design" class="design">
+          <div id="periPane" class="design-pane peri-pane">
+            <div id="periHead" class="design-head">
+              <span class="design-title">▣ PERIPHERAL DEVICES</span>
+              <span class="design-sub" id="periSub">board design · CPU as a component</span>
+              <span class="design-actions"
+                ><button id="periTidy" title="Put the parts you moved back in the automatic layout">Tidy</button
+                ><button id="periSwap" title="Swap the two panes left ↔ right">⇄</button
+                ><button
+                  id="periFloat"
+                  title="Open this pane in its own window (e.g. on a second monitor); close that window to bring it back"
+                >⧉ Float</button></span
+              >
+            </div>
+            <div id="periBody" class="peri-body">
+              <div id="periStage" class="peri-stage">
+                <svg id="periWires" class="peri-wires"></svg>
+              </div>
+            </div>
+          </div>
+          <div
+            id="designGrip"
+            class="design-grip"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Drag to resize the peripheral devices and CPU program panes"
+            tabindex="0"
+            title="Drag to resize · double-click to reset"
+          ></div>
+          <div id="progPane" class="design-pane prog-pane">
+            <div class="design-head">
+              <span class="design-title">⌘ CPU PROGRAM</span>
+              <span class="design-sub">the flow that runs inside the chip</span>
+              <span class="design-actions"
+                ><button id="periBack" hidden title="Bring the peripheral devices pane back into this window">
+                  ◧ Dock peripherals</button
+                ><button id="progSwap" title="Swap the two panes left ↔ right">⇄</button></span
+              >
+            </div>
           <div id="panes">
             <div id="slotA" class="slot active">
               <div
@@ -193,6 +276,8 @@
               </div>
             </div>
           </div>
+          </div>
+          </div>
           <div class="runtime">
             <div>
               <span id="connectionDot" class="status-dot"></span
@@ -202,6 +287,7 @@
             <div>
               <select
                 id="runtimeMode"
+                hidden
                 aria-label="Runtime mode"
                 title="Where the flow runs during MQTT tests"
               >
@@ -218,8 +304,8 @@
               ><button id="stop">■ Stop</button
               ><button
                 id="simulate"
-                hidden
-                title="Run the flow on this PC; GPIO, display and timers are simulated"
+                class="test-button sim-button"
+                title="Simulate: the flow runs on this PC (no board needed). Inputs are clicked on the nodes; GPIO, display, camera test picture and timers are simulated; the web page is at /sim/ on this PC."
               >
                 ▶ Simulate</button
               ><button
@@ -231,9 +317,9 @@
               ><button
                 id="start"
                 class="test-button"
-                title="Start what the list on the left selects"
+                title="Start real: the flow runs on the board (upload it first). Real pins work as wired; pins set to I/O Simulated take their values from this PC."
               >
-                ▶ Simulate
+                ▶ Start real
               </button>
             </div>
           </div>
@@ -249,6 +335,14 @@
           tabindex="0"
           title="Drag to resize · double-click to reset"
         ></div>
+        <button
+          id="inspectorShow"
+          class="inspector-show"
+          title="Show the right panel: Device, Node, Console, Ask AI (Ctrl+.)"
+          aria-label="Show the right panel"
+        >
+          « DEVICE · NODE · CONSOLE
+        </button>
         <aside class="inspector" id="inspector">
           <div class="inspector-tabs">
             <button class="selected" id="deviceTab">Device</button
@@ -263,6 +357,14 @@
               title="Ask Copilot or Gemini; right-click a node in the palette for a ready-made question"
             >
               Ask AI
+            </button
+            ><button
+              id="inspectorHide"
+              class="inspector-hide"
+              title="Hide the right panel for more room (Ctrl+.)"
+              aria-label="Hide the right panel"
+            >
+              »
             </button>
           </div>
           <div id="devicePanel">
@@ -313,8 +415,9 @@
             </div>
             <label
               class="check"
-              title="Debug builds only: the PC can set what input nodes read (runtime mode “Real board + PC inputs”); outputs and communication stay real"
-              ><input id="emulate" type="checkbox" /> PC input emulation
+              hidden
+              title="Always on in Debug builds: the upload port stays free for testing (simulated pins, node values)"
+              ><input id="emulate" type="checkbox" checked /> PC test channel
               (USB)</label
             >
             <label
@@ -322,6 +425,12 @@
               title="Untick for a single chip that needs no network: WiFi and MQTT never start (no telemetry, MQTT tests or remote update; upload and the test terminal use USB). Radio, Web and PWA boxes need it ticked."
               ><input id="netOn" type="checkbox" checked /> WiFi and MQTT
               (untick for a single chip)</label
+            >
+            <label
+              class="check sub-check"
+              title="Untick to build without MQTT: no broker is needed, and WiFi starts only for the board's own web page (Web in/out, Camera pictures) or Local MQTT. No PC telemetry, MQTT tests or remote update; upload and the test terminal use USB. Radio (MQTT) and PWA boxes need it ticked."
+              ><input id="mqttOn" type="checkbox" checked /> Use MQTT
+              (untick for WiFi without a broker)</label
             >
             <label
               class="check"
@@ -377,10 +486,39 @@
               title="Check the board over USB (firmware build, WiFi, MQTT) and ping it through the broker"
             >
               ✓ Verify board
+            </button
+            ><button
+              id="serialTest"
+              class="full"
+              type="button"
+              title="Test the USB serial link on its own: port, opening, what the board sends, the mf? handshake, and the boot messages after a reset"
+            >
+              🔍 Test serial port
+            </button
+            ><button
+              id="serialMonOpen"
+              class="full"
+              type="button"
+              title="A terminal on the board's USB serial port: what it prints (start-up, WiFi, errors) and the commands you type (help, status, wifi…)"
+            >
+              ⌨ Serial monitor
             </button>
             <p id="serialStatus" class="muted" role="status">
               Serial disconnected
             </p>
+            <label
+              title="A Debug build with the board's web server (Web, Camera or Web page nodes) answers over the LAN: chip status, the test terminal and PC input emulation, without the USB cable"
+              >Board on the LAN (HTTP)
+              <div class="inline">
+                <input id="lanHost" placeholder="192.168.1.50 (filled in from USB serial)" /><button
+                  id="lanConnect"
+                  type="button"
+                >
+                  Connect LAN
+                </button>
+              </div></label
+            >
+            <p id="lanStatus" class="muted" role="status"></p>
             <form id="serialSendForm" class="inline">
               <input
                 id="serialMessage"
@@ -414,8 +552,30 @@
                 </button>
               </div>
             </div>
-            <div class="section-title spaced">WIFI NETWORK</div>
-            <div class="two">
+            <div class="section-title spaced">LAN CONNECTION</div>
+            <label
+              title="How the board joins your LAN for its web pages, MQTT and remote update. Ethernet: a W5500 SPI module wired to the pins below (ESP32 boards)."
+              >Connect with<select id="lanLink">
+                <option value="wifi">WiFi</option>
+                <option value="ethernet">Ethernet (W5500 SPI module)</option>
+              </select></label
+            >
+            <div id="ethPins" class="eth-pins" hidden>
+              <label>SCK<input id="ethSck" type="number" min="0" max="48" /></label>
+              <label>MISO<input id="ethMiso" type="number" min="0" max="48" /></label>
+              <label>MOSI<input id="ethMosi" type="number" min="0" max="48" /></label>
+              <label>CS<input id="ethCs" type="number" min="0" max="48" /></label>
+              <label title="-1 = not wired (the board polls the module)">INT<input id="ethIrq" type="number" min="-1" max="48" /></label>
+              <label title="-1 = not wired (the module resets itself at power-on)">RST<input id="ethRst" type="number" min="-1" max="48" /></label>
+              <p class="muted">
+                W5500 module: VCC to 3.3 V, GND to GND, and SCK, MISO, MOSI, CS
+                to these GPIOs. INT and RST are optional (-1 = not wired). The
+                cable goes to your router or switch, which gives the board its
+                address (DHCP).
+                <button id="ethDefaults" class="link" type="button">Use this board's usual pins</button>
+              </p>
+            </div>
+            <div id="wifiFields" class="two">
               <label
                 >Network name<input
                   id="ssid"
@@ -427,7 +587,7 @@
                   placeholder="WiFi password"
               /></label>
             </div>
-            <div class="wifi-saved">
+            <div id="wifiSaved" class="wifi-saved">
               <span id="wifiState" class="muted"></span
               ><button id="forgetWifi" type="button">Forget WiFi</button>
             </div>
@@ -494,9 +654,9 @@
                   id="modeSim"
                   data-mode="sim"
                   aria-pressed="true"
-                  title="Simulation, MQTT tests and the board's messages"
+                  title="The board: its serial monitor (what it prints, commands), its values and tests"
                 >
-                  Simulation</button
+                  Board</button
                 ><button
                   id="modeUpload"
                   data-mode="upload"
@@ -547,12 +707,18 @@
                 ><button
                   id="monStart"
                   class="primary"
-                  title="Open the serial port chosen in the Device panel"
+                  title="Open the serial port chosen in the Device panel (the flow does not need to run)"
                 >
-                  ▶ Start</button
-                ><button id="monStop" title="Close the serial port">
-                  ■ Stop</button
+                  🔌 Connect</button
+                ><button id="monStop" title="Close the serial port (e.g. before uploading with another program)">
+                  Disconnect</button
                 ><button id="monClear">Clear</button
+                ><button
+                  id="monReset"
+                  title="Restart the board (like its RST button) to see its start-up messages"
+                >
+                  ⟲ Reset</button
+                ><span class="mon-quick" id="monQuick"></span
                 ><span id="monState" class="mon-state"></span>
               </div>
               <div id="monOut" class="mon-out" role="log" aria-live="polite"></div>
@@ -560,7 +726,7 @@
                 <input
                   id="monLine"
                   aria-label="Text to send to the board"
-                  placeholder="Send a line to the board"
+                  placeholder="Type a command (help, status, wifi…) and Enter · ↑ ↓ earlier commands"
                 /><button id="monSend" type="submit">Send</button>
               </form>
             </div>
@@ -589,7 +755,8 @@
               <form id="termForm" class="term-input" autocomplete="off">
                 <select id="termVia" aria-label="Send commands via">
                   <option value="usb">via USB serial</option>
-                  <option value="mqtt">via MQTT</option></select
+                  <option value="mqtt">via MQTT</option>
+                  <option value="lan">via LAN (HTTP)</option></select
                 ><input
                   id="termLine"
                   aria-label="Terminal command"
@@ -613,7 +780,7 @@
         ><span>Designed for the edge <b>↗</b></span>
       </footer>
     </div>
-    <dialog id="modal">
+    <dialog id="modal" closedby="closerequest">
       <div class="modal-head">
         <strong id="modalTitle"></strong><button id="closeModal">✕</button>
       </div>
@@ -627,7 +794,10 @@
     <script src="serial.js"></script>
     <script src="webflash.js"></script>
     <script src="chipstatus.js"></script>
+    <script src="remoteinstaller.js"></script>
     <script src="emulate.js"></script>
+    <script src="usbpics.js"></script>
+    <script src="serialtest.js"></script>
     <script src="app.js"></script>
     <script src="panels.js"></script>
     <script src="serialmon.js"></script>
@@ -646,6 +816,9 @@
     <script src="pwa.js"></script>
     <script src="askai.js"></script>
     <script src="boardview.js"></script>
+    <script src="peripherals.js"></script>
+    <script src="testwindow.js"></script>
+    <script src="codetemplates.js"></script>
     <script src="examples.js"></script>
     <script src="account.js"></script>
     <script src="autostart.js"></script>

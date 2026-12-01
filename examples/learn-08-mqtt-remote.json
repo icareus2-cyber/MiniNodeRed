@@ -3,44 +3,76 @@
   "flow": {
     "name": "Lesson 8 · MQTT remote control",
     "nodes": [
-      {"id": "cmd", "type": "mqtt-in", "label": "LED command", "x": 45, "y": 140, "config": {"topic": "microflow/{{device}}/cmd/led"}},
-      {"id": "isOn", "type": "compare", "label": "= on", "x": 240, "y": 60, "config": {"op": "eq", "value": "on"}},
-      {"id": "one", "type": "template", "label": "→ 1", "x": 435, "y": 60, "config": {"template": "1"}},
-      {"id": "isOff", "type": "compare", "label": "= off", "x": 240, "y": 220, "config": {"op": "eq", "value": "off"}},
-      {"id": "zero", "type": "template", "label": "→ 0", "x": 435, "y": 220, "config": {"template": "0"}},
-      {"id": "led", "type": "digital-write", "label": "LED (GPIO 2)", "x": 630, "y": 140, "config": {"pin": 2}},
-      {"id": "state", "type": "mqtt-out", "label": "Report state", "x": 630, "y": 240, "config": {"topic": "microflow/{{device}}/led/state", "retain": "yes"}}
+      {"id":"cmd","type":"mqtt-in","label":"LED command","x":45,"y":140,"config":{"topic":"microflow/{{device}}/cmd/led"}},
+      {"id":"isOn","type":"compare","label":"= on","x":240,"y":60,"config":{"op":"eq","value":"on"}},
+      {"id":"one","type":"template","label":"→ 1","x":435,"y":60,"config":{"template":"1"}},
+      {"id":"isOff","type":"compare","label":"= off","x":240,"y":220,"config":{"op":"eq","value":"off"}},
+      {"id":"zero","type":"template","label":"→ 0","x":435,"y":220,"config":{"template":"0"}},
+      {"id":"led","type":"pin-out","label":"LED (GPIO 2)","x":630,"y":140,"name":"OUT2","config":{"kind":"led","signal":"on","pin":2,"mode":"level"}},
+      {"id":"state","type":"mqtt-out","label":"Report state","x":630,"y":240,"config":{"topic":"microflow/{{device}}/led/state","retain":"yes"}}
     ],
     "edges": [
-      { "from": "cmd", "to": "isOn" },
-      { "from": "isOn", "to": "one" },
-      { "from": "one", "to": "led" },
-      { "from": "cmd", "to": "isOff" },
-      { "from": "isOff", "to": "zero" },
-      { "from": "zero", "to": "led" },
-      { "from": "led", "to": "state" }
+      {"from":"cmd","to":"isOn"},
+      {"from":"isOn","to":"one"},
+      {"from":"one","to":"led"},
+      {"from":"cmd","to":"isOff"},
+      {"from":"isOff","to":"zero"},
+      {"from":"zero","to":"led"},
+      {"from":"one","to":"state"},
+      {"from":"zero","to":"state"}
+    ],
+    "parts": [
+      {"id":"part1","type":"led","name":"LED (GPIO 2)","pins":{"pin":2},"config":{"active":"high"}}
     ]
   },
   "tests": [
     {
       "name": "1 'on' switches the LED on",
       "steps": [
-        {"op": "publish", "topic": "microflow/{{device}}/cmd/led", "payload": "on"},
-        {"op": "expect", "topic": "microflow/{{device}}/led/state", "match": "equals", "value": "1", "timeout": 3000}
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/cmd/led",
+          "payload": "on"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/led/state",
+          "match": "equals",
+          "value": "1",
+          "timeout": 3000
+        }
       ]
     },
     {
       "name": "2 'off' switches it off",
       "steps": [
-        {"op": "publish", "topic": "microflow/{{device}}/cmd/led", "payload": "off"},
-        {"op": "expect", "topic": "microflow/{{device}}/led/state", "match": "equals", "value": "0", "timeout": 3000}
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/cmd/led",
+          "payload": "off"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/led/state",
+          "match": "equals",
+          "value": "0",
+          "timeout": 3000
+        }
       ]
     },
     {
       "name": "3 Unknown commands are ignored",
       "steps": [
-        {"op": "publish", "topic": "microflow/{{device}}/cmd/led", "payload": "blink"},
-        {"op": "expect-none", "topic": "microflow/{{device}}/led/state", "timeout": 500}
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/cmd/led",
+          "payload": "blink"
+        },
+        {
+          "op": "expect-none",
+          "topic": "microflow/{{device}}/led/state",
+          "timeout": 500
+        }
       ]
     }
   ]

@@ -43,7 +43,7 @@ test("reject cycles, invalid pins and dangling edges", () => {
   assert.throws(
     () =>
       validate({
-        nodes: [{ id: "a", type: "digital-write", config: { pin: 99 } }],
+        nodes: [{ id: "a", type: "digital-write", config: { pin: 999 } }],
         edges: [],
       }),
     /GPIO/,
@@ -101,6 +101,10 @@ test(
       assert.ok(
         examples.some((e) => e.name === "pulse-generator" && e.tests === 3),
       );
+      // Fixed numbers (examples/numbers.json), in order; numbers.json is not an example.
+      assert.equal(examples.find((e) => e.name === "pulse-generator").number, 36);
+      assert.deepEqual(examples.slice(0, 2).map((e) => e.number), [1, 2]);
+      assert.ok(!examples.some((e) => e.name === "numbers"));
       const added = await request("examples/pulse-generator", {});
       assert.equal(added.name, "Pulse generator test");
       assert.equal((await request(`flows/${added.id}/tests`)).length, 3);

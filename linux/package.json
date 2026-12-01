@@ -1,0 +1,9 @@
+{
+  "name": "microflow-linux-runtime",
+  "private": true,
+  "description": "Microflow flow runtime for Linux boards (Luckfox Pico Ultra W)",
+  "main": "agent.js",
+  "dependencies": {
+    "mqtt": "^5.16.0"
+  }
+}

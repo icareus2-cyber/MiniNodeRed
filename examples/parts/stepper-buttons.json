@@ -1,0 +1,9 @@
+{
+  "title": "Stepper jog · 28BYJ-48 + two buttons",
+  "description": "A 28BYJ-48 stepper motor on its ULN2003 driver board (IN1–IN4) and two buttons to GND. In the program: each button's Read pin → a C/C++ or Map node → Write pin (turn by ±45°).",
+  "parts": [
+    { "type": "stepper", "name": "Stepper", "pins": { "in1": 25, "in2": 26, "in3": 27, "in4": 14 }, "config": { "driver": "uln2003" } },
+    { "type": "button", "name": "Left button", "pins": { "pin": 4 }, "config": { "pull": "pullup" } },
+    { "type": "button", "name": "Right button", "pins": { "pin": 5 }, "config": { "pull": "pullup" } }
+  ]
+}

@@ -28,8 +28,36 @@ test("esptool 4 and 5 output is read", () => {
   assert.equal(cc.parseChip("Detecting chip type... ESP8266\nChip is ESP8266EX"), "ESP8266");
   assert.equal(cc.parseChip("Detecting chip type... ESP32-C3\nChip is ESP32-C3 (QFN32)"), "ESP32-C3");
   assert.equal(cc.parseChip("A fatal error occurred: Failed to connect"), null);
-  assert.deepEqual(cc.chipArgs("COM5", 5).slice(-1), ["chip-id"]);
-  assert.deepEqual(cc.chipArgs("COM5", 4).slice(-1), ["chip_id"]);
+  // flash-id: the chip type and the flash size.
+  assert.deepEqual(cc.chipArgs("COM5", 5).slice(-1), ["flash-id"]);
+  assert.deepEqual(cc.chipArgs("COM5", 4).slice(-1), ["flash_id"]);
+});
+// esptool 5.3.1 on a Freenove ESP32-S3 WROOM CAM with an N16R8 module.
+const N16R8_OUTPUT = `Connected to ESP32-S3 on COM7:
+Chip type:          ESP32-S3 (QFN56) (revision v0.2)
+Features:           Wi-Fi, BT 5 (LE), Dual Core + LP Core, 240MHz, Embedded PSRAM 8MB (AP_3v3)
+Detected flash size: 16MB
+Flash type set in eFuse: quad (4 data lines)`;
+test("the module's flash and PSRAM are read", () => {
+  assert.deepEqual(cc.parseMemory(N16R8_OUTPUT), { flashMB: 16, psramMB: 8 });
+  assert.deepEqual(cc.parseMemory("Chip is ESP32-D0WD-V3"), { flashMB: null, psramMB: null });
+});
+test("the board version that fits the module's flash is used by itself", async () => {
+  // A 16 MB module on the N8R8 choice: built for N16R8 instead, no stop.
+  const up = await check("freenove-s3cam", N16R8_OUTPUT);
+  assert.equal(up.switchTo, "freenove-s3cam-n16r8");
+  assert.match(up.switchNote, /has 16 MB of flash: building for .*N16R8, 16 MB flash.* instead of .*N8R8/);
+  assert.equal(up.memory, "ESP32-S3 · 16 MB flash · 8 MB PSRAM");
+  const ok = await check("freenove-s3cam-n16r8", N16R8_OUTPUT);
+  assert.equal(ok.switchTo, undefined);
+  // An 8 MB module on the N16R8 choice (would not start): N8R8 instead.
+  const down = await check("freenove-s3cam-n16r8", N16R8_OUTPUT.replace("16MB", "8MB"));
+  assert.equal(down.switchTo, "freenove-s3cam");
+  // A size no version of the board fits: stop.
+  await assert.rejects(check("freenove-s3cam", N16R8_OUTPUT.replace("16MB", "4MB")), (e) => {
+    assert.match(e.message, /has 4 MB of flash .*That program layout would not start on this module/);
+    return true;
+  });
 });
 const ports = async () => [{ path: "COM5", manufacturer: "wch.cn" }, { path: "COM3" }];
 const tool = { file: "esptool", major: 5 };
@@ -69,7 +97,7 @@ test("the right chip passes; an unreadable chip only warns", async () => {
   const r = await check("esp32", "A fatal error occurred: Failed to connect to ESP32: No serial data received.");
   assert.equal(r.chip, null);
   assert.match(r.notes[0], /Could not read the chip type on COM5 \(the chip did not answer\)\. Uploading anyway/);
-  await assert.rejects(check("esp32", "could not open port 'COM5': PermissionError(13, 'Access is denied.')"), /in use by another program/);
+  await assert.rejects(check("esp32", "could not open port 'COM5': PermissionError(13, 'Access is denied.')"), /COM5 is in use: .*Unplug .*Nothing was compiled/);
   // Realtek boards: only the port is checked.
   assert.deepEqual(await check("bw16", "never run"), { chip: null, notes: [] });
   // No esptool installed: a note, and the upload goes on.

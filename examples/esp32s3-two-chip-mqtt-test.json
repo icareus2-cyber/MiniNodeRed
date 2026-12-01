@@ -1,0 +1,400 @@
+{
+  "description": "Communication test for two ESP32-S3 DevKits over MQTT, through your local broker (e.g. Mosquitto on the PC, or a Microflow broker board): enter its address once in the Device panel (Broker); both chips use it. Chip 1 · Pinger sends a numbered ping every second on mftest/ping ({\"seq\":12,\"t\":<its time>}); Chip 2 · Echo answers each one at once on mftest/pong with the same message; Chip 1 then shows the round trip in Debug \"Round trip\" ({\"seq\":12,\"rtt_ms\":18,\"received\":12,\"lost\":0}) and publishes it on mftest/stats (retained, for watching from the PC). Lost pings are counted from gaps in the numbers; with no pong for 3 s Chip 1 says so and its RGB LED turns red. The onboard RGB LEDs (GPIO 48, DevKitC-1 v1.0; v1.1 boards use GPIO 38: change the part's pin) flash green on chip 1 for each pong and blue on chip 2 for each ping. Messages by hand: type msg hello in the serial terminal of either chip; it arrives in Debug \"From chip 1\" / \"From chip 2\" on the other one (topics mftest/to1, mftest/to2). Set up: each chip has its own Device ID (s3-pinger, s3-echo) and serial port (choose the chip in the chip bar, then its port in the Device panel); upload each chip. Built with MQTT (the broker is needed). Try it first with ▶ Simulate: both chips run on this PC with a built-in broker (the C/C++ timing runs on the boards only; in the simulation the pings pass through unchanged). Tests: Chip 2 answers a ping, and Chip 1 pings every second (they run on the boards too, through the broker).",
+  "flow": {
+    "name": "Two ESP32-S3 DevKits · MQTT communication test",
+    "chips": [
+      {
+        "id": "c1",
+        "name": "Chip 1 · Pinger",
+        "board": "esp32s3",
+        "deviceId": "s3-pinger",
+        "serialPort": ""
+      },
+      {
+        "id": "c2",
+        "name": "Chip 2 · Echo",
+        "board": "esp32s3",
+        "deviceId": "s3-echo",
+        "serialPort": ""
+      }
+    ],
+    "tabs": [
+      {
+        "id": "t1",
+        "name": "Pinger",
+        "chip": "c1"
+      },
+      {
+        "id": "t2",
+        "name": "Echo",
+        "chip": "c2"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "tick",
+        "type": "inject",
+        "label": "Every second",
+        "tab": "t1",
+        "x": 45,
+        "y": 40,
+        "config": {
+          "payload": "tick",
+          "interval": 1000
+        }
+      },
+      {
+        "id": "ping",
+        "type": "arduino",
+        "label": "Ping (seq, time)",
+        "tab": "t1",
+        "x": 260,
+        "y": 40,
+        "config": {
+          "vars": "/* Numbers each ping and stamps it with this board's time (ms). */\nunsigned long seq = 0;",
+          "setup": "",
+          "message": "seq++;\nPING = Json().add(\"seq\", seq).add(\"t\", millis());",
+          "loop": ""
+        }
+      },
+      {
+        "id": "pingOut",
+        "type": "mqtt-out",
+        "label": "Radio out: mftest/ping",
+        "tab": "t1",
+        "x": 500,
+        "y": 40,
+        "name": "PING",
+        "config": {
+          "protocol": "mqtt",
+          "topic": "mftest/ping",
+          "retain": "no"
+        }
+      },
+      {
+        "id": "pongIn",
+        "type": "mqtt-in",
+        "label": "Radio in: mftest/pong",
+        "tab": "t1",
+        "x": 45,
+        "y": 180,
+        "name": "PONG",
+        "config": {
+          "protocol": "mqtt",
+          "topic": "mftest/pong"
+        }
+      },
+      {
+        "id": "rtt",
+        "type": "arduino",
+        "label": "Round trip, lost",
+        "tab": "t1",
+        "x": 260,
+        "y": 180,
+        "config": {
+          "vars": "/* Pongs back from chip 2: round trip, how many came back, how many were lost. */\nunsigned long got = 0, lost = 0, lastSeq = 0, lastAt = 0, ledAt = 0;\nbool ledOn = false, warned = false;",
+          "setup": "",
+          "message": "long seq = (long)jsonNumber(PONG, \"seq\");\nif (seq > 0) {\n  unsigned long rtt = millis() - (unsigned long)jsonNumber(PONG, \"t\");\n  got++;\n  if (lastSeq && (unsigned long)seq > lastSeq + 1) lost += seq - lastSeq - 1;  /* a gap: lost pings */\n  lastSeq = seq;\n  lastAt = millis();\n  warned = false;\n  RESULT = Json().add(\"seq\", seq).add(\"rtt_ms\", rtt).add(\"received\", got).add(\"lost\", lost);\n  STATS = Json().add(\"seq\", seq).add(\"rtt_ms\", rtt).add(\"received\", got).add(\"lost\", lost);\n  RGB48 = \"green\";  /* a short green flash for each pong */\n  ledAt = millis();\n  ledOn = true;\n}",
+          "loop": "if (ledOn && millis() - ledAt >= 80) { ledOn = false; RGB48 = \"off\"; }\n/* No pong for 3 s (5 s after start): say so once, and show red. */\nif (!warned && millis() > 5000 && millis() - lastAt > 3000) {\n  warned = true;\n  RESULT = \"no pong for 3 s: is chip 2 running, and are both on the same broker?\";\n  RGB48 = \"red\";\n}"
+        }
+      },
+      {
+        "id": "result",
+        "type": "debug",
+        "label": "Round trip",
+        "tab": "t1",
+        "x": 500,
+        "y": 150,
+        "name": "RESULT",
+        "config": {}
+      },
+      {
+        "id": "statsOut",
+        "type": "mqtt-out",
+        "label": "Radio out: mftest/stats",
+        "tab": "t1",
+        "x": 500,
+        "y": 230,
+        "name": "STATS",
+        "config": {
+          "protocol": "mqtt",
+          "topic": "mftest/stats",
+          "retain": "yes"
+        }
+      },
+      {
+        "id": "led1",
+        "type": "pin-out",
+        "label": "RGB LED (GPIO 48)",
+        "tab": "t1",
+        "x": 500,
+        "y": 310,
+        "name": "RGB48",
+        "config": {
+          "kind": "rgbled",
+          "signal": "color",
+          "pin": 48
+        }
+      },
+      {
+        "id": "send1",
+        "type": "terminal",
+        "label": "Terminal: msg <text>",
+        "tab": "t1",
+        "x": 45,
+        "y": 420,
+        "config": {
+          "command": "msg"
+        }
+      },
+      {
+        "id": "to2",
+        "type": "mqtt-out",
+        "label": "Radio out: mftest/to2",
+        "tab": "t1",
+        "x": 300,
+        "y": 420,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "mftest/to2",
+          "retain": "no"
+        }
+      },
+      {
+        "id": "from2",
+        "type": "mqtt-in",
+        "label": "Radio in: mftest/to1",
+        "tab": "t1",
+        "x": 45,
+        "y": 520,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "mftest/to1"
+        }
+      },
+      {
+        "id": "from2Log",
+        "type": "debug",
+        "label": "From chip 2",
+        "tab": "t1",
+        "x": 300,
+        "y": 520,
+        "config": {}
+      },
+      {
+        "id": "pingIn",
+        "type": "mqtt-in",
+        "label": "Radio in: mftest/ping",
+        "tab": "t2",
+        "x": 45,
+        "y": 40,
+        "name": "PINGIN",
+        "config": {
+          "protocol": "mqtt",
+          "topic": "mftest/ping"
+        }
+      },
+      {
+        "id": "pongOut",
+        "type": "mqtt-out",
+        "label": "Radio out: mftest/pong",
+        "tab": "t2",
+        "x": 320,
+        "y": 40,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "mftest/pong",
+          "retain": "no"
+        }
+      },
+      {
+        "id": "blink",
+        "type": "arduino",
+        "label": "Blue flash",
+        "tab": "t2",
+        "x": 320,
+        "y": 150,
+        "config": {
+          "vars": "unsigned long ledAt = 0;\nbool ledOn = false;",
+          "setup": "",
+          "message": "LED2 = \"blue\";  /* a short blue flash for each ping answered */\nledAt = millis();\nledOn = true;",
+          "loop": "if (ledOn && millis() - ledAt >= 80) { ledOn = false; LED2 = \"off\"; }"
+        }
+      },
+      {
+        "id": "led2",
+        "type": "pin-out",
+        "label": "RGB LED (GPIO 48)",
+        "tab": "t2",
+        "x": 560,
+        "y": 150,
+        "name": "LED2",
+        "config": {
+          "kind": "rgbled",
+          "signal": "color",
+          "pin": 48
+        }
+      },
+      {
+        "id": "send2",
+        "type": "terminal",
+        "label": "Terminal: msg <text>",
+        "tab": "t2",
+        "x": 45,
+        "y": 300,
+        "config": {
+          "command": "msg"
+        }
+      },
+      {
+        "id": "to1",
+        "type": "mqtt-out",
+        "label": "Radio out: mftest/to1",
+        "tab": "t2",
+        "x": 300,
+        "y": 300,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "mftest/to1",
+          "retain": "no"
+        }
+      },
+      {
+        "id": "from1",
+        "type": "mqtt-in",
+        "label": "Radio in: mftest/to2",
+        "tab": "t2",
+        "x": 45,
+        "y": 400,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "mftest/to2"
+        }
+      },
+      {
+        "id": "from1Log",
+        "type": "debug",
+        "label": "From chip 1",
+        "tab": "t2",
+        "x": 300,
+        "y": 400,
+        "config": {}
+      }
+    ],
+    "edges": [
+      {
+        "from": "tick",
+        "to": "ping"
+      },
+      {
+        "from": "ping",
+        "to": "pingOut"
+      },
+      {
+        "from": "pongIn",
+        "to": "rtt"
+      },
+      {
+        "from": "rtt",
+        "to": "result"
+      },
+      {
+        "from": "rtt",
+        "to": "statsOut"
+      },
+      {
+        "from": "rtt",
+        "to": "led1"
+      },
+      {
+        "from": "send1",
+        "to": "to2"
+      },
+      {
+        "from": "from2",
+        "to": "from2Log"
+      },
+      {
+        "from": "pingIn",
+        "to": "pongOut"
+      },
+      {
+        "from": "pingIn",
+        "to": "blink"
+      },
+      {
+        "from": "blink",
+        "to": "led2"
+      },
+      {
+        "from": "send2",
+        "to": "to1"
+      },
+      {
+        "from": "from1",
+        "to": "from1Log"
+      }
+    ],
+    "parts": [
+      {
+        "id": "rgb1",
+        "type": "rgbled",
+        "name": "Onboard RGB LED (GPIO 48)",
+        "chip": "c1",
+        "pins": {
+          "pin": 48
+        },
+        "config": {
+          "count": 1,
+          "order": "GRB",
+          "brightness": 30
+        }
+      },
+      {
+        "id": "rgb2",
+        "type": "rgbled",
+        "name": "Onboard RGB LED (GPIO 48)",
+        "chip": "c2",
+        "pins": {
+          "pin": 48
+        },
+        "config": {
+          "count": 1,
+          "order": "GRB",
+          "brightness": 30
+        }
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "1 Chip 2 answers a ping at once (the same message on mftest/pong)",
+      "steps": [
+        {
+          "op": "publish",
+          "topic": "mftest/ping",
+          "payload": "{\"seq\":999,\"t\":0}"
+        },
+        {
+          "op": "expect",
+          "topic": "mftest/pong",
+          "match": "equals",
+          "value": "{\"seq\":999,\"t\":0}",
+          "timeout": 3000
+        }
+      ]
+    },
+    {
+      "name": "2 Chip 1 sends a ping every second",
+      "steps": [
+        {
+          "op": "expect",
+          "topic": "mftest/ping",
+          "match": "any",
+          "value": "",
+          "timeout": 3000
+        }
+      ]
+    }
+  ]
+}

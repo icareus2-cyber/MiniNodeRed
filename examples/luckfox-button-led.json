@@ -1,0 +1,23 @@
+{
+  "description": "Luckfox Pico Ultra W · A button switches an LED. Button on GPIO 43 (left header pin 10) to GND (pin 9), with a 10 kΩ resistor from GPIO 43 to 3.3 V (left header pin 1): the Linux runtime sets no internal pull-up. LED on GPIO 42 (pin 8) through 330 Ω to GND. Pressed reads 0, so the Scale node turns it round: pressed → LED on. Each change also goes to Debug (the console, when the board has an MQTT broker) and to the board's log, http://<board IP>:1880/mf/log. Press Upload: the flow goes to the board over SSH.",
+  "flow": {
+    "name": "Luckfox · Button → LED (GPIO 43 → 42)",
+    "board": "luckfox-pico-ultra-w",
+    "nodes": [
+      {"id":"btn","type":"pin-in","label":"Button (GPIO 43)","x":45,"y":60,"name":"BTN43","config":{"kind":"button","signal":"level","pin":43,"mode":"change","startup":"change"}},
+      {"id":"invert","type":"scale","label":"Pressed (0) → LED on (1)","x":270,"y":60,"config":{"inMin":0,"inMax":1,"outMin":1,"outMax":0,"decimals":0,"clamp":"yes"}},
+      {"id":"led","type":"pin-out","label":"LED (GPIO 42)","x":500,"y":60,"name":"LED42","config":{"kind":"led","signal":"on","pin":42,"mode":"level"}},
+      {"id":"log","type":"debug","label":"Button level","x":270,"y":180,"config":{}}
+    ],
+    "edges": [
+      {"from":"btn","to":"invert"},
+      {"from":"invert","to":"led"},
+      {"from":"btn","to":"log"}
+    ],
+    "parts": [
+      {"id":"part1","type":"button","name":"Button (GPIO 43)","pins":{"pin":43},"config":{"pull":"pullup","debounce":50}},
+      {"id":"part2","type":"led","name":"LED (GPIO 42)","pins":{"pin":42},"config":{"active":"high"}}
+    ]
+  },
+  "tests": []
+}

@@ -1,0 +1,337 @@
+{
+  "description": "Luckfox Pico Ultra W · MQTT: control and telemetry through a broker. Publish on or off to microflow/<device>/cmd/led (the MQTT tests panel, MQTT Explorer or any MQTT app): Compare and Template route it to the LED on GPIO 42 (left header pin 8, 330 Ω to GND), and the board answers on microflow/<device>/led/state (retained). The board also publishes ADC0 (GPIO 144, right header pin 6, 0–1.8 V) in millivolts to microflow/<device>/adc/mv every 2 s, and the button on GPIO 43 (left header pin 10 to GND, 10 kΩ to 3.3 V) to microflow/<device>/button (1 = pressed). Text sent to microflow/<device>/cmd/text shows in Debug. Set the MQTT broker in the Device panel first (e.g. test.mosquitto.org, or a broker on your LAN): Upload sends it to the board with the flow, and the Device ID becomes <device> (without one, the board's host name, luckfox). Then choose Device mode with that ID: the console shows the board's Debug values and MQTT traffic.",
+  "flow": {
+    "name": "Luckfox · MQTT remote LED + telemetry",
+    "board": "luckfox-pico-ultra-w",
+    "nodes": [
+      {
+        "id": "cmd",
+        "type": "mqtt-in",
+        "label": "LED command",
+        "x": 45,
+        "y": 40,
+        "config": {
+          "topic": "microflow/{{device}}/cmd/led"
+        }
+      },
+      {
+        "id": "isOn",
+        "type": "compare",
+        "label": "= on",
+        "x": 260,
+        "y": 10,
+        "config": {
+          "op": "eq",
+          "value": "on"
+        }
+      },
+      {
+        "id": "one",
+        "type": "template",
+        "label": "→ 1",
+        "x": 460,
+        "y": 10,
+        "config": {
+          "template": "1"
+        }
+      },
+      {
+        "id": "isOff",
+        "type": "compare",
+        "label": "= off",
+        "x": 260,
+        "y": 90,
+        "config": {
+          "op": "eq",
+          "value": "off"
+        }
+      },
+      {
+        "id": "zero",
+        "type": "template",
+        "label": "→ 0",
+        "x": 460,
+        "y": 90,
+        "config": {
+          "template": "0"
+        }
+      },
+      {
+        "id": "led",
+        "type": "pin-out",
+        "label": "LED (GPIO 42)",
+        "x": 680,
+        "y": 10,
+        "name": "LED42",
+        "config": {
+          "kind": "led",
+          "signal": "on",
+          "pin": 42,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "state",
+        "type": "mqtt-out",
+        "label": "Report LED state",
+        "x": 680,
+        "y": 110,
+        "config": {
+          "topic": "microflow/{{device}}/led/state",
+          "retain": "yes"
+        }
+      },
+      {
+        "id": "pot",
+        "type": "pin-in",
+        "label": "ADC0 (GPIO 144)",
+        "x": 45,
+        "y": 230,
+        "name": "ADC144",
+        "config": {
+          "kind": "potentiometer",
+          "signal": "value",
+          "pin": 144,
+          "interval": 2000,
+          "bits": "native"
+        }
+      },
+      {
+        "id": "mv",
+        "type": "scale",
+        "label": "0–1023 → 0–1800 mV",
+        "x": 260,
+        "y": 230,
+        "config": {
+          "inMin": 0,
+          "inMax": 1023,
+          "outMin": 0,
+          "outMax": 1800,
+          "decimals": 0,
+          "clamp": "yes"
+        }
+      },
+      {
+        "id": "mvOut",
+        "type": "mqtt-out",
+        "label": "Publish mV",
+        "x": 480,
+        "y": 230,
+        "config": {
+          "topic": "microflow/{{device}}/adc/mv"
+        }
+      },
+      {
+        "id": "btn",
+        "type": "pin-in",
+        "label": "Button (GPIO 43)",
+        "x": 45,
+        "y": 350,
+        "name": "BTN43",
+        "config": {
+          "kind": "button",
+          "signal": "level",
+          "pin": 43,
+          "mode": "change",
+          "startup": "change"
+        }
+      },
+      {
+        "id": "pressed",
+        "type": "scale",
+        "label": "Pressed (0) → 1",
+        "x": 260,
+        "y": 350,
+        "config": {
+          "inMin": 0,
+          "inMax": 1,
+          "outMin": 1,
+          "outMax": 0,
+          "decimals": 0,
+          "clamp": "yes"
+        }
+      },
+      {
+        "id": "btnOut",
+        "type": "mqtt-out",
+        "label": "Publish button",
+        "x": 480,
+        "y": 350,
+        "config": {
+          "topic": "microflow/{{device}}/button"
+        }
+      },
+      {
+        "id": "text",
+        "type": "mqtt-in",
+        "label": "Text message",
+        "x": 45,
+        "y": 470,
+        "config": {
+          "topic": "microflow/{{device}}/cmd/text"
+        }
+      },
+      {
+        "id": "textLog",
+        "type": "debug",
+        "label": "Message",
+        "x": 260,
+        "y": 470,
+        "config": {}
+      }
+    ],
+    "edges": [
+      {
+        "from": "cmd",
+        "to": "isOn"
+      },
+      {
+        "from": "cmd",
+        "to": "isOff"
+      },
+      {
+        "from": "isOn",
+        "to": "one"
+      },
+      {
+        "from": "isOff",
+        "to": "zero"
+      },
+      {
+        "from": "one",
+        "to": "led"
+      },
+      {
+        "from": "one",
+        "to": "state"
+      },
+      {
+        "from": "zero",
+        "to": "led"
+      },
+      {
+        "from": "zero",
+        "to": "state"
+      },
+      {
+        "from": "pot",
+        "to": "mv"
+      },
+      {
+        "from": "mv",
+        "to": "mvOut"
+      },
+      {
+        "from": "btn",
+        "to": "pressed"
+      },
+      {
+        "from": "pressed",
+        "to": "btnOut"
+      },
+      {
+        "from": "text",
+        "to": "textLog"
+      }
+    ],
+    "parts": [
+      {
+        "id": "part1",
+        "type": "led",
+        "name": "LED (GPIO 42)",
+        "pins": {
+          "pin": 42
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part2",
+        "type": "potentiometer",
+        "name": "ADC0 (GPIO 144)",
+        "pins": {
+          "pin": 144
+        },
+        "config": {}
+      },
+      {
+        "id": "part3",
+        "type": "button",
+        "name": "Button (GPIO 43)",
+        "pins": {
+          "pin": 43
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 50
+        }
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "1 'on' switches the LED on",
+      "steps": [
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/cmd/led",
+          "payload": "on"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/led/state",
+          "match": "equals",
+          "value": "1",
+          "timeout": 3000
+        }
+      ]
+    },
+    {
+      "name": "2 'off' switches it off",
+      "steps": [
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/cmd/led",
+          "payload": "off"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/led/state",
+          "match": "equals",
+          "value": "0",
+          "timeout": 3000
+        }
+      ]
+    },
+    {
+      "name": "3 The board publishes ADC0 in millivolts",
+      "steps": [
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/adc/mv",
+          "match": "regex",
+          "value": "^\\d+$",
+          "timeout": 4000
+        }
+      ]
+    },
+    {
+      "name": "4 Text messages reach Debug",
+      "steps": [
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/cmd/text",
+          "payload": "hello luckfox"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/textLog",
+          "match": "equals",
+          "value": "hello luckfox",
+          "timeout": 3000
+        }
+      ]
+    }
+  ]
+}

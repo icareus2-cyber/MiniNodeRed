@@ -1,0 +1,173 @@
+{
+  "description": "Luckfox Pico Ultra W with its CSI camera (MIS5001, or SC3336) · camera pictures on a web page served by the board. The Camera node takes a picture every 3 s (Pulse train), when the button on GPIO 43 is pressed (left header pin 10 to GND, with 10 kΩ to 3.3 V), when you press Take a picture now on the page, or on the terminal command shoot 1 (then shoot 0). The pictures come from the board's camera server, Remote Installer's ri-cam: in Remote Installer, connect to the board, then Luckfox > Camera > Start camera at boot (once; it also updates an older ri-cam). Microflow asks it for 640-wide pictures (the node's VGA size; 640 × 360 from the 16:9 camera). Without the camera server, the runtime shows a numbered test picture instead and the page says why. The page is at http://<board IP>:1880/ (e.g. http://192.168.2.109:1880/), the latest picture at /camera/cam.jpg, and /mf says whether the camera is real. The Camera is an end point (no wire after it): the page loads the latest picture once a second and sends Take a picture with POST /api/shoot (1, then 0). Press Upload (over SSH). ▶ Start in the simulator on this PC shows test pictures.",
+  "flow": {
+    "name": "Luckfox · Camera web page (MIS5001 CSI camera)",
+    "board": "luckfox-pico-ultra-w",
+    "nodes": [
+      {
+        "id": "page",
+        "type": "web-page",
+        "label": "Camera page",
+        "x": 45,
+        "y": 30,
+        "name": "PAGE",
+        "config": {
+          "path": "/",
+          "html": "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Luckfox camera</title>\n<style>\n  body { font: 16px system-ui, sans-serif; margin: 20px; background: #f3f5f8; color: #1d2733; }\n  h1 { font-size: 22px; margin: 0 0 12px; }\n  .card { background: #fff; border: 1px solid #d6dde6; border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; max-width: 660px; }\n  img { display: block; width: 100%; max-width: 640px; aspect-ratio: 16 / 9; object-fit: contain; background: #dde3ea; border-radius: 6px; }\n  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; }\n  button { font-size: 16px; padding: 8px 18px; border-radius: 6px; border: 1px solid #2f7dd1; background: #2f7dd1; color: #fff; }\n  a.save { font-size: 15px; }\n  .muted { color: #6b7787; font-size: 13px; }\n  #source.sim { color: #b35c00; }\n</style>\n</head>\n<body>\n<h1>Luckfox camera</h1>\n<div class=\"card\">\n  <img id=\"photo\" alt=\"no picture yet\">\n  <div class=\"row\">\n    <button onclick=\"shoot()\">Take a picture now</button>\n    <a class=\"save\" id=\"save\" href=\"camera/cam.jpg\" download=\"luckfox.jpg\">Save this picture</a>\n    <span class=\"muted\">updated <b id=\"when\">–</b></span>\n  </div>\n  <p id=\"source\" class=\"muted\">Checking the camera…</p>\n  <div class=\"muted\">A new picture every 3 s, when the button on GPIO 43 is pressed, or with this button.</div>\n</div>\n<script>\n// The board keeps the Camera node's latest picture at camera/<node id>.jpg (here\n// camera/cam.jpg); ?t= makes each load a new address, so the browser fetches it again.\nconst img = document.getElementById(\"photo\");\nlet loading = false;\nfunction reload() {\n  if (loading) return;\n  loading = true;\n  const next = new Image();\n  next.onload = () => {\n    img.src = next.src;\n    loading = false;\n    document.getElementById(\"when\").textContent = new Date().toLocaleTimeString();\n  };\n  next.onerror = () => { loading = false; };\n  next.src = \"camera/cam.jpg?t=\" + Date.now();\n}\n// The Camera node takes a picture when its input goes from 0 to 1 (Web in \"shoot\").\nasync function shoot() {\n  await fetch(\"api/shoot\", { method: \"POST\", body: \"1\" });\n  await fetch(\"api/shoot\", { method: \"POST\", body: \"0\" });\n  setTimeout(reload, 400);\n}\n// Where the pictures come from: the runtime's status (/mf) says real camera or simulated.\nasync function source() {\n  const el = document.getElementById(\"source\");\n  try {\n    const cam = (await (await fetch(\"/mf\")).json()).camera || {};\n    if (cam.source === \"real\" && cam.last) {\n      el.className = \"muted\";\n      el.textContent = \"Real camera: \" + cam.last.width + \" × \" + cam.last.height + \", \" + cam.last.ms + \" ms per picture.\";\n    } else if (cam.source === \"simulated\") {\n      el.className = \"sim\";\n      el.textContent = \"Simulated pictures: \" + cam.error + \".\";\n    }\n  } catch (e) { /* the board is restarting: try again next time */ }\n}\nreload();\nsource();\nsetInterval(reload, 1000);\nsetInterval(source, 5000);\n</script>\n</body>\n</html>"
+        }
+      },
+      {
+        "id": "every",
+        "type": "pulse-train",
+        "label": "Every 3 s",
+        "x": 45,
+        "y": 150,
+        "config": {
+          "high": 200,
+          "low": 2800,
+          "count": 0,
+          "delay": 1000
+        }
+      },
+      {
+        "id": "btn",
+        "type": "pin-in",
+        "label": "Button (GPIO 43)",
+        "x": 45,
+        "y": 260,
+        "name": "BTN43",
+        "config": {
+          "kind": "button",
+          "signal": "level",
+          "pin": 43,
+          "mode": "change",
+          "startup": "change"
+        }
+      },
+      {
+        "id": "pressed",
+        "type": "scale",
+        "label": "Pressed (0) → 1",
+        "x": 45,
+        "y": 370,
+        "config": {
+          "inMin": 0,
+          "inMax": 1,
+          "outMin": 1,
+          "outMax": 0,
+          "decimals": 0,
+          "clamp": "yes"
+        }
+      },
+      {
+        "id": "webShoot",
+        "type": "web-in",
+        "label": "Web: shoot",
+        "x": 45,
+        "y": 480,
+        "config": {
+          "name": "shoot"
+        }
+      },
+      {
+        "id": "termShoot",
+        "type": "terminal",
+        "label": "Terminal: shoot 1|0",
+        "x": 45,
+        "y": 590,
+        "config": {
+          "command": "shoot"
+        }
+      },
+      {
+        "id": "cam",
+        "type": "camera",
+        "label": "Camera (MIS5001)",
+        "x": 320,
+        "y": 300,
+        "name": "CAM",
+        "config": {
+          "size": "VGA",
+          "color": "color",
+          "live": "off"
+        }
+      },
+      {
+        "id": "camLog",
+        "type": "debug",
+        "label": "Shutter",
+        "x": 320,
+        "y": 150,
+        "config": {}
+      }
+    ],
+    "edges": [
+      {
+        "from": "every",
+        "to": "cam"
+      },
+      {
+        "from": "every",
+        "to": "camLog"
+      },
+      {
+        "from": "btn",
+        "to": "pressed"
+      },
+      {
+        "from": "pressed",
+        "to": "cam"
+      },
+      {
+        "from": "webShoot",
+        "to": "cam"
+      },
+      {
+        "from": "termShoot",
+        "to": "cam"
+      }
+    ],
+    "parts": [
+      {
+        "id": "part1",
+        "type": "button",
+        "name": "Button (GPIO 43)",
+        "pins": {
+          "pin": 43
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 50
+        }
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "1 The shutter opens about every 3 s",
+      "steps": [
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/camLog",
+          "match": "equals",
+          "value": "1",
+          "timeout": 2500
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/camLog",
+          "match": "equals",
+          "value": "0",
+          "timeout": 1000
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/camLog",
+          "match": "equals",
+          "value": "1",
+          "timeout": 3500
+        }
+      ]
+    }
+  ]
+}

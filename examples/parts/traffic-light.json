@@ -1,0 +1,10 @@
+{
+  "title": "Traffic light · three LEDs + push button",
+  "description": "Red, yellow and green LEDs (each with a 220 Ω resistor to GND) and a pedestrian button to GND. In the program: the button's Read pin starts a Timer sequence that drives the three Write pin nodes.",
+  "parts": [
+    { "type": "led", "name": "Red", "pins": { "pin": 16 }, "config": {} },
+    { "type": "led", "name": "Yellow", "pins": { "pin": 17 }, "config": {} },
+    { "type": "led", "name": "Green", "pins": { "pin": 18 }, "config": {} },
+    { "type": "button", "name": "Crossing button", "pins": { "pin": 4 }, "config": { "pull": "pullup" } }
+  ]
+}

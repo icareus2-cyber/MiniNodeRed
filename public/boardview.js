@@ -22,19 +22,31 @@ function boardReserved(b) {
   const out = new Map();
   for (const [pin, what] of Object.entries(b.reserved || {}))
     out.set(Number(pin), what);
-  for (const [role, pin] of Object.entries(b.camera || {}))
-    if (pin >= 0) out.set(pin, `camera ${role.toUpperCase()}`);
+  // Camera pins that are free without a camera (Waveshare ESP32-S3-ETH): the
+  // camera's only when the flow has one.
+  const camera =
+    !b.cameraShared ||
+    chipFlow().nodes.some((n) => n.type === "camera" || (n.type === "input-device" && n.config?.device === "camera"));
+  if (camera)
+    for (const [role, pin] of Object.entries(b.camera || {}))
+      if (pin >= 0) out.set(pin, `camera ${role.toUpperCase()}`);
   return out;
 }
 // The flow's pins: gpio → [{ role: "input" | "output", who }].
 function flowPinUse() {
   const use = new Map();
+  const add = (pin, role, who) => {
+    const list = use.get(pin) || [];
+    // A part and the program node on its pin are one use (e.g. LED part + GPIO output).
+    if (!list.some((u) => u.role === role && u.who === who)) list.push({ role, who });
+    use.set(pin, list);
+  };
   for (const n of chipFlow().nodes)
-    for (const p of nodePins(n)) {
-      const list = use.get(p.pin) || [];
-      list.push({ role: pinRole(p.use), who: n.name || n.label });
-      use.set(p.pin, list);
-    }
+    for (const p of nodePins(n)) add(p.pin, pinRole(p.use), n.name || n.label);
+  // Peripheral parts (peripherals.js).
+  if (typeof chipParts === "function")
+    for (const part of chipParts())
+      for (const p of partPins(part)) add(p.pin, pinRole(p.use), part.name);
   return use;
 }
 // How a pin is drawn: its class and a sentence for its tooltip.
@@ -113,7 +125,7 @@ function usbPorts(look) {
 // The pins down each side: the real header, or the board's GPIOs in two columns.
 function boardColumns(b) {
   const look = b.look || {};
-  if (look.layout === "physical" && look.left)
+  if ((look.layout === "physical" || look.layout === "square") && look.left)
     return [look.left.map(headerPin), look.right.map(headerPin)];
   const pins = [...new Set([...b.gpio, ...b.adc])]
     .sort((x, y) => x - y)
@@ -121,9 +133,134 @@ function boardColumns(b) {
   const half = Math.ceil(pins.length / 2);
   return [pins.slice(0, half), pins.slice(half)];
 }
+// One header pin: pad, hole, and (large drawing) its label with tags and users.
+// side "left": the label ends at tx (right-aligned); "right": it starts at tx.
+// inside: the label sits on the board (light text on the green).
+function drawPin(svg, b, p, x, y, tx, side, use, reserved, mini, inside = false) {
+  const st = pinState(b, p.gpio, use, reserved);
+  const pin = svg.appendChild(svgEl("g", { class: `pin ${st.cls}${st.strap ? " strap" : ""}` }));
+  pin.append(
+    svgEl("rect", { x: x - 6, y: y - 6, width: 12, height: 12, rx: 2, class: "pad" }),
+    svgEl("circle", { cx: x, cy: y, r: 3.2, class: "hole" }),
+  );
+  if (mini) return;
+  const name =
+    p.gpio === null || String(p.gpio) === p.label || p.label === `GPIO ${p.gpio}`
+      ? p.label
+      : `${p.label} · ${p.gpio}`;
+  const role = reserved.get(p.gpio);
+  const who = role ? role : st.users?.length ? short(st.users.map((u) => u.who).join(", ")) : "";
+  const text = svgEl("text", { x: tx, y: y + 4, class: `pin-text ${side}${inside ? " inside" : ""}` });
+  const tags = role || st.cls === "power" ? [] : pinTags(b, p.gpio);
+  const add = (t, cls) => text.append(svgEl("tspan", cls ? { class: cls } : {}, t));
+  if (side === "right") {
+    add(name);
+    for (const t of tags) add(" " + t, `tag ${t.toLowerCase()}`);
+    if (who) add(role ? ` · ${who}` : ` ← ${who}`, role ? "" : "who");
+  } else {
+    if (who) add(role ? `${who} · ` : `${who} → `, role ? "" : "who");
+    for (const t of tags) add(t + " ", `tag ${t.toLowerCase()}`);
+    add(name);
+  }
+  pin.append(
+    text,
+    svgEl("title", {}, [p.gpio === null ? p.label : `GPIO ${p.gpio} (${p.label})`, st.text].filter(Boolean).join(": ")),
+  );
+}
+// A square board with a 2-row header on each side (Luckfox Pico Ultra W): look.left
+// and look.right list each header's pins in order (1, 2, 3 …: pin 1 top, odd pins on
+// the outer row, even pins on the inner row). Outer labels go outside the board,
+// inner ones inside it, as on the maker's pinout diagram. USB-C and buttons along the
+// top edge, look.bottomParts (Ethernet, USB-A …) along the bottom.
+function squareBoardSvg(b, { mini = false } = {}) {
+  const look = b.look;
+  const [h1, h2] = boardColumns(b);
+  const rows = Math.ceil(Math.max(h1.length, h2.length) / 2);
+  const pitch = 21,
+    top = 92,
+    bottom = 86,
+    rowGap = 20; // between a header's two rows
+  const bodyH = top + rows * pitch + bottom;
+  const bodyW = Math.max(bodyH, 470); // square (wide enough for the inner labels)
+  const labelW = mini ? 0 : 205;
+  const x0 = labelW;
+  const W = bodyW + labelW * 2;
+  const svg = svgEl("svg", {
+    viewBox: mini ? `${x0 - 6} 0 ${bodyW + 12} ${bodyH + 6}` : `0 0 ${W} ${bodyH + 12}`,
+    class: mini ? "board-svg mini" : "board-svg",
+    role: "img",
+    preserveAspectRatio: "xMidYMin meet",
+    "aria-label": `Drawing of the ${look.name || b.label}`,
+  });
+  svg.append(svgEl("rect", { x: x0, y: 3, width: bodyW, height: bodyH, rx: 14, class: "pcb" }));
+  const cx = x0 + bodyW / 2;
+  // Chip in the middle.
+  svg.append(svgEl("rect", { x: cx - 36, y: top + (rows * pitch) / 2 - 36, width: 72, height: 72, rx: 4, class: "module" }));
+  if (!mini)
+    svg.append(
+      svgEl("text", { x: cx, y: top + (rows * pitch) / 2 + 2, class: "chip-text" }, look.chip || ""),
+      svgEl("text", { x: cx, y: top + (rows * pitch) / 2 + 16, class: "chip-sub" }, look.module ? "WiFi 6 · BT" : ""),
+    );
+  // USB-C (the programming / power socket) at the top, buttons beside it.
+  const ux = x0 + bodyW * 0.36;
+  svg.append(
+    svgEl("rect", { x: ux - 26, y: -1, width: 52, height: 28, rx: 6, class: "usb-rec" }),
+    svgEl("rect", { x: ux - 22, y: 3, width: 44, height: 20, rx: 4, class: "usb uart" }),
+  );
+  if (!mini)
+    svg.append(
+      svgEl("text", { x: ux, y: 17, class: "usb-rec-tag" }, "USB-C"),
+      svgEl("text", { x: ux, y: 40, class: "part-text usb-name" }, "power · SSH over USB"),
+    );
+  (look.buttons || []).forEach((name, k) => {
+    const bx = x0 + bodyW * 0.56 + k * 40;
+    svg.append(
+      svgEl("rect", { x: bx, y: 14, width: 26, height: 16, rx: 3, class: "button" }),
+      svgEl("circle", { cx: bx + 13, cy: 22, r: 5, class: "button-in" }),
+    );
+    if (!mini) svg.append(svgEl("text", { x: bx + 13, y: 46, class: "part-text" }, name));
+  });
+  // Sockets along the bottom edge (Ethernet, USB-A, camera …).
+  (look.bottomParts || []).forEach(([name, at, width], k) => {
+    const w = width || 60;
+    const px = x0 + bodyW * at - w / 2;
+    svg.append(svgEl("rect", { x: px, y: bodyH - 52, width: w, height: 50, rx: 4, class: "cam-box" }));
+    if (!mini) svg.append(svgEl("text", { x: px + w / 2, y: bodyH - 22, class: "part-text" }, name));
+  });
+  // The two headers: outer row (odd pins) and inner row (even pins).
+  const use = flowPinUse();
+  const reserved = boardReserved(b);
+  const header = (pins, edge) =>
+    pins.forEach((p, k) => {
+      // Left header: odd pins on the outer row; right header: even pins on the
+      // outer row (pin 1 inner), as on the board.
+      const row = Math.floor(k / 2),
+        outer = edge === "left" ? k % 2 === 0 : k % 2 === 1;
+      const y = top + row * pitch + pitch / 2;
+      const xOuter = edge === "left" ? x0 + 14 : x0 + bodyW - 14;
+      const x = outer ? xOuter : edge === "left" ? xOuter + rowGap : xOuter - rowGap;
+      // Labels: outer row outside the board, inner row inside it.
+      const side = (edge === "left") === outer ? "left" : "right";
+      const tx = outer ? (edge === "left" ? x0 - 8 : x0 + bodyW + 8) : edge === "left" ? x + 12 : x - 12;
+      drawPin(svg, b, p, x, y, tx, side, use, reserved, mini, !outer);
+    });
+  // A frame round each header, pin 1 marked.
+  for (const edge of ["left", "right"]) {
+    const xo = edge === "left" ? x0 + 14 : x0 + bodyW - 14;
+    const xl = Math.min(xo, edge === "left" ? xo + rowGap : xo - rowGap) - 9;
+    svg.append(svgEl("rect", { x: xl, y: top - 2, width: rowGap + 18, height: rows * pitch + 4, rx: 3, class: "header-frame" }));
+    // Pin 1: the outer row on the left header, the inner row on the right one.
+    const one = edge === "left" ? xo : xo - rowGap;
+    if (!mini) svg.append(svgEl("text", { x: one, y: top - 6, class: "part-text" }, "1"));
+  }
+  header(h1, "left");
+  header(h2, "right");
+  return svg;
+}
 // The drawing. mini: the small one on the card (no labels).
 function boardSvg(b, { mini = false } = {}) {
   const look = b.look || { size: [26, 50] };
+  if (look.layout === "square") return squareBoardSvg(b, { mini });
   const [left, right] = boardColumns(b);
   const rows = Math.max(left.length, right.length, 6);
   const pitch = 20,
@@ -578,10 +715,85 @@ function showBoardCard() {
   $("chipSpec").textContent = "Pins ▸";
   card.title = `${b.fqbn}\nClick or right-click for the board drawing and pin map.`;
 }
-// The large drawing with the legend and the flow's pins.
+// The large drawing with the legend and the flow's pins, in its own floating
+// window: it does not block the page, so it stays open while you assign pins
+// (in Properties, the pin guide or the Peripheral pane) and redraws with every
+// change (refreshBoardView, called from render() in app.js). Drag it by its title
+// bar; ✕ or Esc closes it.
+let boardDialog = null;
+function boardWindow() {
+  if (boardDialog) return boardDialog;
+  const dialog = el("dialog", "board-dialog");
+  dialog.setAttribute("aria-labelledby", "boardDialogTitle");
+  const head = el("div", "modal-head");
+  const title = el("strong", "", "Board");
+  title.id = "boardDialogTitle";
+  const close = el("button", "", "✕");
+  close.title = "Close (Esc)";
+  close.setAttribute("aria-label", "Close the board drawing");
+  close.onclick = () => dialog.close();
+  head.append(title, close);
+  const content = el("div", "board-dialog-content");
+  dialog.append(head, content);
+  // Drag by the title bar; the window keeps its place while the page is open.
+  head.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || event.target.closest("button")) return;
+    const box = dialog.getBoundingClientRect();
+    const dx = event.clientX - box.left,
+      dy = event.clientY - box.top;
+    head.setPointerCapture(event.pointerId);
+    head.onpointermove = (e) => placeBoardWindow(e.clientX - dx, e.clientY - dy);
+    head.onpointerup = head.onpointercancel = () => (head.onpointermove = null);
+  });
+  dialog.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") dialog.close();
+  });
+  document.body.append(dialog);
+  boardDialog = dialog;
+  return dialog;
+}
+function placeBoardWindow(x, y) {
+  const dialog = boardWindow(),
+    box = dialog.getBoundingClientRect();
+  dialog.style.left =
+    Math.min(Math.max(0, x), window.innerWidth - Math.min(box.width, 120)) + "px";
+  dialog.style.top = Math.min(Math.max(0, y), window.innerHeight - 48) + "px";
+}
 function openBoardView() {
   const b = selectedBoard();
   if (!b) return;
+  const dialog = boardWindow();
+  fillBoardWindow(b);
+  if (!dialog.open) {
+    dialog.show();
+    if (!dialog.style.left) {
+      // First time: centred over the page.
+      const box = dialog.getBoundingClientRect();
+      placeBoardWindow(
+        (window.innerWidth - box.width) / 2,
+        Math.max(40, (window.innerHeight - box.height) / 2),
+      );
+    }
+  }
+  dialog.focus();
+}
+// Redraws the open board window (pins assigned, board or chip changed).
+function refreshBoardView() {
+  if (!boardDialog?.open) return;
+  const b = selectedBoard();
+  if (!b) return boardDialog.close();
+  fillBoardWindow(b);
+}
+function fillBoardWindow(b) {
+  const dialog = boardWindow();
+  const content = dialog.querySelector(".board-dialog-content");
+  const scroll = content.scrollTop;
+  dialog.querySelector("#boardDialogTitle").textContent =
+    `Board · ${b.look?.name || b.label}`;
+  content.replaceChildren(boardViewContent(b));
+  content.scrollTop = scroll;
+}
+function boardViewContent(b) {
   const look = b.look || {};
   const box = el("div", "board-view");
   const facts = [
@@ -667,7 +879,9 @@ function openBoardView() {
     el(
       "p",
       "muted",
-      look.layout === "physical"
+      look.layout === "square"
+        ? `Drawn as the board is: USB-C at the top. ${look.note || ""} Hover a pin for details.`
+        : look.layout === "physical"
         ? `Pins in header order, USB socket at the ${look.usbAt === "top" ? "top" : "bottom"}. ${look.note || ""} Hover a pin for details.`
         : "Schematic: the board's GPIOs in number order, not their places on the headers. Check the labels printed on your board. Hover a pin for details.",
     ),
@@ -699,7 +913,7 @@ function openBoardView() {
         : "This flow uses no GPIO pins yet.",
     ),
   );
-  modal(`Board · ${look.name || b.label}`, box);
+  return box;
 }
 for (const target of [document.querySelector(".chip-card"), $("board")]) {
   target.addEventListener("contextmenu", (event) => {

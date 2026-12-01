@@ -10,10 +10,9 @@ test("every USB upload error reminds that the port may be in use", () => {
   const generic = withPortHint("Arduino CLI exited 2", "COM4");
   assert.match(
     generic,
-    /^Arduino CLI exited 2\n\nReminder: COM4 may be in use by another program \(Arduino IDE Serial Monitor, PuTTY, a browser tab using Web Serial/,
+    /^Arduino CLI exited 2\n\nReminder: if COM4 seems busy, .*unplug the board, plug it back in/,
   );
-  const specific =
-    "COM4 is in use by another program (a serial monitor, Arduino IDE, or another Microflow window). Disconnect it and upload again.";
+  const specific = require("../lib/chipcheck").portBusy("COM4", "The board was not changed.");
   assert.equal(
     withPortHint(specific, "COM4"),
     specific,

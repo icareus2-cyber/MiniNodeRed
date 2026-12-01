@@ -3,38 +3,65 @@
   "flow": {
     "name": "Devices · greenhouse",
     "nodes": [
-      {"id": "temp", "type": "input-device", "label": "Air temperature", "name": "AIR", "x": 40, "y": 40, "config": {"device": "temp", "sensor": "ds18b20", "pin": 4, "interval": 2000, "decimals": 1}},
-      {"id": "vent", "type": "scale", "label": "20–30 °C → 0–90°", "name": "VENT_ANGLE", "x": 300, "y": 40, "config": {"inMin": 20, "inMax": 30, "outMin": 0, "outMax": 90, "decimals": 0, "clamp": "yes"}},
-      {"id": "flap", "type": "output-device", "label": "Vent flap", "name": "FLAP", "x": 560, "y": 40, "config": {"device": "servo", "pin": 13, "speed": 30, "start": 0}},
-      {"id": "flapLog", "type": "debug", "label": "Vent at (°)", "name": "FLAP_LOG", "x": 820, "y": 40, "config": {}},
-      {"id": "tempLog", "type": "debug", "label": "Temperature", "name": "TEMP_LOG", "x": 300, "y": 150, "config": {}},
-      {"id": "battery", "type": "input-device", "label": "Battery", "name": "BATTERY", "x": 40, "y": 260, "config": {"device": "volt", "pin": 34, "r1": 30, "r2": 7.5, "interval": 5000}},
-      {"id": "batteryLog", "type": "debug", "label": "Battery (V)", "name": "BATTERY_LOG", "x": 300, "y": 260, "config": {}},
-      {"id": "tilt", "type": "input-device", "label": "Tilt", "name": "TILT", "x": 40, "y": 370, "config": {"device": "gyro", "gyroOut": "pitch", "interval": 1000, "decimals": 1}},
-      {"id": "tiltLog", "type": "debug", "label": "Tilt (°)", "name": "TILT_LOG", "x": 300, "y": 370, "config": {}},
-      {"id": "turn", "type": "inject", "label": "Turn 90°", "name": "TURN", "x": 40, "y": 480, "config": {"payload": "90", "interval": 0}},
-      {"id": "table", "type": "output-device", "label": "Turntable", "name": "TABLE", "x": 300, "y": 480, "config": {"device": "stepper", "pin": 25, "dirPin": 26, "enPin": 27, "idle": "release", "input": "angle", "rpm": 30, "accel": 60}},
-      {"id": "tableLog", "type": "debug", "label": "Turntable at (°)", "name": "TABLE_LOG", "x": 560, "y": 480, "config": {}}
+      {"id":"temp","type":"pin-in","label":"Air temperature","x":40,"y":40,"name":"AIR","config":{"kind":"ds18b20","signal":"temperature","pin":4,"decimals":1,"interval":2000,"unit":"c"}},
+      {"id":"vent","type":"scale","label":"20–30 °C → 0–90°","name":"VENT_ANGLE","x":300,"y":40,"config":{"inMin":20,"inMax":30,"outMin":0,"outMax":90,"decimals":0,"clamp":"yes"}},
+      {"id":"flap","type":"pin-out","label":"Vent flap","x":560,"y":40,"name":"FLAP","config":{"kind":"servo","signal":"angle","pin":13,"speed":30}},
+      {"id":"flapLog","type":"debug","label":"Vent at (°)","name":"FLAP_LOG","x":820,"y":40,"config":{}},
+      {"id":"tempLog","type":"debug","label":"Temperature","name":"TEMP_LOG","x":300,"y":150,"config":{}},
+      {"id":"battery","type":"pin-in","label":"Battery","x":40,"y":260,"name":"BATTERY","config":{"kind":"divider","signal":"volts","pin":34,"decimals":2,"interval":5000,"average":16}},
+      {"id":"batteryLog","type":"debug","label":"Battery (V)","name":"BATTERY_LOG","x":300,"y":260,"config":{}},
+      {"id":"tilt","type":"pin-in","label":"Tilt","x":40,"y":370,"name":"TILT","config":{"kind":"mpu6050","signal":"pitch","pin":21,"decimals":1,"interval":1000}},
+      {"id":"tiltLog","type":"debug","label":"Tilt (°)","name":"TILT_LOG","x":300,"y":370,"config":{}},
+      {"id":"turn","type":"inject","label":"Turn 90°","name":"TURN","x":40,"y":480,"config":{"payload":"90","interval":0}},
+      {"id":"table","type":"pin-out","label":"Turntable","x":300,"y":480,"name":"TABLE","config":{"kind":"stepper","signal":"angle","pin":25,"rpm":30,"accel":60}},
+      {"id":"tableLog","type":"debug","label":"Turntable at (°)","name":"TABLE_LOG","x":560,"y":480,"config":{}}
     ],
     "edges": [
-      {"from": "temp", "to": "vent"},
-      {"from": "temp", "to": "tempLog"},
-      {"from": "vent", "to": "flap"},
-      {"from": "flap", "to": "flapLog"},
-      {"from": "battery", "to": "batteryLog"},
-      {"from": "tilt", "to": "tiltLog"},
-      {"from": "turn", "to": "table"},
-      {"from": "table", "to": "tableLog"}
+      {"from":"temp","to":"vent"},
+      {"from":"temp","to":"tempLog"},
+      {"from":"vent","to":"flap"},
+      {"from":"flap","to":"flapLog"},
+      {"from":"battery","to":"batteryLog"},
+      {"from":"tilt","to":"tiltLog"},
+      {"from":"turn","to":"table"},
+      {"from":"table","to":"tableLog"}
+    ],
+    "parts": [
+      {"id":"part1","type":"ds18b20","name":"Air temperature","pins":{"data":4},"config":{}},
+      {"id":"part2","type":"servo","name":"Vent flap","pins":{"pin":13},"config":{"range":180,"minUs":500,"maxUs":2400,"start":0}},
+      {"id":"part3","type":"divider","name":"Battery","pins":{"pin":34},"config":{"r1":30,"r2":7.5,"calib":1,"fullScale":3.2}},
+      {"id":"part4","type":"mpu6050","name":"Tilt","pins":{"sda":21,"scl":22},"config":{"address":"104","gyroRange":"1","accelRange":"0","calibrate":"yes"}},
+      {"id":"part5","type":"stepper","name":"Turntable","pins":{"step":25,"dir":26,"en":27,"in1":25,"in2":26,"in3":27,"in4":14},"config":{"driver":"stepdir","stepsPerRev":200,"microsteps":"1","ulnSteps":4096,"mmPerRev":8,"reverse":"no","idle":"release"}}
     ]
   },
   "tests": [
     {
       "name": "Turntable turns a quarter and reports it",
       "steps": [
-        {"op": "publish", "topic": "microflow/{{device}}/inject/turn", "payload": "90"},
-        {"op": "expect", "topic": "microflow/{{device}}/debug/tableLog", "match": "equals", "value": "90.0", "timeout": 4000},
-        {"op": "publish", "topic": "microflow/{{device}}/inject/turn", "payload": "-90"},
-        {"op": "expect", "topic": "microflow/{{device}}/debug/tableLog", "match": "equals", "value": "0.0", "timeout": 4000}
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/inject/turn",
+          "payload": "90"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/tableLog",
+          "match": "equals",
+          "value": "90.0",
+          "timeout": 4000
+        },
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/inject/turn",
+          "payload": "-90"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/tableLog",
+          "match": "equals",
+          "value": "0.0",
+          "timeout": 4000
+        }
       ]
     }
   ]

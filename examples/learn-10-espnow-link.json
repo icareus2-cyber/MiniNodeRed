@@ -3,36 +3,69 @@
   "flow": {
     "name": "Lesson 10 · ESP-NOW link",
     "nodes": [
-      {"id": "light", "type": "test-switch", "label": "Light switch", "x": 45, "y": 40, "config": {}},
-      {"id": "send", "type": "mqtt-out", "label": "Send light", "x": 240, "y": 40, "config": {"protocol": "espnow", "topic": "home/light", "channel": 1}},
-      {"id": "hear", "type": "mqtt-in", "label": "Hear light", "x": 45, "y": 220, "config": {"protocol": "espnow", "topic": "home/#", "channel": 1}},
-      {"id": "led", "type": "digital-write", "label": "LED (GPIO 2)", "x": 240, "y": 220, "config": {"pin": 2}},
-      {"id": "lightLog", "type": "debug", "label": "Heard", "x": 240, "y": 305, "config": {}},
-      {"id": "bell", "type": "test-button", "label": "Bell button", "x": 45, "y": 420, "config": {}},
-      {"id": "sendBell", "type": "mqtt-out", "label": "Send bell", "x": 240, "y": 420, "config": {"protocol": "espnow", "topic": "home/bell", "channel": 1}}
+      {"id":"light","type":"test-switch","label":"Light switch","x":45,"y":40,"config":{}},
+      {"id":"send","type":"mqtt-out","label":"Send light","x":240,"y":40,"config":{"protocol":"espnow","topic":"home/light","channel":1}},
+      {"id":"hear","type":"mqtt-in","label":"Hear light","x":45,"y":220,"config":{"protocol":"espnow","topic":"home/#","channel":1}},
+      {"id":"led","type":"pin-out","label":"LED (GPIO 2)","x":240,"y":220,"name":"OUT2","config":{"kind":"led","signal":"on","pin":2,"mode":"level"}},
+      {"id":"lightLog","type":"debug","label":"Heard","x":240,"y":305,"config":{}},
+      {"id":"bell","type":"test-button","label":"Bell button","x":45,"y":420,"config":{}},
+      {"id":"sendBell","type":"mqtt-out","label":"Send bell","x":240,"y":420,"config":{"protocol":"espnow","topic":"home/bell","channel":1}}
     ],
     "edges": [
-      { "from": "light", "to": "send" },
-      { "from": "hear", "to": "led" },
-      { "from": "hear", "to": "lightLog" },
-      { "from": "bell", "to": "sendBell" }
+      {"from":"light","to":"send"},
+      {"from":"hear","to":"led"},
+      {"from":"hear","to":"lightLog"},
+      {"from":"bell","to":"sendBell"}
+    ],
+    "parts": [
+      {"id":"part1","type":"led","name":"LED (GPIO 2)","pins":{"pin":2},"config":{"active":"high"}}
     ]
   },
   "tests": [
     {
       "name": "1 The switch's ESP-NOW message comes back to Radio in",
       "steps": [
-        {"op": "publish", "topic": "microflow/{{device}}/inject/light", "payload": "1"},
-        {"op": "expect", "topic": "microflow/{{device}}/debug/lightLog", "match": "equals", "value": "1", "timeout": 3000},
-        {"op": "publish", "topic": "microflow/{{device}}/inject/light", "payload": "0"},
-        {"op": "expect", "topic": "microflow/{{device}}/debug/lightLog", "match": "equals", "value": "0", "timeout": 3000}
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/inject/light",
+          "payload": "1"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/lightLog",
+          "match": "equals",
+          "value": "1",
+          "timeout": 3000
+        },
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/inject/light",
+          "payload": "0"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/lightLog",
+          "match": "equals",
+          "value": "0",
+          "timeout": 3000
+        }
       ]
     },
     {
       "name": "2 home/# also hears the bell",
       "steps": [
-        {"op": "publish", "topic": "microflow/{{device}}/inject/bell", "payload": "1"},
-        {"op": "expect", "topic": "microflow/{{device}}/debug/lightLog", "match": "equals", "value": "1", "timeout": 3000}
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/inject/bell",
+          "payload": "1"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/lightLog",
+          "match": "equals",
+          "value": "1",
+          "timeout": 3000
+        }
       ]
     }
   ]

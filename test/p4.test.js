@@ -27,7 +27,7 @@ test("board: P4 v3, PSRAM, 32 MB flash with two OTA app slots", () => {
   assert.match(b.fqbn, /PartitionScheme=app5M_fat24M_32MB/);
   assert.equal(b.gpio.length, 27);
   assert.deepEqual(b.i2c, { sda: 7, scl: 8 });
-  assert.deepEqual(b.features, ["wifi", "webserver", "localbroker", "i2sout", "bluetooth"]);
+  assert.deepEqual(b.features, ["wifi", "webserver", "localbroker", "i2sout", "uart", "bluetooth", "hotspot"]);
   assert.equal(b.look.left.length, 20);
 });
 

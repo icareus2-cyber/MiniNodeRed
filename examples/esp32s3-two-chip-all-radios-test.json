@@ -1,0 +1,547 @@
+{
+  "description": "Communication test for two ESP32-S3 DevKits on every protocol of Radio in / Radio out at once, run on command. Type test in Chip 1 · Pinger's serial terminal: it sends one numbered ping ({\"seq\":12,\"t\":<its time>}) on all four links; Chip 2 · Echo sends each one straight back on the link it came on; after 3 s Chip 1 prints ONE line in Debug \"Links\" and waits for the next command: MQTT 31 ms | ESP-NOW 4 ms | I2C 22 ms | Local MQTT 12 ms, or NO REPLY for a link that did not answer. test 20 sends 20 pings, one a second, and prints one line with the average round trip and how many came back: ESP-NOW 4 ms (20/20). The links: (1) MQTT through your broker (mftest/ping, mftest/pong; set the WiFi and broker in the Device panel). (2) ESP-NOW, board to board by radio (mftest/now/…; it uses the router's WiFi channel). (3) I2C by wire: connect GPIO 8 to GPIO 8 (SDA), GPIO 9 to GPIO 9 (SCL) and GND to GND, with 4.7 kΩ pull-ups to 3.3 V on SDA and SCL (short wires work without them for a test); chip 1 is the controller, chip 2 the peripheral at address 8, polled every 20 ms. (4) Local MQTT: each chip runs its own MQTT broker (port 1883) and sends to the other's broker by name (Radio out, Advanced → Broker: s3x-echo.local, s3x-pinger.local); if your network does not pass these names, put the other chip's IP address there instead (printed on its serial terminal). The onboard RGB LED (GPIO 48, DevKitC-1 v1.0; v1.1 boards use GPIO 38: change the part's pin) on chip 1 is blue while a test runs, then green when all four links answered, yellow when some did and red when none; chip 2 flashes blue for each ping. In Microflow's Upload & Test window, the Quick test button \"test\" runs it and marks a link with NO REPLY as failed. Each chip has a web page: chip 1's shows the links (http://s3x-pinger.local/), chip 2's how many pings it answered per link. Set up: one WiFi network for both chips (Device panel), each chip with its own Device ID (s3x-pinger, s3x-echo) and serial port; upload each chip, then watch chip 1's serial terminal (Debug build). ▶ Simulate runs the MQTT and ESP-NOW links on this PC; I2C, Local MQTT and the C/C++ timing run on the boards only. Compare with #48 (MQTT only) and #49 (ESP-NOW only).",
+  "flow": {
+    "name": "Two ESP32-S3 DevKits · every Radio link (MQTT, ESP-NOW, I2C, Local MQTT)",
+    "chips": [
+      {
+        "id": "c1",
+        "name": "Chip 1 · Pinger",
+        "board": "esp32s3",
+        "deviceId": "s3x-pinger",
+        "serialPort": ""
+      },
+      {
+        "id": "c2",
+        "name": "Chip 2 · Echo",
+        "board": "esp32s3",
+        "deviceId": "s3x-echo",
+        "serialPort": ""
+      }
+    ],
+    "tabs": [
+      {
+        "id": "t1",
+        "name": "Pinger",
+        "chip": "c1"
+      },
+      {
+        "id": "t2",
+        "name": "Echo",
+        "chip": "c2"
+      }
+    ],
+    "parts": [
+      {
+        "id": "rgb1",
+        "type": "rgbled",
+        "name": "Onboard RGB LED (GPIO 48)",
+        "chip": "c1",
+        "pins": {
+          "pin": 48
+        },
+        "config": {
+          "count": 1,
+          "order": "GRB",
+          "brightness": 30
+        }
+      },
+      {
+        "id": "rgb2",
+        "type": "rgbled",
+        "name": "Onboard RGB LED (GPIO 48)",
+        "chip": "c2",
+        "pins": {
+          "pin": 48
+        },
+        "config": {
+          "count": 1,
+          "order": "GRB",
+          "brightness": 30
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "id": "testCmd",
+        "type": "terminal",
+        "label": "Terminal: test [pings]",
+        "tab": "t1",
+        "x": 45,
+        "y": 200,
+        "name": "CMD",
+        "config": {
+          "command": "test"
+        }
+      },
+      {
+        "id": "pingMq",
+        "type": "mqtt-out",
+        "label": "MQTT out: mftest/ping",
+        "tab": "t1",
+        "x": 560,
+        "y": 0,
+        "name": "OMQ",
+        "config": {
+          "protocol": "mqtt",
+          "topic": "mftest/ping",
+          "retain": "no"
+        }
+      },
+      {
+        "id": "pingNow",
+        "type": "mqtt-out",
+        "label": "ESP-NOW out: mftest/now/ping",
+        "tab": "t1",
+        "x": 560,
+        "y": 70,
+        "name": "ONOW",
+        "config": {
+          "protocol": "espnow",
+          "topic": "mftest/now/ping",
+          "channel": 1
+        }
+      },
+      {
+        "id": "pingI2c",
+        "type": "mqtt-out",
+        "label": "I2C out: write to address 8",
+        "tab": "t1",
+        "x": 560,
+        "y": 140,
+        "name": "OI2C",
+        "config": {
+          "protocol": "i2c",
+          "i2cRole": "controller",
+          "address": 8,
+          "sda": 8,
+          "scl": 9
+        }
+      },
+      {
+        "id": "pingLoc",
+        "type": "mqtt-out",
+        "label": "MQTT out to chip 2's broker: mftest/local/ping",
+        "tab": "t1",
+        "x": 560,
+        "y": 210,
+        "name": "OLOC",
+        "config": {
+          "protocol": "mqtt",
+          "topic": "mftest/local/ping",
+          "retain": "no",
+          "broker": "s3x-echo.local"
+        }
+      },
+      {
+        "id": "pongMq",
+        "type": "mqtt-in",
+        "label": "MQTT in: mftest/pong",
+        "tab": "t1",
+        "x": 45,
+        "y": 320,
+        "name": "PMQ",
+        "config": {
+          "protocol": "mqtt",
+          "topic": "mftest/pong"
+        }
+      },
+      {
+        "id": "pongNow",
+        "type": "mqtt-in",
+        "label": "ESP-NOW in: mftest/now/pong",
+        "tab": "t1",
+        "x": 45,
+        "y": 390,
+        "name": "PNOW",
+        "config": {
+          "protocol": "espnow",
+          "topic": "mftest/now/pong",
+          "channel": 1
+        }
+      },
+      {
+        "id": "pongI2c",
+        "type": "mqtt-in",
+        "label": "I2C in: poll address 8",
+        "tab": "t1",
+        "x": 45,
+        "y": 460,
+        "name": "PI2C",
+        "config": {
+          "protocol": "i2c",
+          "i2cRole": "controller",
+          "address": 8,
+          "sda": 8,
+          "scl": 9,
+          "interval": 20
+        }
+      },
+      {
+        "id": "pongLoc",
+        "type": "mqtt-in",
+        "label": "Local MQTT in: mftest/local/pong",
+        "tab": "t1",
+        "x": 45,
+        "y": 530,
+        "name": "PLOC",
+        "config": {
+          "protocol": "local",
+          "topic": "mftest/local/pong",
+          "localPort": 1883,
+          "localUser": "",
+          "localPass": ""
+        }
+      },
+      {
+        "id": "ping",
+        "type": "arduino",
+        "label": "Ping (on command)",
+        "tab": "t1",
+        "x": 290,
+        "y": 110,
+        "name": "PINGER",
+        "config": {
+          "vars": "/* \"test\" typed in this chip's serial terminal: one ping on every link; \"test 20\":\n   20 pings, one a second. Tells Links when a test starts (rounds, first number) and,\n   3 s after the last ping, that it ended. Then it waits for the next test. */\nunsigned long seq = 0, rounds = 0, sent = 0, nextAt = 0, endAt = 0;\nbool running = false;",
+          "setup": "",
+          "message": "/* CMD: the Terminal's text after \"test\" (the number of pings, default 1). */\nlong n = value.toInt();\nif (n < 1) n = 1;\nif (n > 100) n = 100;\nrounds = n;\nsent = 0;\nnextAt = millis();\nendAt = 0;\nrunning = true;\nLINKTEST = Json().add(\"rounds\", rounds).add(\"first\", seq + 1);",
+          "loop": "/* The pings of this test, one a second, on all four links at once. */\nif (running && sent < rounds && millis() >= nextAt) {\n  seq++;\n  sent++;\n  nextAt = millis() + 1000;\n  String ping = Json().add(\"seq\", seq).add(\"t\", millis()).text();\n  OMQ = ping;\n  ONOW = ping;\n  OI2C = ping;\n  OLOC = ping;\n  if (sent == rounds) endAt = millis() + 3000;  /* then 3 s for the last pongs */\n}\nif (running && endAt && millis() >= endAt) {\n  running = false;\n  endAt = 0;\n  LINKTEST = \"end\";\n}"
+        }
+      },
+      {
+        "id": "links",
+        "type": "arduino",
+        "label": "Links (one line per test)",
+        "tab": "t1",
+        "x": 290,
+        "y": 420,
+        "name": "LINKTEST",
+        "config": {
+          "vars": "/* The pongs of the running test; one line when it ends, then quiet until the next. */\nconst char* NAMES[4] = {\"MQTT\", \"ESP-NOW\", \"I2C\", \"Local MQTT\"};\nconst char* KEYS[4] = {\"mqtt\", \"espnow\", \"i2c\", \"local\"};\nunsigned long got[4] = {0}, rttSum[4] = {0}, lastSeq[4] = {0};\nunsigned long firstSeq = 0, rounds = 0;\nbool running = false, hinted = false;\n/* The test ended: one line for all links, then wait for the next test. */\nvoid report() {\n  running = false;\n  String line;\n  Json page;\n  int up = 0;\n  for (int k = 0; k < 4; k++) {\n    bool ok = got[k] > 0;\n    if (ok) up++;\n    line += String(k ? \" | \" : \"\") + NAMES[k] + (ok ? String(\" \") + (rttSum[k] / got[k]) + \" ms\" : String(\" NO REPLY\"));\n    if (rounds > 1) line += String(\" (\") + got[k] + \"/\" + rounds + \")\";\n    page.add(KEYS[k], Json().add(\"ok\", ok).add(\"rtt_ms\", ok ? rttSum[k] / got[k] : 0).add(\"received\", got[k]).add(\"sent\", rounds));\n  }\n  LINKS = line;\n  WEB = page;\n  RGB48 = up == 4 ? \"green\" : up ? \"yellow\" : \"red\";\n}",
+          "setup": "",
+          "message": "/* from = the input that sent this: PINGER (test start / end) or a link's pong. */\nif (from == \"PINGER\") {\n  if (value == \"end\") {\n    if (running) report();\n    return;\n  }\n  rounds = (unsigned long)jsonNumber(value, \"rounds\");\n  firstSeq = (unsigned long)jsonNumber(value, \"first\");\n  for (int k = 0; k < 4; k++) { got[k] = 0; rttSum[k] = 0; lastSeq[k] = 0; }\n  running = true;\n  RGB48 = \"blue\";  /* testing */\n  return;\n}\nint k = from == \"PMQ\" ? 0 : from == \"PNOW\" ? 1 : from == \"PI2C\" ? 2 : from == \"PLOC\" ? 3 : -1;\nlong s = (long)jsonNumber(value, \"seq\");\n/* Pongs of this test only, each counted once. */\nif (k >= 0 && running && s >= (long)firstSeq && s < (long)(firstSeq + rounds) && (unsigned long)s != lastSeq[k]) {\n  lastSeq[k] = s;\n  rttSum[k] += millis() - (unsigned long)jsonNumber(value, \"t\");\n  got[k]++;\n}",
+          "loop": "if (!hinted && millis() > 4000) {\n  hinted = true;\n  LINKS = \"type test (one ping on every link) or test 20 (20 pings) in this terminal\";\n}"
+        }
+      },
+      {
+        "id": "linksLog",
+        "type": "debug",
+        "label": "Links",
+        "tab": "t1",
+        "x": 560,
+        "y": 330,
+        "name": "LINKS",
+        "config": {}
+      },
+      {
+        "id": "linksWeb",
+        "type": "web-out",
+        "label": "Web: links",
+        "tab": "t1",
+        "x": 560,
+        "y": 410,
+        "name": "WEB",
+        "config": {
+          "name": "links"
+        }
+      },
+      {
+        "id": "led1",
+        "type": "pin-out",
+        "label": "RGB LED (GPIO 48)",
+        "tab": "t1",
+        "x": 560,
+        "y": 490,
+        "name": "RGB48",
+        "config": {
+          "kind": "rgbled",
+          "signal": "color",
+          "pin": 48
+        }
+      },
+      {
+        "id": "echoMqIn",
+        "type": "mqtt-in",
+        "label": "MQTT in: mftest/ping",
+        "tab": "t2",
+        "x": 45,
+        "y": 30,
+        "name": "QMQ",
+        "config": {
+          "protocol": "mqtt",
+          "topic": "mftest/ping"
+        }
+      },
+      {
+        "id": "echoMqOut",
+        "type": "mqtt-out",
+        "label": "MQTT out: mftest/pong",
+        "tab": "t2",
+        "x": 330,
+        "y": 30,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "mftest/pong",
+          "retain": "no"
+        }
+      },
+      {
+        "id": "echoNowIn",
+        "type": "mqtt-in",
+        "label": "ESP-NOW in: mftest/now/ping",
+        "tab": "t2",
+        "x": 45,
+        "y": 110,
+        "name": "QNOW",
+        "config": {
+          "protocol": "espnow",
+          "topic": "mftest/now/ping",
+          "channel": 1
+        }
+      },
+      {
+        "id": "echoNowOut",
+        "type": "mqtt-out",
+        "label": "ESP-NOW out: mftest/now/pong",
+        "tab": "t2",
+        "x": 330,
+        "y": 110,
+        "config": {
+          "protocol": "espnow",
+          "topic": "mftest/now/pong",
+          "channel": 1
+        }
+      },
+      {
+        "id": "echoI2cIn",
+        "type": "mqtt-in",
+        "label": "I2C in: from the controller (address 8)",
+        "tab": "t2",
+        "x": 45,
+        "y": 190,
+        "name": "QI2C",
+        "config": {
+          "protocol": "i2c",
+          "i2cRole": "peripheral",
+          "address": 8,
+          "sda": 8,
+          "scl": 9
+        }
+      },
+      {
+        "id": "echoI2cOut",
+        "type": "mqtt-out",
+        "label": "I2C out: reply to polls",
+        "tab": "t2",
+        "x": 330,
+        "y": 190,
+        "config": {
+          "protocol": "i2c",
+          "i2cRole": "peripheral",
+          "address": 8,
+          "sda": 8,
+          "scl": 9
+        }
+      },
+      {
+        "id": "echoLocIn",
+        "type": "mqtt-in",
+        "label": "Local MQTT in: mftest/local/ping",
+        "tab": "t2",
+        "x": 45,
+        "y": 270,
+        "name": "QLOC",
+        "config": {
+          "protocol": "local",
+          "topic": "mftest/local/ping",
+          "localPort": 1883,
+          "localUser": "",
+          "localPass": ""
+        }
+      },
+      {
+        "id": "echoLocOut",
+        "type": "mqtt-out",
+        "label": "MQTT out to chip 1's broker: mftest/local/pong",
+        "tab": "t2",
+        "x": 330,
+        "y": 270,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "mftest/local/pong",
+          "retain": "no",
+          "broker": "s3x-pinger.local"
+        }
+      },
+      {
+        "id": "echoCount",
+        "type": "arduino",
+        "label": "Count, blue flash",
+        "tab": "t2",
+        "x": 330,
+        "y": 380,
+        "config": {
+          "vars": "/* Pings answered on each link; a short blue flash for each. */\nunsigned long count[4] = {0}, ledAt = 0, shownAt = 0;\nbool ledOn = false;",
+          "setup": "",
+          "message": "int k = from == \"QMQ\" ? 0 : from == \"QNOW\" ? 1 : from == \"QI2C\" ? 2 : from == \"QLOC\" ? 3 : -1;\nif (k >= 0) count[k]++;\nLED2 = \"blue\";\nledAt = millis();\nledOn = true;",
+          "loop": "if (ledOn && millis() - ledAt >= 30) { ledOn = false; LED2 = \"off\"; }\nif (millis() - shownAt >= 2000) {\n  shownAt = millis();\n  ECHO = Json().add(\"mqtt\", count[0]).add(\"espnow\", count[1]).add(\"i2c\", count[2]).add(\"local\", count[3]);\n}"
+        }
+      },
+      {
+        "id": "led2",
+        "type": "pin-out",
+        "label": "RGB LED (GPIO 48)",
+        "tab": "t2",
+        "x": 580,
+        "y": 350,
+        "name": "LED2",
+        "config": {
+          "kind": "rgbled",
+          "signal": "color",
+          "pin": 48
+        }
+      },
+      {
+        "id": "echoWeb",
+        "type": "web-out",
+        "label": "Web: answered",
+        "tab": "t2",
+        "x": 580,
+        "y": 430,
+        "name": "ECHO",
+        "config": {
+          "name": "answered"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "testCmd",
+        "to": "ping"
+      },
+      {
+        "from": "ping",
+        "to": "links"
+      },
+      {
+        "from": "ping",
+        "to": "pingMq"
+      },
+      {
+        "from": "ping",
+        "to": "pingNow"
+      },
+      {
+        "from": "ping",
+        "to": "pingI2c"
+      },
+      {
+        "from": "ping",
+        "to": "pingLoc"
+      },
+      {
+        "from": "pongMq",
+        "to": "links"
+      },
+      {
+        "from": "pongNow",
+        "to": "links"
+      },
+      {
+        "from": "pongI2c",
+        "to": "links"
+      },
+      {
+        "from": "pongLoc",
+        "to": "links"
+      },
+      {
+        "from": "links",
+        "to": "linksLog"
+      },
+      {
+        "from": "links",
+        "to": "linksWeb"
+      },
+      {
+        "from": "links",
+        "to": "led1"
+      },
+      {
+        "from": "echoMqIn",
+        "to": "echoMqOut"
+      },
+      {
+        "from": "echoNowIn",
+        "to": "echoNowOut"
+      },
+      {
+        "from": "echoI2cIn",
+        "to": "echoI2cOut"
+      },
+      {
+        "from": "echoLocIn",
+        "to": "echoLocOut"
+      },
+      {
+        "from": "echoMqIn",
+        "to": "echoCount"
+      },
+      {
+        "from": "echoNowIn",
+        "to": "echoCount"
+      },
+      {
+        "from": "echoI2cIn",
+        "to": "echoCount"
+      },
+      {
+        "from": "echoLocIn",
+        "to": "echoCount"
+      },
+      {
+        "from": "echoCount",
+        "to": "led2"
+      },
+      {
+        "from": "echoCount",
+        "to": "echoWeb"
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "1 Chip 2 answers an MQTT ping at once (the same message on mftest/pong)",
+      "steps": [
+        {
+          "op": "publish",
+          "topic": "mftest/ping",
+          "payload": "{\"seq\":999,\"t\":0}"
+        },
+        {
+          "op": "expect",
+          "topic": "mftest/pong",
+          "match": "equals",
+          "value": "{\"seq\":999,\"t\":0}",
+          "timeout": 3000
+        }
+      ]
+    },
+    {
+      "name": "2 The test command makes chip 1 send a ping (Debug build, Device ID s3x-pinger)",
+      "steps": [
+        {
+          "op": "publish",
+          "topic": "microflow/s3x-pinger/cmd",
+          "payload": "test"
+        },
+        {
+          "op": "expect",
+          "topic": "mftest/ping",
+          "match": "any",
+          "value": "",
+          "timeout": 3000
+        }
+      ]
+    }
+  ]
+}

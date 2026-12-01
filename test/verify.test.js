@@ -133,6 +133,7 @@ test("USB probe walks through boot, WiFi and MQTT", async () => {
   assert.deepEqual(seen, [
     "Board answers over USB",
     "Runs the uploaded build",
+    "CPU and memory (running)",
     "WiFi connected",
     "MQTT connected (board)",
   ]);
@@ -171,19 +172,19 @@ test("USB probe explains the first failure and skips the rest", async () => {
     Port: fakeBoard(() => status({ wifi: 6 })),
     limits: fast,
   });
-  assert.match(wrongPass.steps[1].detail, /wrong WiFi password/);
+  assert.match(wrongPass.steps[2].detail, /wrong WiFi password/);
   const noBroker = await verifyBoard({
     serialPort: "COM9",
     Port: fakeBoard(() => status({ wifi: 3, mqtt: -2 })),
     limits: fast,
   });
-  assert.match(noBroker.steps[2].detail, /cannot open a TCP connection/);
+  assert.match(noBroker.steps[3].detail, /cannot open a TCP connection/);
   const auth = await verifyBoard({
     serialPort: "COM9",
     Port: fakeBoard(() => status({ wifi: 3, mqtt: 4 })),
     limits: fast,
   });
-  assert.match(auth.steps[2].detail, /bad MQTT username or password/);
+  assert.match(auth.steps[3].detail, /bad MQTT username or password/);
   await assert.rejects(verifyBoard({}), /serial port or enter its Device ID/);
   class Unplugged extends EventEmitter {
     open(cb) {
@@ -482,8 +483,8 @@ test("a board without WiFi passes the USB check without network steps", async ()
   });
   assert.equal(report.ok, true, JSON.stringify(report.steps));
   assert.deepEqual(
-    report.steps.slice(2).map((s) => s.detail),
-    ["not used: this board has no WiFi", "not used: this board has no WiFi"],
+    report.steps.slice(3).map((s) => s.detail),
+    ["not used: WiFi is off in this build", "not used: WiFi is off in this build"],
   );
 });
 test("the chip's own USB keeps DTR on during the board check", async () => {
@@ -539,4 +540,67 @@ test("node reports of PC input emulation builds do not hide the status", async (
   });
   assert.equal(report.ok, true, JSON.stringify(report.steps));
   assert.equal(report.device.ip, "192.168.1.50");
+});
+
+// The board's own WiFi messages (lib/flow.js WIFI_EVENTS) on USB serial, sent with
+// each status reply by this fake board.
+const talkingBoard = (statusFor, lines) =>
+  class extends fakeBoard(() => null) {
+    write(text) {
+      if (text !== "mf?\n" || this.baudRate !== 115200) return;
+      const s = statusFor(this.queries++);
+      setTimeout(() => this.emit("data", Buffer.from(`${lines.join("\r\n")}\r\nMF:${JSON.stringify(s)}\r\n`, "latin1")), 5);
+    }
+  };
+test("a WiFi failure reports the board's own reason code and what to do", async () => {
+  const Port = talkingBoard(
+    () => status({ net: 0, wifi: 6 }),
+    ["WiFi: not connected, reason 202 login refused: wrong WiFi password, or the router blocks this board (RSSI -58 dBm)"],
+  );
+  const report = await verifyBoard({ serialPort: "COM9", build: "abcdef0123", Port, limits: fast });
+  const wifi = report.steps.find((s) => s.name === "WiFi connected");
+  assert.equal(wifi.ok, false);
+  assert.match(wifi.detail, /the board reports reason 202 \(login refused: wrong WiFi password, or the router blocks this board\), router signal -58 dBm/);
+  assert.match(wifi.detail, /WPA2 or WPA2\/WPA3/);
+});
+test("a WiFi build without MQTT has its WiFi checked, with the web page address", async () => {
+  const Port = talkingBoard(
+    () => status({ net: 0, wifi: 3, ip: "192.168.1.145", rssi: -57 }),
+    ["WiFi: connected, IP 192.168.1.145, -57 dBm, channel 6", "Web page by name: http://esp-a.local/ (the same page when the IP address changes)", "Web page: http://192.168.1.145/"],
+  );
+  const report = await verifyBoard({ serialPort: "COM9", build: "abcdef0123", Port, limits: fast });
+  assert.equal(report.ok, true, JSON.stringify(report.steps));
+  const wifi = report.steps.find((s) => s.name === "WiFi connected");
+  assert.match(wifi.detail, /IP 192\.168\.1\.145 · RSSI -57 dBm · channel 6 · web page http:\/\/esp-a\.local\/ or http:\/\/192\.168\.1\.145\//);
+  assert.equal(report.steps.at(-1).detail, "not used: MQTT is off in this build");
+});
+test("the running firmware's CPU loop and memory are reported", async () => {
+  const busy = await verifyBoard({
+    serialPort: "COM9",
+    Port: fakeBoard(() => status({ net: 0, wifi: 3, loopHz: 12, loopMaxMs: 2400, minHeap: 150000, heap: 180000, psram: 7400000 })),
+    limits: fast,
+  });
+  const cpu = busy.steps.find((s) => s.name === "CPU and memory (running)");
+  assert.equal(cpu.ok, false);
+  assert.match(cpu.detail, /loop\(\) 12 times\/s · longest pause 2400 ms \(the flow and web server stall/);
+  assert.match(cpu.detail, /PSRAM 7\.1 MB free/);
+  const fine = await verifyBoard({
+    serialPort: "COM9",
+    Port: fakeBoard(() => status({ net: 0, wifi: 3, loopHz: 40000, loopMaxMs: 12, minHeap: 150000 })),
+    limits: fast,
+  });
+  assert.equal(fine.steps.find((s) => s.name === "CPU and memory (running)").ok, true);
+});
+test("reason 2 names the access point and the lower transmit power already tried", async () => {
+  const Port = talkingBoard(
+    () => status({ net: 0, wifi: 6 }),
+    [
+      "WiFi: not connected, reason 2 the router did not finish the login in time (often power dips from camera + WiFi, an extender or mesh with the same name, or the password) (RSSI -57 dBm, access point a8:6b:ad:12:34:56)",
+      "WiFi: 3 logins timed out; sending with less power now (15 dBm): it needs less current",
+    ],
+  );
+  const report = await verifyBoard({ serialPort: "COM9", Port, limits: fast });
+  const wifi = report.steps.find((s) => s.name === "WiFi connected");
+  assert.match(wifi.detail, /reason 2 \(the router did not finish the login in time .*\), router signal -57 dBm, access point a8:6b:ad:12:34:56; it already tried with less transmit power \(15 dBm\)/);
+  assert.match(wifi.detail, /not a hub\) or a 5 V 2 A charger/);
 });

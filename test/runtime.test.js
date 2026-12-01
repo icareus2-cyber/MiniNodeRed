@@ -705,6 +705,114 @@ test(
     }
   },
 );
+test(
+  "Freenove camera example builds for its board and passes its tests on the simulator",
+  { timeout: 30000 },
+  async () => {
+    const example = require("../examples/freenove-s3-camera.json");
+    const { build } = require("../lib/flow");
+    // Saved without MQTT: built so, WiFi only for the pictures.
+    assert.equal(example.flow.mqtt, false);
+    assert.equal(example.flow.board, "freenove-s3cam");
+    const fw = build(structuredClone(example.flow), {
+      board: example.flow.board,
+      ssid: "net",
+      host: "broker",
+      mqtt: example.flow.mqtt,
+    });
+    assert.equal(fw.features.net, false);
+    assert.equal(fw.features.online, true);
+    // The C/C++ node's setup() runs after the camera has started.
+    const setup = fw.source.slice(fw.source.indexOf("void setup() {"));
+    assert.ok(setup.indexOf("::mfSetup()") > setup.indexOf("mfStillBegin"));
+    assert.match(fw.source, /set_saturation\(s, 1\)/);
+    // Two paths: Shutter → Camera control → OV5640 (an end point), and Screen refresh →
+    // Serial port → Screen; the two C/C++ nodes share variables instead of a wire.
+    assert.ok(!example.flow.edges.some((e) => e.from === "cam"), "the camera is an end point");
+    assert.match(fw.source, /OV5640 = SHUTTER;/);
+    assert.match(fw.source, /namespace mfShared \{\nbool newPicture = false;\nunsigned long pictures = 0;\n\}/);
+    assert.equal((fw.source.match(/using namespace ::mfShared;/g) || []).length, 2);
+    assert.match(fw.source, /TO_PC = Json\(\)\.add\("image", "camera"\)\.add\("shot", pictures\)/);
+    // The picture as a BMP in memory, read in Screen refresh (CameraBmp).
+    assert.match(fw.source, /CameraBmp bmp;\n\s*int middle = -1;\n\s*if \(bmp\.load\(\)\) middle = bmp\.gray\(/);
+    const debugFw = build(structuredClone(example.flow), { board: example.flow.board, ssid: "net", mqtt: false, profile: "debug" });
+    assert.match(debugFw.source, /mfUsbPicture\("usb"/);
+    assert.match(fw.source, /millis\(\) - lastDraw >= REFRESH_MS/);
+    const shown = [];
+    const screen = [];
+    const runtime = new FlowRuntime((kind, message, extra) => {
+      if (kind === "debug") shown.push(extra.payload);
+      if (kind === "screen") screen.push(extra);
+    });
+    const ready = new Promise((r) =>
+      broker.on("subscribe", (subs) => subs.some((s) => s.topic === "microflow/s3cam/cmd") && r()),
+    );
+    runtime.start({ flow: structuredClone(example.flow), broker: { url }, deviceId: "s3cam" });
+    await ready;
+    try {
+      for (const t of example.tests) {
+        const result = await runTest(t, { broker: { url }, device: "s3cam" });
+        assert.equal(result.passed, true, `${t.name}: ${JSON.stringify(result.steps)}`);
+      }
+      const last = JSON.parse(shown.at(-1));
+      assert.equal(last.width, 640);
+      assert.ok(last.shot >= 2, "two pictures or more");
+      assert.ok(screen.length >= 2, "Screen refresh passes the pictures on to the Screen");
+    } finally {
+      runtime.stop();
+    }
+  },
+);
+// Waveshare ESP32-S3-ETH samples: they build for that board over Ethernet, and the
+// LED page's own tests pass on the simulator; the I/O test drives the header pins.
+test("ESP32-S3-ETH examples build over Ethernet and pass their own tests", { timeout: 20000 }, async () => {
+  const { build } = require("../lib/flow");
+  const { boards } = require("../lib/boards");
+  const eth = boards["esp32s3-eth"].eth;
+  for (const file of ["esp32s3-eth-web-led", "esp32s3-eth-io-test", "esp32s3-eth-rgb-led"]) {
+    const example = require(`../examples/${file}.json`);
+    assert.equal(example.flow.board, "esp32s3-eth");
+    const fw = build(structuredClone(example.flow), { board: "esp32s3-eth", mqtt: false, link: "ethernet", eth });
+    assert.ok(fw.source.length > 0, file);
+  }
+  const io = require("../examples/esp32s3-eth-io-test.json").flow;
+  const pins = io.nodes.filter((n) => n.type === "pin-out").map((n) => n.config.pin);
+  assert.deepEqual(pins, [21, 17, 16, 18, 15, 3, 2, 1, 0, 44, 43, 38, 39, 40, 41, 42, 45, 46, 47, 48]);
+  assert.ok(!pins.some((p) => p >= 33 && p <= 37), "not the PSRAM pins");
+  const example = require("../examples/esp32s3-eth-web-led.json");
+  const runtime = new FlowRuntime(() => {});
+  const ready = new Promise((r) =>
+    broker.on("subscribe", (subs) => subs.some((s) => s.topic === "microflow/s3eth/cmd") && r()),
+  );
+  runtime.start({ flow: structuredClone(example.flow), broker: { url }, deviceId: "s3eth" });
+  await ready;
+  try {
+    for (const t of example.tests) {
+      const result = await runTest(t, { broker: { url }, device: "s3eth" });
+      assert.equal(result.passed, true, `${t.name}: ${JSON.stringify(result.steps)}`);
+    }
+    assert.equal(runtime.status().pins[18], 0, "led 0 left GPIO 18 off");
+  } finally {
+    runtime.stop();
+  }
+  // The RGB LED sample: rgb blue sets the onboard LED (GPIO 21).
+  const rgb = require("../examples/esp32s3-eth-rgb-led.json");
+  const rgbRuntime = new FlowRuntime(() => {});
+  const rgbReady = new Promise((r) =>
+    broker.on("subscribe", (subs) => subs.some((s) => s.topic === "microflow/s3rgb/cmd") && r()),
+  );
+  rgbRuntime.start({ flow: structuredClone(rgb.flow), broker: { url }, deviceId: "s3rgb" });
+  await rgbReady;
+  try {
+    for (const t of rgb.tests) {
+      const result = await runTest(t, { broker: { url }, device: "s3rgb" });
+      assert.equal(result.passed, true, `${t.name}: ${JSON.stringify(result.steps)}`);
+    }
+    assert.equal(rgbRuntime.status().pins[21], 1, "rgb blue lit GPIO 21");
+  } finally {
+    rgbRuntime.stop();
+  }
+});
 // Lessons and ESP-NOW samples (examples/learn-*, espnow-*) must pass their own tests
 // and build for an ESP32 (the TTGO T-Display when they use its screen).
 for (const file of fs

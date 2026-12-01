@@ -1,0 +1,236 @@
+{
+  "description": "The board makes its own Wi-Fi network (Hotspot node, AP only) and serves a web page on it: no router and no internet needed. Made for the Freenove ESP32-S3 WROOM CAM (N8R8 or N16R8): its onboard LED is GPIO 2, and a light sensor or potentiometer (0–3.3 V) goes on GPIO 1. Use MQTT is off, so it uploads without a broker. Upload over USB, then on a phone join the Wi-Fi \"Microflow-Hotspot\" with the password microflow123 and open http://192.168.4.1/ (the serial monitor prints the address after start, and http://<device id>.local/ too). The page switches the LED (Web in \"led\"), shows the light level in percent (Web out \"light\", updated every second) and sends a short text to the board (Web in \"message\", shown in Debug). Typing led 1 or led 0 in the serial terminal switches the LED too. Change the network name and password in the Hotspot node (8–63 characters, or empty for an open network); AP + join router there also joins your Wi-Fi from the Device panel, so the page is on both networks. Other ESP32 / ESP8266 boards: choose yours and move the LED and light sensor to its pins. In the simulator (▶ Start) the same page is at /sim/ on this PC.",
+  "flow": {
+    "name": "Hotspot · web page without a router",
+    "board": "freenove-s3cam",
+    "mqtt": false,
+    "nodes": [
+      {
+        "id": "hotspot",
+        "type": "hotspot",
+        "label": "Hotspot Microflow-Hotspot",
+        "x": 45,
+        "y": 30,
+        "config": {
+          "ssid": "Microflow-Hotspot",
+          "password": "microflow123",
+          "mode": "ap",
+          "channel": 6,
+          "maxClients": 4,
+          "hidden": "no"
+        }
+      },
+      {
+        "id": "page",
+        "type": "web-page",
+        "label": "Phone page",
+        "x": 300,
+        "y": 30,
+        "name": "PAGE",
+        "config": {
+          "path": "/",
+          "html": "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Microflow hotspot</title>\n<style>\n  body { font: 17px system-ui, sans-serif; margin: 0; padding: 18px; background: #eef3f7; color: #1d2733; }\n  h1 { font-size: 22px; margin: 0 0 4px; }\n  .sub { color: #5d6b7b; font-size: 14px; margin-bottom: 16px; }\n  .card { background: #fff; border: 1px solid #d3dce6; border-radius: 12px; padding: 16px; margin-bottom: 14px; max-width: 420px; }\n  .row { display: flex; gap: 10px; margin-top: 10px; }\n  button { flex: 1; font-size: 18px; padding: 14px; border-radius: 10px; border: 1px solid #9aa8b8; background: #fff; }\n  button.on { background: #2e9b57; border-color: #2e9b57; color: #fff; }\n  .big { font-size: 38px; font-weight: 700; }\n  .bar { height: 14px; background: #e1e7ee; border-radius: 7px; overflow: hidden; margin-top: 8px; }\n  .bar div { height: 100%; width: 0; background: #2f7dd1; transition: width .3s; }\n  input { width: 100%; box-sizing: border-box; font-size: 17px; padding: 10px; border: 1px solid #9aa8b8; border-radius: 8px; }\n  .muted { color: #6b7787; font-size: 13px; }\n  #net.off { color: #c0392b; }\n</style>\n</head>\n<body>\n<h1>Microflow hotspot</h1>\n<div class=\"sub\">This page comes from the board itself: no router, no internet. <span id=\"net\">connecting…</span></div>\n<div class=\"card\">\n  <div>Onboard LED (GPIO 2): <b id=\"ledState\">–</b></div>\n  <div class=\"row\"><button id=\"on\" onclick=\"send('led', 1)\">ON</button><button id=\"off\" onclick=\"send('led', 0)\">OFF</button></div>\n</div>\n<div class=\"card\">\n  <div>Light (GPIO 1)</div>\n  <div class=\"big\"><span id=\"light\">–</span> %</div>\n  <div class=\"bar\"><div id=\"level\"></div></div>\n</div>\n<div class=\"card\">\n  <div>Message to the board</div>\n  <div class=\"row\"><input id=\"msg\" maxlength=\"40\" placeholder=\"Hello board\"><button style=\"flex:0 0 90px\" onclick=\"sendText()\">Send</button></div>\n  <div class=\"muted\">Last message: <b id=\"last\">–</b></div>\n</div>\n<script>\n// GET api: every Web out value as JSON. POST api/<name>: a value for a Web in node;\n// the board answers with every Web out value, so the page updates at once.\nfunction show(v) {\n  if (v.led != null) {\n    const on = String(v.led) === \"1\";\n    document.getElementById(\"ledState\").textContent = on ? \"ON\" : \"OFF\";\n    document.getElementById(\"on\").className = on ? \"on\" : \"\";\n  }\n  if (v.light != null) {\n    document.getElementById(\"light\").textContent = v.light;\n    document.getElementById(\"level\").style.width = Math.max(0, Math.min(100, v.light)) + \"%\";\n  }\n  if (v.message != null) document.getElementById(\"last\").textContent = v.message;\n}\nfunction online(ok) {\n  const n = document.getElementById(\"net\");\n  n.textContent = ok ? \"Connected to the board.\" : \"No answer: is this phone still on the board's hotspot?\";\n  n.className = ok ? \"\" : \"off\";\n}\nasync function poll() {\n  try { show(await (await fetch(\"api\")).json()); online(true); } catch (e) { online(false); }\n}\nasync function send(name, value) {\n  try {\n    const r = await fetch(\"api/\" + name, { method: \"POST\", headers: { \"Content-Type\": \"application/json\" }, body: JSON.stringify(value) });\n    show(await r.json());\n    online(true);\n  } catch (e) { online(false); }\n}\nfunction sendText() {\n  const box = document.getElementById(\"msg\");\n  if (box.value.trim()) send(\"message\", box.value.trim());\n  box.value = \"\";\n}\ndocument.getElementById(\"msg\").addEventListener(\"keydown\", (e) => { if (e.key === \"Enter\") sendText(); });\npoll();\nsetInterval(poll, 1000);\n</script>\n</body>\n</html>"
+        }
+      },
+      {
+        "id": "webLed",
+        "type": "web-in",
+        "label": "Web: set LED",
+        "x": 45,
+        "y": 160,
+        "config": {
+          "name": "led"
+        }
+      },
+      {
+        "id": "termLed",
+        "type": "terminal",
+        "label": "Terminal: led 1|0",
+        "x": 45,
+        "y": 270,
+        "config": {
+          "command": "led"
+        }
+      },
+      {
+        "id": "led",
+        "type": "pin-out",
+        "label": "Onboard LED (GPIO 2)",
+        "x": 300,
+        "y": 160,
+        "name": "OUT2",
+        "config": {
+          "kind": "led",
+          "signal": "on",
+          "pin": 2,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "ledState",
+        "type": "web-out",
+        "label": "Web: led",
+        "x": 300,
+        "y": 270,
+        "config": {
+          "name": "led"
+        }
+      },
+      {
+        "id": "ledLog",
+        "type": "debug",
+        "label": "LED",
+        "x": 540,
+        "y": 270,
+        "config": {}
+      },
+      {
+        "id": "light",
+        "type": "pin-in",
+        "label": "Light sensor (GPIO 1)",
+        "x": 45,
+        "y": 390,
+        "name": "ADC1",
+        "config": {
+          "kind": "potentiometer",
+          "signal": "value",
+          "pin": 1,
+          "interval": 1000,
+          "bits": "native"
+        }
+      },
+      {
+        "id": "percent",
+        "type": "scale",
+        "label": "0–4095 → %",
+        "x": 300,
+        "y": 390,
+        "config": {
+          "inMin": 0,
+          "inMax": 4095,
+          "outMin": 0,
+          "outMax": 100,
+          "decimals": 0,
+          "clamp": "yes"
+        }
+      },
+      {
+        "id": "lightOut",
+        "type": "web-out",
+        "label": "Web: light",
+        "x": 540,
+        "y": 390,
+        "config": {
+          "name": "light"
+        }
+      },
+      {
+        "id": "webMsg",
+        "type": "web-in",
+        "label": "Web: message",
+        "x": 45,
+        "y": 510,
+        "config": {
+          "name": "message"
+        }
+      },
+      {
+        "id": "msgOut",
+        "type": "web-out",
+        "label": "Web: last message",
+        "x": 300,
+        "y": 510,
+        "config": {
+          "name": "message"
+        }
+      },
+      {
+        "id": "msgLog",
+        "type": "debug",
+        "label": "Message",
+        "x": 540,
+        "y": 510,
+        "config": {}
+      }
+    ],
+    "edges": [
+      {
+        "from": "webLed",
+        "to": "led"
+      },
+      {
+        "from": "webLed",
+        "to": "ledState"
+      },
+      {
+        "from": "termLed",
+        "to": "led"
+      },
+      {
+        "from": "termLed",
+        "to": "ledState"
+      },
+      {
+        "from": "ledState",
+        "to": "ledLog"
+      },
+      {
+        "from": "light",
+        "to": "percent"
+      },
+      {
+        "from": "percent",
+        "to": "lightOut"
+      },
+      {
+        "from": "webMsg",
+        "to": "msgOut"
+      },
+      {
+        "from": "msgOut",
+        "to": "msgLog"
+      }
+    ],
+    "parts": [
+      {
+        "id": "part1",
+        "type": "led",
+        "name": "Onboard LED (GPIO 2)",
+        "pins": {
+          "pin": 2
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part2",
+        "type": "potentiometer",
+        "name": "Light sensor (GPIO 1)",
+        "pins": {
+          "pin": 1
+        },
+        "config": {}
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "1 The terminal command led 1 switches the LED",
+      "steps": [
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/cmd",
+          "payload": "led 1"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/ledLog",
+          "match": "equals",
+          "value": "1",
+          "timeout": 3000
+        }
+      ]
+    }
+  ]
+}

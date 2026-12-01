@@ -15,6 +15,64 @@ const host = (type, config, value, ctx = {}) => {
   const n = validate({ nodes: [node("n", type, config)], edges: [] }).nodes[0];
   return types[type].host(value, n, { state: {}, now: Date.now, ...ctx });
 };
+test("Hotspot node starts an ESP32-S3 Wi-Fi access point", () => {
+  const flow = validate({
+    nodes: [node("hot", "hotspot", {
+      ssid: "MiniLab",
+      password: "lab-password",
+      mode: "ap",
+      channel: 6,
+      maxClients: 3,
+      hidden: "no",
+    })],
+    edges: [],
+  });
+  const { source } = build(flow, {
+    board: "esp32s3",
+    ssid: "",
+    password: "",
+    host: "192.168.1.2",
+    port: 1883,
+    profile: "release",
+    ota: false,
+  });
+  assert.match(source, /WiFi\.mode\(WIFI_AP\)/);
+  assert.match(source, /WiFi\.softAP\("MiniLab", "lab-password", 6, false, 3\)/);
+  assert.match(source, /WiFi\.softAPIP\(\)\.toString\(\)/);
+  assert.doesNotMatch(source, /WiFi\.begin\(MF_SSID, MF_PASS\)/);
+  assert.match(flow.nodes[0].config.password, /lab-password/);
+  assert.throws(
+    () => validate({ nodes: [node("hot", "hotspot", { password: "short" })], edges: [] }),
+    /8–63 bytes/,
+  );
+});
+test("Hotspot + Web page: pages served on the hotspot, address printed, no Ethernet code", () => {
+  const flowFor = (mode) =>
+    validate({
+      nodes: [
+        node("hot", "hotspot", { ssid: "MiniLab", mode }),
+        node("page", "web-page", { path: "/" }, { label: "Panel" }),
+        node("wi", "web-in", { name: "led" }),
+        node("o", "digital-write", { pin: 2 }),
+      ],
+      edges: [{ from: "wi", to: "o" }],
+    });
+  const settings = { board: "esp32", ssid: "home", password: "secret12", host: "192.168.1.2", port: 1883, profile: "release", ota: false };
+  const ap = build(flowFor("ap"), settings).source;
+  // AP only: mfNetUp() / ETH exist only in Ethernet builds (it did not compile).
+  assert.doesNotMatch(ap, /mfNetUp|ETH\./);
+  assert.doesNotMatch(ap, /WiFi not connected; retrying/, "no router to watch");
+  assert.match(ap, /mfWeb\.begin\(\);/);
+  assert.match(ap, /"Panel on the hotspot: http:\/\/"\) \+ WiFi\.softAPIP\(\)\.toString\(\) \+ "\/"/);
+  assert.match(ap, /MDNS\.begin\(mfId\.c_str\(\)\)/, "<id>.local on the hotspot");
+  const apsta = build(flowFor("apsta"), settings).source;
+  assert.match(apsta, /WiFi\.mode\(WIFI_AP_STA\)/);
+  assert.match(apsta, /Panel on the hotspot/);
+  assert.match(apsta, /WiFi not connected; retrying/, "the router connection is watched");
+  assert.match(apsta, /Serial\.println\(String\("Panel: http:\/\/"\) \+ WiFi\.localIP\(\)/, "and the router address too");
+  // The Luckfox runtime does not start hotspots.
+  assert.match(analyze(flowFor("ap"), "luckfox-pico-ultra-w").errors.join(" "), /cannot start a Hotspot here: the Hotspot node uses the ESP32 \/ ESP8266 Wi-Fi access point/);
+});
 test("config is normalised to typed values with defaults", () => {
   const flow = validate({
     nodes: [node("a", "scale", { inMax: "4095" }), node("b", "inject")],
@@ -311,7 +369,7 @@ test("failed serial uploads are detected even when the tool exits 0", () => {
       "A fatal esptool.py error occurred: could not open port 'COM4': PermissionError(13, 'Access is denied.', None, 5)",
       "COM4",
     ),
-    /COM4 is in use by another program.*not changed/,
+    /COM4 is in use: .*Unplug the board's USB cable, plug it back in.*not changed/,
   );
   assert.match(
     uploadFailure(
@@ -477,7 +535,7 @@ test("palette support: node needs match board features", () => {
   assert.equal(c["ble-out"].needs, "bluetooth");
   assert.equal(c.display.needs, "display");
   assert.equal(c.inject.needs, null);
-  assert.deepEqual(has("esp8266"), ["wifi", "webserver"]);
+  assert.deepEqual(has("esp8266"), ["wifi", "webserver", "uart", "hotspot"]);
   // Realtek BW16: WiFi + MQTT, no ESP-only features (web server, ESP-NOW, BLE nodes…).
   assert.deepEqual(has("bw16"), ["wifi"]);
   assert.equal(c["web-in"].needs, "webserver");
@@ -487,7 +545,9 @@ test("palette support: node needs match board features", () => {
     "espnow",
     "localbroker",
     "i2sout",
+    "uart",
     "bluetooth",
+    "hotspot",
   ]);
   assert.deepEqual(has("ttgo-t-display"), [
     "display",
@@ -496,7 +556,9 @@ test("palette support: node needs match board features", () => {
     "espnow",
     "localbroker",
     "i2sout",
+    "uart",
     "bluetooth",
+    "hotspot",
   ]);
   assert.ok(has("esp32s3").includes("speech"));
   assert.equal(c["voice-in"].needs, "speech");
@@ -646,8 +708,8 @@ test("flow tabs connect through Link out / Link in nodes", () => {
   assert.deepEqual(wiring(flow).at(-1), { from: "send", to: "recv" });
   // Link out (node1) calls Link in (node2), which drives the pin (node3).
   const source = generate(flow, { board: "esp32", ssid: "x" });
-  assert.match(source, /void node1\(String value\) \{\n  node2\(value\);\n\}/);
-  assert.match(source, /void node2\(String value\) \{\n  node3\(value\);\n\}/);
+  assert.match(source, /void node1\(String value\) \{(?:\n  mfTrace\(1, value\);)?\n  node2\(value\);\n\}/);
+  assert.match(source, /void node2\(String value\) \{(?:\n  mfTrace\(2, value\);)?\n  node3\(value\);\n\}/);
   const { warnings } = analyze(
     {
       nodes: [node("o", "link-out", { link: "nowhere" }), node("i", "link-in")],
@@ -778,15 +840,13 @@ test("PC input emulation: inputs read through overrides, every node reports, deb
   assert.match(src, /emu \[<pin> <0-4095\|off>\]/, "help lists emu");
   assert.match(
     src,
-    /void setup\(\) \{\n {2}Serial\.begin\(115200\);\n {2}for \(size_t p = 0; p < 55; p\+\+\) mfEmu\[p\] = -1;/,
+    /void setup\(\) \{\n {2}Serial\.begin\(115200\);\n {2}for \(size_t p = 0; p < 55; p\+\+\) mfEmu\[p\] = mfEmuIdle\[p\] = -1;/,
   );
   assert.match(src, /\\"emu\\":1/, "status reports the emulation build");
+  // Every debug build has the PC's test channel (the upload port stays for testing).
   const plain = build(structuredClone(flow), settings);
-  assert.doesNotMatch(
-    plain.source,
-    /mfEmu|mfTrace|mfDigitalRead|mfAnalogRead|"emu"/,
-  );
-  assert.notEqual(plain.build, emu.build, "emulation changes the build ID");
+  assert.ok(plain.features.emulate);
+  assert.match(plain.source, /int r = mfDigitalRead\(4\);/);
   const release = build(structuredClone(flow), {
     ...settings,
     emulate: true,
@@ -843,4 +903,98 @@ test("the broker host is required only when the firmware uses MQTT", () => {
     null,
     "Web in/out need WiFi, not a broker",
   );
+});
+test("C/C++ nodes set up after the other nodes (the camera has started)", () => {
+  const flow = {
+    nodes: [
+      node("c", "arduino", { setup: "CAMERA1 = 1;", message: "" }, { name: "CODE1" }),
+      node("i", "inject", {}, { name: "INJECT1" }),
+      node("k", "camera", {}, { name: "CAMERA1" }),
+    ],
+    edges: edges(["i", "c"], ["c", "k"]),
+  };
+  const src = generate(flow, { board: "freenove-s3cam", ssid: "n", host: "b" });
+  const setup = src.slice(src.indexOf("void setup() {"));
+  assert.ok(setup.indexOf("mfStillBegin") >= 0);
+  assert.ok(setup.indexOf("::mfSetup()") > setup.indexOf("mfStillBegin"));
+});
+test("C/C++ code may change the camera's settings only with a Camera node on the board", () => {
+  const code = node("c", "arduino", { setup: "sensor_t* s = esp_camera_sensor_get();\nif (s) s->set_brightness(s, 1);", message: "" }, { name: "CODE1" });
+  const alone = analyze(validate({ nodes: [code], edges: [] }), "freenove-s3cam");
+  assert.ok(alone.errors.some((e) => /add a Camera node/.test(e)));
+  const withCam = analyze(
+    validate({ nodes: [structuredClone(code), node("k", "camera", {}, { name: "CAMERA1" })], edges: edges(["c", "k"]) }),
+    "freenove-s3cam",
+  );
+  assert.ok(!withCam.errors.some((e) => /Camera node|accesses hardware/.test(e)), withCam.errors.join("; "));
+  // Other ESP-IDF calls stay refused.
+  assert.throws(() => validate({ nodes: [node("c", "arduino", { setup: "esp_restart();", message: "" })], edges: [] }), /accesses hardware/);
+});
+test("Use MQTT off: WiFi only for the web page and camera, no MQTT client", () => {
+  const example = require("../examples/freenove-s3-camera.json");
+  const fw = build(structuredClone(example.flow), { board: "freenove-s3cam", ssid: "n", host: "b", mqtt: false });
+  assert.equal(fw.features.net, false);
+  assert.equal(fw.features.online, true);
+  assert.equal(fw.features.ota, false);
+  assert.match(fw.source, /WiFi\.begin\(MF_SSID, MF_PASS\)/);
+  // (Lines inside #ifdef MF_MQTT are compiled only when the client is built in.)
+  assert.doesNotMatch(fw.source, /#define MF_MQTT/);
+  assert.doesNotMatch(fw.source.replace(/#ifdef MF_MQTT[\s\S]*?#endif/g, ""), /PubSubClient|\bmqtt\./);
+  assert.match(fw.source, /WiFi\.localIP\(\)\.toString\(\) \+ "\/camera\/cam\.png/);
+  assert.ok(fw.warnings.some((w) => /MQTT is off: WiFi joins the router/.test(w)));
+  // The same flow with MQTT on keeps the client.
+  assert.match(build(structuredClone(example.flow), { board: "freenove-s3cam", ssid: "n", host: "b" }).source, /PubSubClient mqtt/);
+});
+test("Use MQTT off: Radio (MQTT) nodes are refused, a plain flow stays offline", () => {
+  const radio = { nodes: [node("i", "inject"), node("o", "mqtt-out", { topic: "t" })], edges: edges(["i", "o"]) };
+  assert.throws(() => build(radio, { board: "esp32", ssid: "n", mqtt: false }), /MQTT is switched off/);
+  const plain = { nodes: [node("i", "inject", { interval: 1000 }), node("d", "debug")], edges: edges(["i", "d"]) };
+  const fw = build(plain, { board: "esp32", ssid: "n", mqtt: false });
+  assert.equal(fw.features.online, false);
+  assert.doesNotMatch(fw.source, /WiFi\.begin|PubSubClient|\bmqtt\./);
+  assert.ok(fw.warnings.some((w) => /WiFi stays off too/.test(w)));
+});
+test("C/C++ shared variables: one variable for every C/C++ node of the chip", () => {
+  const code = (id, vars, extra) => node(id, "arduino", { vars, setup: "", message: "", loop: "", ...extra }, { label: id });
+  const flow = {
+    nodes: [
+      node("go", "inject", { interval: 1000 }),
+      code("A", "shared bool ready = false;  /* set by A */\nint mine = 1;", { message: "ready = true;" }),
+      code("B", "shared bool ready = false;\nshared unsigned long count[2] = {0, 0};", { loop: "if (ready) { ready = false; count[0]++; }" }),
+    ],
+    edges: edges(["go", "A"]),
+  };
+  const { source } = build(flow, { board: "esp32", ssid: "n", mqtt: false });
+  // Declared once, in a namespace every C/C++ node uses; the node's own line is a comment.
+  assert.match(source, /namespace mfShared \{\nbool ready = false;\nunsigned long count\[2\] = \{0, 0\};\n\}/);
+  assert.equal((source.match(/using namespace ::mfShared;/g) || []).length, 2);
+  assert.match(source, /\/\* shared with all C\/C\+\+ nodes: bool ready = false; \*\/  \/\* set by A \*\//);
+  assert.match(source, /int mine = 1;/);
+  // One name, two different declarations: refused, naming both nodes.
+  flow.nodes[2].config.vars = "shared int ready = 0;";
+  assert.throws(() => build(flow, { board: "esp32", ssid: "n", mqtt: false }), /Shared variable ready is declared differently in A \(bool ready = false;\) and B \(int ready = 0;\)/);
+  // Without shared lines nothing changes.
+  flow.nodes[1].config.vars = flow.nodes[2].config.vars = "int x = 0;";
+  assert.doesNotMatch(build(flow, { board: "esp32", ssid: "n", mqtt: false }).source, /mfShared/);
+});
+test("CameraBmp: a Camera's latest picture as a BMP in C/C++ code, only with a Camera node", () => {
+  const code = node("c", "arduino", {
+    vars: "",
+    setup: "",
+    message: "CameraBmp bmp;\nif (bmp.load()) send(bmp.gray(0, 0));",
+    loop: "",
+  }, { label: "Look" });
+  const flow = {
+    nodes: [node("go", "test-button"), node("cam", "camera", { sensor: "ov5640", size: "VGA" }), node("t", "inject", { interval: 1000 }), code, node("d", "debug")],
+    edges: edges(["go", "cam"], ["t", "c"], ["c", "d"]),
+  };
+  const { source } = build(flow, { board: "freenove-s3cam", ssid: "n", mqtt: false });
+  assert.match(source, /#include "img_converters\.h"/);
+  assert.match(source, /camera_fb_t\*\* mfCamStill = &mfStill1;/);
+  assert.match(source, /class CameraBmp \{/);
+  assert.match(source, /frame2bmp\(fb, &buf, &len\)/);
+  assert.ok(source.indexOf("class CameraBmp") < source.indexOf("namespace mfArduino3"), "declared before the C/C++ nodes");
+  // Without a Camera node: refused with advice.
+  const noCam = { nodes: [node("t", "inject", { interval: 1000 }), structuredClone(code)], edges: [] };
+  assert.throws(() => build(noCam, { board: "esp32", ssid: "n", mqtt: false }), /Look: CameraBmp reads a Camera node's picture/);
 });

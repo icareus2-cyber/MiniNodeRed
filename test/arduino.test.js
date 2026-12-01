@@ -210,7 +210,7 @@ test("firmware: a namespace per node, send() calls the connected nodes", () => {
   assert.match(source, /namespace mfArduino1 \{\nusing namespace ::mfJson;/);
   assert.match(source, /namespace mfArduino2 \{\nusing namespace ::mfJson;/);
   assert.equal(source.match(/^int count = 0;/gm).length, 2);
-  assert.match(source, /void send\(const String& v\) \{ node3\(v\); \}/);
+  assert.match(source, /void send\(const String& v\) \{(?: mfTrace\(\d+, v\);)? node3\(v\); \}/);
   // No pins, no pinMode, no hardware wrappers.
   const block = source.slice(
     source.indexOf("namespace mfArduino1 {"),
@@ -353,7 +353,7 @@ test("inputs of a C/C++ node are variables named after the connected nodes", () 
   // The switch hands its value to the gate's input function, not to node2().
   assert.match(
     source,
-    /void node0\(String value\) \{\n {2}mfArduino2::mfFrom0\(value\);\n\}/,
+    /void node0\(String value\) \{(?:\n {2}mfTrace\(0, value\);)?\n {2}mfArduino2::mfFrom0\(value\);(?:\n {2}mfTrace\(0, value\);)?\n\}/,
   );
   // Called another way (test terminal): no input name.
   assert.match(

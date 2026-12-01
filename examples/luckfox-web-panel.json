@@ -1,0 +1,184 @@
+{
+  "description": "Luckfox Pico Ultra W · A web page served by the board: it shows the voltage on ADC0 and switches an LED, without reloading (fetch). Wire a potentiometer between 1V8 (right header pin 2) and GND with its middle leg on ADC0 = GPIO 144 (right header pin 6): the ADC takes 0–1.8 V only. LED on GPIO 42 (left header pin 8) through 330 Ω to GND. Press Upload (over SSH), then open http://<board IP>:1880/ in a browser on your network (e.g. http://192.168.1.188:1880/). The page polls GET /api for the Web out values (mv, led) and sends ON / OFF with POST /api/led into the Web in node \"led\"; typing led 1 or led 0 in the test terminal does the same. The ADC reads 0–1023, which the Scale node turns into millivolts.",
+  "flow": {
+    "name": "Luckfox · Web panel (ADC + LED)",
+    "board": "luckfox-pico-ultra-w",
+    "nodes": [
+      {
+        "id": "page",
+        "type": "web-page",
+        "label": "Panel page",
+        "x": 45,
+        "y": 30,
+        "name": "PAGE",
+        "config": {
+          "path": "/",
+          "html": "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Luckfox panel</title>\n<style>\n  body { font: 16px system-ui, sans-serif; margin: 20px; background: #f3f5f8; color: #1d2733; }\n  h1 { font-size: 22px; }\n  .card { background: #fff; border: 1px solid #d6dde6; border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; max-width: 420px; }\n  .big { font-size: 34px; font-weight: 700; }\n  .bar { height: 12px; background: #e4e9ef; border-radius: 6px; overflow: hidden; margin-top: 8px; }\n  .bar div { height: 100%; width: 0; background: #2f7dd1; transition: width .3s; }\n  button { font-size: 16px; padding: 8px 18px; margin-right: 8px; border-radius: 6px; border: 1px solid #9aa8b8; background: #fff; }\n  button.on { background: #2e9b57; color: #fff; border-color: #2e9b57; }\n  .muted { color: #6b7787; font-size: 13px; }\n</style>\n</head>\n<body>\n<h1>Luckfox Pico Ultra W</h1>\n<div class=\"card\">\n  <div>ADC0 (GPIO 144)</div>\n  <div class=\"big\"><span id=\"mv\">–</span> mV</div>\n  <div class=\"bar\"><div id=\"level\"></div></div>\n  <div class=\"muted\">0–1800 mV · updates twice a second</div>\n</div>\n<div class=\"card\">\n  <div>LED (GPIO 42): <b id=\"ledState\">–</b></div>\n  <p><button id=\"on\" onclick=\"led(1)\">ON</button><button id=\"off\" onclick=\"led(0)\">OFF</button></p>\n  <div class=\"muted\">or type <code>led 1</code> / <code>led 0</code> in the test terminal</div>\n</div>\n<script>\n// GET api: every Web out value as JSON. POST api/led: sends 1 or 0 to the Web in node \"led\".\nfunction show(v) {\n  if (v.mv != null) {\n    document.getElementById(\"mv\").textContent = v.mv;\n    document.getElementById(\"level\").style.width = Math.min(100, v.mv / 18) + \"%\";\n  }\n  if (v.led != null) {\n    const on = String(v.led) === \"1\";\n    document.getElementById(\"ledState\").textContent = on ? \"ON\" : \"OFF\";\n    document.getElementById(\"on\").className = on ? \"on\" : \"\";\n  }\n}\nasync function poll() {\n  try { show(await (await fetch(\"api\")).json()); } catch (e) {}\n}\nasync function led(value) {\n  const r = await fetch(\"api/led\", { method: \"POST\", headers: { \"Content-Type\": \"application/json\" }, body: JSON.stringify(value) });\n  show(await r.json());\n}\npoll();\nsetInterval(poll, 500);\n</script>\n</body>\n</html>"
+        }
+      },
+      {
+        "id": "pot",
+        "type": "pin-in",
+        "label": "Potentiometer (ADC0, GPIO 144)",
+        "x": 45,
+        "y": 150,
+        "name": "ADC144",
+        "config": {
+          "kind": "potentiometer",
+          "signal": "value",
+          "pin": 144,
+          "interval": 500,
+          "bits": "native"
+        }
+      },
+      {
+        "id": "mv",
+        "type": "scale",
+        "label": "0–1023 → 0–1800 mV",
+        "x": 300,
+        "y": 150,
+        "config": {
+          "inMin": 0,
+          "inMax": 1023,
+          "outMin": 0,
+          "outMax": 1800,
+          "decimals": 0,
+          "clamp": "yes"
+        }
+      },
+      {
+        "id": "mvOut",
+        "type": "web-out",
+        "label": "Web: mv",
+        "x": 540,
+        "y": 150,
+        "config": {
+          "name": "mv"
+        }
+      },
+      {
+        "id": "webLed",
+        "type": "web-in",
+        "label": "Web: set LED",
+        "x": 45,
+        "y": 280,
+        "config": {
+          "name": "led"
+        }
+      },
+      {
+        "id": "termLed",
+        "type": "terminal",
+        "label": "Terminal: led 1|0",
+        "x": 45,
+        "y": 390,
+        "config": {
+          "command": "led"
+        }
+      },
+      {
+        "id": "led",
+        "type": "pin-out",
+        "label": "LED (GPIO 42)",
+        "x": 300,
+        "y": 280,
+        "name": "LED42",
+        "config": {
+          "kind": "led",
+          "signal": "on",
+          "pin": 42,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "ledState",
+        "type": "web-out",
+        "label": "Web: led",
+        "x": 300,
+        "y": 390,
+        "config": {
+          "name": "led"
+        }
+      },
+      {
+        "id": "ledLog",
+        "type": "debug",
+        "label": "LED",
+        "x": 540,
+        "y": 390,
+        "config": {}
+      }
+    ],
+    "edges": [
+      {
+        "from": "pot",
+        "to": "mv"
+      },
+      {
+        "from": "mv",
+        "to": "mvOut"
+      },
+      {
+        "from": "webLed",
+        "to": "led"
+      },
+      {
+        "from": "webLed",
+        "to": "ledState"
+      },
+      {
+        "from": "termLed",
+        "to": "led"
+      },
+      {
+        "from": "termLed",
+        "to": "ledState"
+      },
+      {
+        "from": "ledState",
+        "to": "ledLog"
+      }
+    ],
+    "parts": [
+      {
+        "id": "part1",
+        "type": "potentiometer",
+        "name": "Potentiometer (ADC0, GPIO 144)",
+        "pins": {
+          "pin": 144
+        },
+        "config": {}
+      },
+      {
+        "id": "part2",
+        "type": "led",
+        "name": "LED (GPIO 42)",
+        "pins": {
+          "pin": 42
+        },
+        "config": {
+          "active": "high"
+        }
+      }
+    ]
+  },
+  "tests": [
+    {
+      "name": "1 The terminal command led 1 switches the LED",
+      "steps": [
+        {
+          "op": "publish",
+          "topic": "microflow/{{device}}/cmd",
+          "payload": "led 1"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/ledLog",
+          "match": "equals",
+          "value": "1",
+          "timeout": 3000
+        }
+      ]
+    }
+  ]
+}

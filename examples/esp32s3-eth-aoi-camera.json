@@ -1,0 +1,47 @@
+{
+  "description": "AOI camera for the AOI PCB web app (C:\\Projects\\AOI_PCB): a Waveshare ESP32-S3-ETH with its camera takes a picture when the app asks, and serves it as a lossless PNG. It takes NO picture by itself: until something asks, there is no picture and nothing new on the terminal. To try it from Microflow's terminal: type camera (takes a picture and prints its address, http://<board>/camera/cam.png; open that in a browser), or hello (prints the board's address again; Microflow's terminal also sends hello when it connects). The app sends 0 then 1 to POST /api/snap (the Web in node \"snap\"); the Camera node takes a picture on that off → on, and the board answers once the picture is in memory; the app then fetches GET /camera/cam.png. The Camera node is set to Colour (24-bit RGB), so the PNG comes from the sensor's own pixels with no JPEG compression (best for AOI); VGA (640 × 480) by default: choose a larger size in the Camera node (up to SXGA 1280 × 1024 fits the 8 MB PSRAM in colour) if the test needs finer detail, at the cost of slower transfers (a VGA PNG is about 0.9 MB). For 24 cameras, upload this flow to each board with its own Device ID: aoi-cam-01 … aoi-cam-24 (the app finds them as http://aoi-cam-01.local …), or give each a fixed address in your router. Ethernet: plug each board into the switch. Built without MQTT: no broker needed. The Microflow test page at http://<board>/microflow shows the snap input too.",
+  "flow": {
+    "name": "ESP32-S3-ETH · AOI camera (PNG on request)",
+    "board": "esp32s3-eth",
+    "mqtt": false,
+    "nodes": [
+      {
+        "id": "snap",
+        "type": "web-in",
+        "label": "Web: snap (0 then 1)",
+        "x": 45,
+        "y": 40,
+        "name": "SNAP",
+        "config": {
+          "name": "snap"
+        }
+      },
+      {
+        "id": "cam",
+        "type": "camera",
+        "label": "Camera",
+        "x": 320,
+        "y": 40,
+        "name": "CAMERA",
+        "config": {
+          "sensor": "ov5640",
+          "size": "VGA",
+          "color": "color",
+          "brightness": 0,
+          "contrast": 0,
+          "saturation": 0,
+          "whiteBalance": "auto",
+          "mirror": "no",
+          "flip": "no"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "snap",
+        "to": "cam"
+      }
+    ]
+  },
+  "tests": []
+}

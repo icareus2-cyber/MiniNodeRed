@@ -13,7 +13,7 @@ const { types, catalog } = require("../lib/nodes");
 const png = require("../lib/png");
 const camerafw = require("../lib/camerafw");
 
-// Push button → Camera → Radio out ("q <json>").
+// Push button → Camera (an end point), and a Radio out beside it ("q <json>").
 const flowOf = (config = {}) => ({
   name: "t",
   nodes: [
@@ -23,8 +23,17 @@ const flowOf = (config = {}) => ({
   ],
   edges: [
     { from: "go", to: "cam" },
-    { from: "cam", to: "o" },
+    { from: "go", to: "o" },
   ],
+});
+test("the Camera is an end point: older wires out of it are dropped", () => {
+  assert.equal(catalog().camera.sink, true);
+  const old = flowOf();
+  old.edges.push({ from: "cam", to: "o" });
+  assert.deepEqual(
+    validate(old).edges.map((e) => `${e.from}>${e.to}`),
+    ["go>cam", "go>o"],
+  );
 });
 const settings = {
   board: "freenove-s3cam",
@@ -34,7 +43,7 @@ const settings = {
   ota: false,
 };
 
-test("catalog and board checks: Freenove only, one camera, on / off trigger", () => {
+test("catalog and board checks: camera boards only, one camera, on / off trigger", () => {
   const c = catalog().camera;
   assert.equal(c.needs, "stillcam");
   assert.deepEqual(
@@ -54,7 +63,7 @@ test("catalog and board checks: Freenove only, one camera, on / off trigger", ()
   );
   assert.match(
     analyze(flowOf(), "esp32").errors.join(),
-    /Freenove ESP32-S3 WROOM CAM board only/,
+    /works on the Freenove ESP32-S3 WROOM CAM and the Waveshare ESP32-S3-ETH/,
   );
   assert.match(analyze(flowOf(), "esp32cam").errors.join(), /Freenove/);
   assert.deepEqual(analyze(flowOf(), "freenove-s3cam").errors, []);
@@ -108,7 +117,12 @@ test("firmware: camera settings, web server route", () => {
     source,
     /uri\.startsWith\("\/camera\/"\) && mfCameraRoute\(uri\)/,
   );
-  assert.match(source, /if \(uri == "\/camera\/cam\.png"\)/);
+  assert.match(source, /if \(uri == "\/camera\/cam\.png" \|\| uri == "\/camera\/cam\.jpg"\)/);
+  // The JPEG for web pages: small and quick, so the server stays free.
+  assert.match(source, /else if \(uri\.endsWith\("\.jpg"\)\) mfJpgSend\(mfStill\d+\);/);
+  // Made once per picture and kept: page polls do not convert it again.
+  assert.match(source, /frame2jpg\(fb, 70, &kept, &keptLen\)/);
+  assert.match(source, /bool same = kept && keptFb == fb && keptAt\.tv_sec == fb->timestamp\.tv_sec/);
 });
 
 test("simulator: a test picture per rising edge", () => {
@@ -361,7 +375,7 @@ test("debug builds: the camera command takes a picture whatever the input", () =
     ...settings,
     profile: "debug",
   });
-  assert.match(source, /\| camera"/);
+  assert.match(source, /\| camera( \||")/);
   assert.match(
     source,
     /if \(cmd == "camera"\) \{\n    uint32_t before = mfStillShot1;\n    node1\(String\("0"\)\); node1\(String\("1"\)\); node1\(String\("0"\)\);/,

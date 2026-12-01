@@ -40,7 +40,7 @@ function pwaProps(n) {
     el(
       "p",
       "muted",
-      `Page address: http://localhost:3000/pwa/${folder}/ (the folder is the node's variable name, ${n.name}). All published pages: http://localhost:3000/pwa/`,
+      `Page address: http://localhost:3500/pwa/${folder}/ (the folder is the node's variable name, ${n.name}). All published pages: http://localhost:3500/pwa/`,
     ),
   );
   // Published under another (old) variable name? Publishing again moves it.

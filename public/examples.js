@@ -117,6 +117,17 @@ const BOARD_TESTS = [
   },
 ];
 
+// On a Linux board (Luckfox) the flow goes over SSH and runs there; it prints to the
+// console through MQTT (Device mode), or to the board's own log page without one.
+const LINUX_HOW = {
+  input:
+    "Press Upload (SSH to the board). Touch a pin to GND with a wire: the Debug value goes to the console when the board has an MQTT broker (Device mode), or see http://<board IP>:1880/mf/log. The Linux runtime sets no pull-up: wire 10 kΩ from the pin to 3.3 V.",
+  output:
+    "Press Upload (SSH to the board) with an MQTT broker set, then click a pin's switch on the screen and measure the pin against GND: about 3.3 V when ON, 0 V when OFF.",
+  analog:
+    "Press Upload (SSH to the board). Connect ADC 144 / 145 to 0–1.8 V only (a divider for 3.3 V signals): the value (0–1023) goes to the console through MQTT, or see http://<board IP>:1880/mf/log.",
+};
+const testHow = (test, b) => (b?.linux && LINUX_HOW[test.id]) || test.how;
 // Opens a board test as a new, unsaved flow on the selected board. again: the board
 // changed under an unedited board test, which is made again for the new board.
 async function openBoardTest(test, again = false) {
@@ -161,8 +172,8 @@ async function openBoardTest(test, again = false) {
     again
       ? `${test.title} made again for ${shortBoard(b.id)}: ${pins.length} pins.${skipped}`
       : all.length > pins.length
-        ? `${test.title}: the first ${pins.length} of ${all.length} pins (a flow holds ${BOARD_TEST_MAX}). ${test.how}`
-        : `${test.how}${skipped}`,
+        ? `${test.title}: the first ${pins.length} of ${all.length} pins (a flow holds ${BOARD_TEST_MAX}). ${testHow(test, b)}`
+        : `${testHow(test, b)}${skipped}`,
   );
 }
 // A board test still as it was opened (same flow, nodes not edited).
@@ -186,7 +197,7 @@ function renderBoardTests() {
     const item = el("button", "example-item");
     item.disabled = !pins.length;
     item.title =
-      test.how + (left.length ? `\nLeft out: ${left.map((p) => `${p.name} (${p.why})`).join("; ")}` : "");
+      testHow(test, b) + (left.length ? `\nLeft out: ${left.map((p) => `${p.name} (${p.why})`).join("; ")}` : "");
     item.append(
       el("b", "", test.title),
       el(
@@ -220,13 +231,13 @@ async function renderExampleFlows() {
   const board = selectedBoard()?.id || "";
   const list = await api("examples?board=" + encodeURIComponent(board));
   box.replaceChildren(el("div", "group-label", `EXAMPLE FLOWS · ${shortBoard(board).toUpperCase()}`));
-  // The ones that run on the selected board first; the others open on a board they fit.
-  list.sort((a, b) => !!a.problem - !!b.problem);
+  // The ones that run on the selected board first (by number); the others open on a board they fit.
+  list.sort((a, b) => !!a.problem - !!b.problem || (a.number ?? 1e9) - (b.number ?? 1e9));
   for (const e of list) {
     const item = el("button", `example-item${e.problem ? " other-board" : ""}`);
-    item.title = e.problem ? `${e.problem}\n\n${e.description}` : e.description;
+    item.title = `${exampleNo(e)}${e.problem ? `${e.problem}\n\n` : ""}${e.description}`;
     item.append(
-      el("b", "", e.title),
+      exampleTitle(e),
       el(
         "span",
         "muted",
@@ -242,11 +253,90 @@ async function renderExampleFlows() {
       dirty = false;
       const saved = await api("examples/" + encodeURIComponent(e.name), {});
       await loadFlow(saved.id);
-      toast(`Added "${e.title}" to Saved flows.`);
+      toast(`Added ${e.number ? `#${e.number} ` : ""}"${e.title}" to Saved flows.`);
     });
     box.append(item);
   }
 }
+// Every example has a fixed number (examples/numbers.json), shown in green before its
+// title, so it can be named in a word: "example #17".
+const exampleNo = (e) => (e.number ? `Example #${e.number}\n` : "");
+function exampleTitle(e) {
+  const b = el("b", "");
+  if (e.number) b.append(el("span", "example-no", `#${e.number}`), " ");
+  b.append(e.title);
+  return b;
+}
+
+// ── Peripheral examples: board designs (examples/parts/*.json), only parts ──
+let partExamples = null; // from /api/part-examples, loaded once
+async function renderPartExamples() {
+  const box = $("partExamples");
+  partExamples ||= await api("part-examples");
+  box.replaceChildren(el("div", "group-label", "BOARD DESIGNS"));
+  for (const e of partExamples) {
+    const item = el("button", "example-item");
+    item.title = exampleNo(e) + e.description;
+    item.append(
+      exampleTitle(e),
+      el(
+        "span",
+        "muted",
+        e.parts.map((p) => `${partTypes[p.type]?.icon || ""} ${p.name}`.trim()).join(" · "),
+      ),
+    );
+    item.onclick = attempt(() => addDesign(e));
+    box.append(item);
+  }
+}
+// Adds a design's parts to the board on screen (this chip), as one undo step.
+// Each takes its pin when that pin is free and suits the board, else a free one.
+function addDesign(e) {
+  remember(`add ${e.title}`);
+  const board = periBoard();
+  const moved = [],
+    short = [];
+  let added = 0;
+  for (const want of e.parts) {
+    const r = addPart(want.type, want, true);
+    if (!r) continue;
+    added++;
+    const now = partPins(r.part);
+    if (now.some((x) => want.pins?.[x.key] !== undefined && want.pins[x.key] !== x.pin))
+      moved.push(`${r.part.name} → ${now.map((x) => shortPin(board, x.pin, x.use)).join(" / ")}`);
+    short.push(...r.short.map((s) => `${r.part.name} (${s})`));
+  }
+  selectedPart = null;
+  changed();
+  render();
+  toast(
+    `Added ${added} part${added === 1 ? "" : "s"} of “${e.title}” to the board.` +
+      (moved.length ? ` On other pins (taken or not on this board): ${moved.join(", ")}.` : "") +
+      (short.length ? ` No free pin for ${short.join(", ")}: choose one in Properties.` : "") +
+      " Read and write them with Read pin / Write pin nodes in the CPU program.",
+  );
+}
+
+// The Examples tab lists the examples of one pane: Peripheral devices (board
+// designs, board tests) or CPU program (example flows). It follows the pane you
+// work in, as the library does, or the switch at its top.
+let examplesSide = "program";
+function showExamplesSide(side) {
+  examplesSide = side;
+  for (const b of document.querySelectorAll(".example-side"))
+    b.setAttribute("aria-selected", String(b.dataset.side === side));
+  $("periExamples").hidden = side !== "peripheral";
+  $("progExamples").hidden = side !== "program";
+  if ($("examplesPane").hidden) return;
+  if (side === "peripheral") {
+    renderBoardTests();
+    if (!$("partExamples").childElementCount)
+      renderPartExamples().catch((e) => toast(e.message));
+  } else if (!$("exampleFlows").childElementCount)
+    renderExampleFlows().catch((e) => toast(e.message));
+}
+for (const b of document.querySelectorAll(".example-side"))
+  b.onclick = () => showExamplesSide(b.dataset.side);
 
 // The two tabs at the top of the left column.
 function showPaletteTab(name) {
@@ -254,11 +344,9 @@ function showPaletteTab(name) {
     t.setAttribute("aria-selected", String(t.dataset.tab === name));
   $("libraryPane").hidden = name !== "library";
   $("examplesPane").hidden = name !== "examples";
-  if (name === "examples") {
-    renderBoardTests();
-    if (!$("exampleFlows").childElementCount)
-      renderExampleFlows().catch((e) => toast(e.message));
-  }
+  $("partsPane").hidden = name !== "parts";
+  if (name === "parts" && typeof buildPartPalette === "function") buildPartPalette();
+  if (name === "examples") showExamplesSide(examplesSide);
 }
 for (const t of document.querySelectorAll(".palette-tab"))
   t.onclick = () => showPaletteTab(t.dataset.tab);

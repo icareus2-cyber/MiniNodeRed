@@ -1,0 +1,220 @@
+// The 🧪 Test window (public/testwindow.js): test scripts across chips, the ready-made
+// scripts for a project, and the command buttons from a chip's "help" reply.
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { parseTestScript, runTestScript, testPresets, helpButtons, topicMatches, resolveCom, QUICK_TESTS, replyOf } = require("../public/testwindow.js");
+
+test("quick tests judge the board's replies (Debug and Release builds)", () => {
+  const t = Object.fromEntries(QUICK_TESTS.map((x) => [x.id, x]));
+  const debugOk = "build b123 · id s3-pinger · uptime 42 s · heap 210000 B · wifi connected 192.168.1.20 -52 dBm · mqtt connected";
+  const mqttDown = "build b123 · id s3-pinger · uptime 42 s · heap 21000 B · wifi connected 192.168.1.20 -84 dBm · mqtt state -2";
+  assert.deepEqual(t.alive.judge(debugOk), { result: "pass", text: "up 42 s" });
+  assert.equal(t.mqtt.judge(debugOk).result, "pass");
+  assert.deepEqual(t.mqtt.judge(mqttDown), { result: "fail", text: "state -2: cannot reach the broker (Firmware broker host/port, firewall)" });
+  assert.equal(t.mqtt.judge("build b · id x · uptime 1 s · heap 1 B · wifi off").result, "skip");
+  assert.equal(t.memory.judge(debugOk).result, "pass");
+  assert.deepEqual(t.memory.judge(mqttDown), { result: "fail", text: "21 KB free · low" });
+  const wifi = "ssid lab · wifi connected 192.168.1.20 -52 dBm · mqtt connected";
+  assert.deepEqual(t.wifi.judge(wifi), { result: "pass", text: "192.168.1.20 · -52 dBm" });
+  assert.deepEqual(t.wifi.judge("ssid  · wifi status 6 · mqtt state -1"), { result: "fail", text: "not connected (status 6)" });
+  assert.equal(t.wifi.judge("wifi is off in this build").result, "skip");
+  // Release build: "connected to lab · 192.168.1.20 · -61 dBm".
+  assert.deepEqual(t.wifi.judge("connected to lab · 192.168.1.20 · -61 dBm"), { result: "pass", text: "192.168.1.20 · -61 dBm" });
+  assert.deepEqual(t.signal.judge(wifi), { result: "pass", text: "-52 dBm · good" });
+  assert.equal(t.signal.judge("ssid lab · wifi connected 192.168.1.20 -86 dBm").result, "fail");
+  assert.equal(t.publish.judge("published to mftest/quick").result, "pass");
+  assert.deepEqual(t.publish.judge("error: MQTT not connected"), { result: "fail", text: "MQTT not connected" });
+  assert.equal(t.publish.judge("unknown command (release build)").result, "skip");
+  assert.equal(t.scan.judge("3 networks\nlab  -50 dBm  ch 6\nguest  -70 dBm  ch 1\nx  -90 dBm  ch 11").text, "3 networks · lab -50 dBm ch 6 · guest -70 dBm ch 1 · x -90 dBm ch 11");
+  assert.equal(t.scan.judge("0 networks").result, "fail");
+  // The reply: the "» " lines, without the prefix; the board's other output is left out.
+  assert.equal(replyOf("Round trip: {}\r\n» 2 networks\r\n» lab  -50 dBm  ch 6\r\nFrom chip 2: x\n"), "2 networks\nlab  -50 dBm  ch 6");
+});
+
+test("the COM number of a browser port: by its USB IDs, then which alike port is open", async () => {
+  const ch343 = { usbVendorId: 0x1a86, usbProductId: 0x55d3 };
+  const list = [
+    { path: "COM1" },
+    { path: "COM9", vendorId: "1A86", productId: "55D3" },
+    { path: "COM10", vendorId: "1a86", productId: "55d3" },
+    { path: "COM4", vendorId: "10C4", productId: "EA60" },
+  ];
+  // One CP2102: no need to ask which is open.
+  let asked = 0;
+  const never = async () => (asked++, false);
+  assert.deepEqual(await resolveCom({ usbVendorId: 0x10c4, usbProductId: 0xea60 }, list, new Set(), never), { com: "COM4", maybe: ["COM4"] });
+  assert.equal(asked, 0);
+  // Two CH343 boards (the two DevKits): the one this pane just opened is busy.
+  assert.deepEqual(await resolveCom(ch343, list, new Set(), async (p) => p === "COM10"), { com: "COM10", maybe: ["COM10"] });
+  // The other pane has COM10 already: COM9 without asking.
+  asked = 0;
+  assert.deepEqual(await resolveCom(ch343, list, new Set(["COM10"]), never), { com: "COM9", maybe: ["COM9"] });
+  assert.equal(asked, 0);
+  // Both open (e.g. one by another program): not told apart.
+  assert.deepEqual(await resolveCom(ch343, list, new Set(), async () => true), { com: null, maybe: ["COM9", "COM10"] });
+  // No list (a guest, or Microflow opened from another computer), or no USB IDs.
+  assert.deepEqual(await resolveCom(ch343, []), { com: null, maybe: [] });
+  assert.deepEqual(await resolveCom({}, list), { com: null, maybe: [] });
+});
+
+test("a script: send, wait for text or a regular expression, pause, comments", () => {
+  const steps = parseTestScript("# two chips\n1> msg hello\n2? From chip 1: hello\n2? /GPIO 4 = 1/ 5000\nwait 250\n", 2);
+  assert.deepEqual(
+    steps.map((s) => [s.op, s.chip, s.command || s.want || s.ms, s.ms]),
+    [
+      ["send", 0, "msg hello", undefined],
+      ["expect", 1, "From chip 1: hello", 3000],
+      ["expect", 1, "/GPIO 4 = 1/", 5000],
+      ["wait", undefined, 250, 250],
+    ],
+  );
+  assert.ok(steps[1].re.test("» From chip 1: hello (x)"));
+  assert.ok(!steps[1].re.test("From chip 1 hello"), "plain text is matched literally");
+  assert.ok(steps[2].re.test("» GPIO 4 = 1"));
+  // A short number at the end is part of the text, not a time.
+  assert.equal(parseTestScript("1? GPIO 4 = 1", 1)[0].want, "GPIO 4 = 1");
+  assert.throws(() => parseTestScript("3> status", 2), /Line 1: there is no chip 3/);
+  assert.throws(() => parseTestScript("hello", 1), /Line 1: "hello" is not a step/);
+  assert.throws(() => parseTestScript("1? /([/", 1), /Line 1:/);
+});
+
+test("running a script: passes, a failure, and a chip that is not connected ends it", async () => {
+  const sent = [];
+  const out = ["", "» From chip 1: hi"];
+  const io = {
+    send: async (k, c) => {
+      if (k === 2) throw Error("Chip 3 is not connected");
+      sent.push([k, c]);
+    },
+    expect: async (k, re) => {
+      const m = re.exec(out[k] || "");
+      return m ? out[k] : null;
+    },
+    sleep: async () => {},
+  };
+  const seen = [];
+  const r = await runTestScript(parseTestScript("1> msg hi\n2? From chip 1: hi\n1? nothing 100\n3> status\n1> never", 3), io, (s, st) => seen.push(st));
+  assert.deepEqual(sent, [[0, "msg hi"]]);
+  assert.deepEqual(seen, ["sent", "pass", "fail", "fail"]);
+  assert.deepEqual(r, { pass: 1, fail: 2 });
+});
+
+test("ready-made scripts for example #48: hello and status on both chips, Round trip, messages, wire test", () => {
+  const ex = require("../examples/esp32s3-two-chip-mqtt-test.json");
+  const p = testPresets(ex.flow);
+  const by = Object.fromEntries(p.map((x) => [x.name, x.text]));
+  assert.match(by["Hello from every chip"], /^1> hello[\s\S]*2> hello/);
+  // The timer's ping goes to chip 2 by MQTT and back: chip 1's Round trip prints.
+  assert.equal(by["Debug values arrive (fed by a timer)"], "1? /^Round trip: /m 5000");
+  assert.equal(by["Messages between chips (Terminal commands)"], "1> msg mf1to2\n2? mf1to2\n2> msg mf2to1\n1? mf2to1");
+  assert.ok(parseTestScript(by["Wire test between chips (GPIO, Debug builds)"], 2).length > 5);
+  for (const x of p) parseTestScript(x.text, 2); // every preset parses
+});
+
+test("ready-made scripts for example #50: its test command prints one Links line (no timer)", () => {
+  const ex = require("../examples/esp32s3-two-chip-all-radios-test.json");
+  const presets = testPresets(ex.flow);
+  const by = Object.fromEntries(presets.map((x) => [x.name, x.text]));
+  // The board waits for "test": nothing is fed by a timer, and "test" is no message.
+  assert.equal(by["Debug values arrive (fed by a timer)"], undefined);
+  assert.equal(by["Messages between chips (Terminal commands)"], undefined);
+  const run = presets.find((x) => x.command === "test");
+  assert.deepEqual([run.name, run.text, run.chip, run.line], ['Run "test" on Chip 1 · Pinger', "1> test\n1? /^Links: /m 8000", 0, "Links"]);
+  // #48: msg goes straight to a Radio out: a message test, not a command button.
+  const ex48 = require("../examples/esp32s3-two-chip-mqtt-test.json");
+  assert.ok(!testPresets(ex48.flow).some((x) => x.command));
+  // A one-chip flow: no cross-chip scripts.
+  const one = testPresets({ nodes: [], edges: [] }).map((x) => x.name);
+  assert.deepEqual(one, ["Hello from every chip", "Status of every chip"]);
+});
+
+test("command buttons from the firmware's help reply", () => {
+  const b = helpButtons("» commands: status | wifi | wifi scan | gpio read <pin> | send <node> <payload> | echo <text> | reboot | io | hello\n");
+  assert.deepEqual(b.slice(0, 4), [
+    { label: "status", send: "status" },
+    { label: "wifi", send: "wifi" },
+    { label: "wifi scan", send: "wifi scan" },
+    { label: "gpio read <pin>", insert: "gpio read " },
+  ]);
+  const release = helpButtons("» commands: help | status | hello | io | wifi | reboot | the flow's Terminal commands (release build)");
+  assert.deepEqual(release.map((x) => x.label), ["status", "hello", "io", "wifi", "reboot"]);
+  assert.ok(topicMatches("mftest/+", "mftest/ping") && topicMatches("#", "a/b") && !topicMatches("a/b", "a/b/c"));
+});
+
+test("the page: a 🧪 Test window button, the script loaded, uploads lend the chip's port", () => {
+  const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
+  assert.match(html, /id="testWindow"/);
+  assert.match(html, /<script src="testwindow\.js"><\/script>/);
+  const flash = fs.readFileSync(path.join(__dirname, "../public/webflash.js"), "utf8").replace(/\r\n/g, "\n");
+  // The Test window's port comes before the console's (which may be another chip's).
+  assert.ok(flash.indexOf("testWinTakePort(currentChipId())") < flash.indexOf("if (browserSerial.port) {\n    const port = browserSerial.port;"));
+  assert.match(flash, /testWinAfterUpload\(chipId, port\)/);
+  const serial = fs.readFileSync(path.join(__dirname, "../public/serial.js"), "utf8");
+  assert.match(serial, /this\.isHeld\?\.\(port\)/);
+});
+
+test("↥ Upload opens the Upload & Test window: chips side by side, program details folded", () => {
+  const panels = fs.readFileSync(path.join(__dirname, "../public/panels.js"), "utf8").replace(/\r\n/g, "\n");
+  const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8");
+  // The toolbar's Upload opens the combined window (the old window without Web Serial).
+  assert.match(panels, /\$\("upload"\)\.onclick = attempt\(async \(\) => \{\n  if \(typeof openTestWindow === "function" && webSerialSupported\) return openTestWindow\(\{ upload: true \}\);\n  return uploadArea\(false\);/);
+  const area = /async function uploadArea\(compact = false\) \{[\s\S]*?\n\}\n/.exec(panels)[0];
+  // Compact: warnings, the node list, sizes and the code only under Program details.
+  assert.match(area, /\(compact \? details : area\)\.append\(warningList\(warnings\)\)/);
+  assert.match(area, /\(compact \? details : area\)\.append\(what\)/);
+  assert.match(area, /details\.append\(el\("pre", "", source\)\)/);
+  assert.match(area, /details\.append\(sizeReport\(r\.size\), resourceReport\(r\.resources\)\)/);
+  assert.match(area, /if \(!compact\) autoCloseUpload\(area\)/);
+  // The pane's own chip and the flow as it is at the click; its Test pane lends the port.
+  assert.match(area, /if \(currentChipId\(\) !== chipAt\) showChip\(chipAt\);\n      base\.flow = structuredClone\(chipFlow\(chipAt\)\);/);
+  assert.match(area, /lent = await testWinTakePort\(chipAt\)/);
+  // Each upload section shows its own failures.
+  assert.match(area, /const showFailure = \(showUploadFailure = /);
+  // The chip's upload status in its pane header: uploading, completed or failed;
+  // the button then says Upload again.
+  assert.match(area, /status\("busy", `⏳ Uploading… \$\{Math\.round\(pct\)\} %`\)/);
+  assert.match(area, /ended = true;\n      status\("done", "✓ Upload completed"/);
+  assert.match(area, /if \(!ended\) status\("fail", "✗ Upload failed"/);
+  assert.match(area, /status\("warn", "⚠ Uploaded · board check failed"/);
+  assert.match(area, /"↥ Upload again"/);
+  assert.match(js, /function twUploadStatus\(chipId, kind, text, detail = ""\)/);
+  // Two chips: left and right.
+  assert.match(js, /gridTemplateColumns = `repeat\(\$\{Math\.min\(2, testWin\.panes\.length\)\}, minmax\(0, 1fr\)\)`/);
+  assert.match(js, /uploadArea\(true\)/);
+});
+
+test("⧉ Float: the content moves to a window of its own; ports stay in the page; closing it docks", () => {
+  const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8");
+  const float = /function floatTestWindow\(\) \{[\s\S]*?\n\}/.exec(js)[0];
+  assert.match(float, /window\.open\(/);
+  assert.match(float, /doc\.body\.replaceChildren\(head, testWin\.body\)/); // moved, not copied
+  assert.match(float, /addEventListener\("pagehide", dockTestWindow\)/);
+  // The port list opens in the clicked (floated) window; the page's own port is used.
+  assert.match(js, /testWin\.win\.navigator\.serial\.requestPort\(\)/);
+  assert.match(js, /navigator\.serial\.getPorts\(\)/);
+  // Timers run in the shown window (this page may be minimized).
+  assert.match(js, /twLater\(look, 50\)/);
+});
+
+test("↥ Upload all chips: each chip's own upload in turn, then back to the chip on screen", () => {
+  const panels = fs.readFileSync(path.join(__dirname, "../public/panels.js"), "utf8").replace(/\r\n/g, "\n");
+  const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
+  // Each compact upload section can be started from outside (its own ↥ Upload).
+  assert.match(panels, /area\.upload = \(\) => approve\.onclick\(\);/);
+  assert.match(panels, /area\.upload = \(\) => go\.onclick\(\);/);
+  // Shown only with two chips or more.
+  assert.match(js, /\.\.\.\(testWin\.panes\.length > 1 \? \[uploadAllRow\(\)\] : \[\]\)/);
+  const all = /async function testWinUploadAll\(go, state\) \{[\s\S]*?\n\}\n/.exec(js)[0];
+  // One at a time: the chip on screen (its settings), its section, its upload awaited.
+  assert.ok(all.indexOf("showChip(pane.chip.id)") < all.indexOf("await uploadArea(true)"));
+  assert.ok(all.indexOf("await uploadArea(true)") < all.indexOf("await area.upload()"));
+  assert.match(all, /while \(\$\("upload"\)\.disabled\) await twSleep\(200\)/);
+  // A failure does not stop the others; the summary names each chip's result.
+  assert.match(all, /continue;/);
+  assert.match(all, /testWin\.status\.get\(pane\.chip\.id\)\?\.kind/);
+  // Never starts another section for the chip being uploaded (testWinUploads would).
+  assert.doesNotMatch(all, /testWinUploads\(\)/);
+  assert.match(all, /if \(currentChipId\(\) !== start\) \{\n\s+showChip\(start\);/);
+});

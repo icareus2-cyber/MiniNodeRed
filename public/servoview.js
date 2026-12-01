@@ -6,7 +6,12 @@
 // spin. The simulator says where the servo goes ("servo" events: angle and travel
 // time, or speed); the value the node sends on confirms where it stopped.
 const servoState = new Map(); // node id → { angle, speed }
+// A Write pin on a servo part draws as the Output device it runs as
+// (peripherals.js pinNodeHardware: the part's range and pulses).
+const servoHw = (n) =>
+  n.type === "pin-out" && typeof pinNodeHardware === "function" ? pinNodeHardware(n) : n;
 function isServoNode(n) {
+  n = servoHw(n);
   return (
     (n.type === "output-device" && n.config.device === "servo") ||
     (n.type === "peripheral" && n.config.kind === "servo")
@@ -15,6 +20,7 @@ function isServoNode(n) {
 // The servo's settings as the drawing needs them (Peripheral servos use the
 // Output device defaults for range and pulses).
 function servoConfig(n) {
+  n = servoHw(n);
   const c = n.config;
   return {
     range: Number(c.range) || 180,

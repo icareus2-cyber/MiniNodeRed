@@ -1,0 +1,855 @@
+{
+  "description": "Waveshare ESP32-S3-ETH: the I/O test, after Waveshare's demo 01_IO_Test. The header pins go HIGH one after another, 300 ms apart, in Waveshare's order (21, 17, 16, 18, 15, 3, 2, 1, 0, 44, 43, 38, 39, 40, 41, 42, 45, 46, 47, 48), and then LOW one after another in the same order, again and again (each pin: 6 s on, 6 s off). Each pin is a Pulse train (started 300 ms after the one before) driving a Write pin node. Check them with an LED and a 220–1 kΩ resistor to GND, a multimeter or a logic analyser. Not driven: GPIO 33–37 (on the header, but the module's octal PSRAM uses them; Waveshare's demo drives them, which only works without PSRAM), GPIO 19 / 20 (the USB-C's data lines) and the onboard W5500 (9–14) and TF card (4–7). GPIO 21 is also the onboard RGB LED's data line, so that LED may flicker. GPIO 43 / 44 are UART0 TX / RX: unplug anything on them first. GPIO 0, 3, 45 and 46 are boot pins: nothing may pull them at power-on. Use MQTT is off and no network is needed. In the simulator (▶ Start) the pins on the board drawing follow the same pattern.",
+  "flow": {
+    "name": "ESP32-S3-ETH · I/O test (pins on one by one)",
+    "board": "esp32s3-eth",
+    "mqtt": false,
+    "nodes": [
+      {
+        "id": "t21",
+        "type": "pulse-train",
+        "label": "Step 1: after 0 s",
+        "x": 45,
+        "y": 30,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 0
+        }
+      },
+      {
+        "id": "o21",
+        "type": "pin-out",
+        "label": "GPIO 21",
+        "x": 260,
+        "y": 30,
+        "name": "OUT21",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 21,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t17",
+        "type": "pulse-train",
+        "label": "Step 2: after 0.3 s",
+        "x": 45,
+        "y": 115,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 300
+        }
+      },
+      {
+        "id": "o17",
+        "type": "pin-out",
+        "label": "GPIO 17",
+        "x": 260,
+        "y": 115,
+        "name": "OUT17",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 17,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t16",
+        "type": "pulse-train",
+        "label": "Step 3: after 0.6 s",
+        "x": 45,
+        "y": 200,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 600
+        }
+      },
+      {
+        "id": "o16",
+        "type": "pin-out",
+        "label": "GPIO 16",
+        "x": 260,
+        "y": 200,
+        "name": "OUT16",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 16,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t18",
+        "type": "pulse-train",
+        "label": "Step 4: after 0.9 s",
+        "x": 45,
+        "y": 285,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 900
+        }
+      },
+      {
+        "id": "o18",
+        "type": "pin-out",
+        "label": "GPIO 18",
+        "x": 260,
+        "y": 285,
+        "name": "OUT18",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 18,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t15",
+        "type": "pulse-train",
+        "label": "Step 5: after 1.2 s",
+        "x": 45,
+        "y": 370,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 1200
+        }
+      },
+      {
+        "id": "o15",
+        "type": "pin-out",
+        "label": "GPIO 15",
+        "x": 260,
+        "y": 370,
+        "name": "OUT15",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 15,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t3",
+        "type": "pulse-train",
+        "label": "Step 6: after 1.5 s",
+        "x": 45,
+        "y": 455,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 1500
+        }
+      },
+      {
+        "id": "o3",
+        "type": "pin-out",
+        "label": "GPIO 3",
+        "x": 260,
+        "y": 455,
+        "name": "OUT3",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 3,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t2",
+        "type": "pulse-train",
+        "label": "Step 7: after 1.8 s",
+        "x": 45,
+        "y": 540,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 1800
+        }
+      },
+      {
+        "id": "o2",
+        "type": "pin-out",
+        "label": "GPIO 2",
+        "x": 260,
+        "y": 540,
+        "name": "OUT2",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 2,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t1",
+        "type": "pulse-train",
+        "label": "Step 8: after 2.1 s",
+        "x": 45,
+        "y": 625,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 2100
+        }
+      },
+      {
+        "id": "o1",
+        "type": "pin-out",
+        "label": "GPIO 1",
+        "x": 260,
+        "y": 625,
+        "name": "OUT1",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 1,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t0",
+        "type": "pulse-train",
+        "label": "Step 9: after 2.4 s",
+        "x": 45,
+        "y": 710,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 2400
+        }
+      },
+      {
+        "id": "o0",
+        "type": "pin-out",
+        "label": "GPIO 0",
+        "x": 260,
+        "y": 710,
+        "name": "OUT0",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 0,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t44",
+        "type": "pulse-train",
+        "label": "Step 10: after 2.7 s",
+        "x": 45,
+        "y": 795,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 2700
+        }
+      },
+      {
+        "id": "o44",
+        "type": "pin-out",
+        "label": "GPIO 44",
+        "x": 260,
+        "y": 795,
+        "name": "OUT44",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 44,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t43",
+        "type": "pulse-train",
+        "label": "Step 11: after 3 s",
+        "x": 520,
+        "y": 30,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 3000
+        }
+      },
+      {
+        "id": "o43",
+        "type": "pin-out",
+        "label": "GPIO 43",
+        "x": 735,
+        "y": 30,
+        "name": "OUT43",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 43,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t38",
+        "type": "pulse-train",
+        "label": "Step 12: after 3.3 s",
+        "x": 520,
+        "y": 115,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 3300
+        }
+      },
+      {
+        "id": "o38",
+        "type": "pin-out",
+        "label": "GPIO 38",
+        "x": 735,
+        "y": 115,
+        "name": "OUT38",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 38,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t39",
+        "type": "pulse-train",
+        "label": "Step 13: after 3.6 s",
+        "x": 520,
+        "y": 200,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 3600
+        }
+      },
+      {
+        "id": "o39",
+        "type": "pin-out",
+        "label": "GPIO 39",
+        "x": 735,
+        "y": 200,
+        "name": "OUT39",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 39,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t40",
+        "type": "pulse-train",
+        "label": "Step 14: after 3.9 s",
+        "x": 520,
+        "y": 285,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 3900
+        }
+      },
+      {
+        "id": "o40",
+        "type": "pin-out",
+        "label": "GPIO 40",
+        "x": 735,
+        "y": 285,
+        "name": "OUT40",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 40,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t41",
+        "type": "pulse-train",
+        "label": "Step 15: after 4.2 s",
+        "x": 520,
+        "y": 370,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 4200
+        }
+      },
+      {
+        "id": "o41",
+        "type": "pin-out",
+        "label": "GPIO 41",
+        "x": 735,
+        "y": 370,
+        "name": "OUT41",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 41,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t42",
+        "type": "pulse-train",
+        "label": "Step 16: after 4.5 s",
+        "x": 520,
+        "y": 455,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 4500
+        }
+      },
+      {
+        "id": "o42",
+        "type": "pin-out",
+        "label": "GPIO 42",
+        "x": 735,
+        "y": 455,
+        "name": "OUT42",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 42,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t45",
+        "type": "pulse-train",
+        "label": "Step 17: after 4.8 s",
+        "x": 520,
+        "y": 540,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 4800
+        }
+      },
+      {
+        "id": "o45",
+        "type": "pin-out",
+        "label": "GPIO 45",
+        "x": 735,
+        "y": 540,
+        "name": "OUT45",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 45,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t46",
+        "type": "pulse-train",
+        "label": "Step 18: after 5.1 s",
+        "x": 520,
+        "y": 625,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 5100
+        }
+      },
+      {
+        "id": "o46",
+        "type": "pin-out",
+        "label": "GPIO 46",
+        "x": 735,
+        "y": 625,
+        "name": "OUT46",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 46,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t47",
+        "type": "pulse-train",
+        "label": "Step 19: after 5.4 s",
+        "x": 520,
+        "y": 710,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 5400
+        }
+      },
+      {
+        "id": "o47",
+        "type": "pin-out",
+        "label": "GPIO 47",
+        "x": 735,
+        "y": 710,
+        "name": "OUT47",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 47,
+          "mode": "level"
+        }
+      },
+      {
+        "id": "t48",
+        "type": "pulse-train",
+        "label": "Step 20: after 5.7 s",
+        "x": 520,
+        "y": 795,
+        "config": {
+          "high": 6000,
+          "low": 6000,
+          "count": 0,
+          "delay": 5700
+        }
+      },
+      {
+        "id": "o48",
+        "type": "pin-out",
+        "label": "GPIO 48",
+        "x": 735,
+        "y": 795,
+        "name": "OUT48",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 48,
+          "mode": "level"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "t21",
+        "to": "o21"
+      },
+      {
+        "from": "t17",
+        "to": "o17"
+      },
+      {
+        "from": "t16",
+        "to": "o16"
+      },
+      {
+        "from": "t18",
+        "to": "o18"
+      },
+      {
+        "from": "t15",
+        "to": "o15"
+      },
+      {
+        "from": "t3",
+        "to": "o3"
+      },
+      {
+        "from": "t2",
+        "to": "o2"
+      },
+      {
+        "from": "t1",
+        "to": "o1"
+      },
+      {
+        "from": "t0",
+        "to": "o0"
+      },
+      {
+        "from": "t44",
+        "to": "o44"
+      },
+      {
+        "from": "t43",
+        "to": "o43"
+      },
+      {
+        "from": "t38",
+        "to": "o38"
+      },
+      {
+        "from": "t39",
+        "to": "o39"
+      },
+      {
+        "from": "t40",
+        "to": "o40"
+      },
+      {
+        "from": "t41",
+        "to": "o41"
+      },
+      {
+        "from": "t42",
+        "to": "o42"
+      },
+      {
+        "from": "t45",
+        "to": "o45"
+      },
+      {
+        "from": "t46",
+        "to": "o46"
+      },
+      {
+        "from": "t47",
+        "to": "o47"
+      },
+      {
+        "from": "t48",
+        "to": "o48"
+      }
+    ],
+    "parts": [
+      {
+        "id": "part1",
+        "type": "gpio-out",
+        "name": "GPIO 21",
+        "pins": {
+          "pin": 21
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part2",
+        "type": "gpio-out",
+        "name": "GPIO 17",
+        "pins": {
+          "pin": 17
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part3",
+        "type": "gpio-out",
+        "name": "GPIO 16",
+        "pins": {
+          "pin": 16
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part4",
+        "type": "gpio-out",
+        "name": "GPIO 18",
+        "pins": {
+          "pin": 18
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part5",
+        "type": "gpio-out",
+        "name": "GPIO 15",
+        "pins": {
+          "pin": 15
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part6",
+        "type": "gpio-out",
+        "name": "GPIO 3",
+        "pins": {
+          "pin": 3
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part7",
+        "type": "gpio-out",
+        "name": "GPIO 2",
+        "pins": {
+          "pin": 2
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part8",
+        "type": "gpio-out",
+        "name": "GPIO 1",
+        "pins": {
+          "pin": 1
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part9",
+        "type": "gpio-out",
+        "name": "GPIO 0",
+        "pins": {
+          "pin": 0
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part10",
+        "type": "gpio-out",
+        "name": "GPIO 44",
+        "pins": {
+          "pin": 44
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part11",
+        "type": "gpio-out",
+        "name": "GPIO 43",
+        "pins": {
+          "pin": 43
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part12",
+        "type": "gpio-out",
+        "name": "GPIO 38",
+        "pins": {
+          "pin": 38
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part13",
+        "type": "gpio-out",
+        "name": "GPIO 39",
+        "pins": {
+          "pin": 39
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part14",
+        "type": "gpio-out",
+        "name": "GPIO 40",
+        "pins": {
+          "pin": 40
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part15",
+        "type": "gpio-out",
+        "name": "GPIO 41",
+        "pins": {
+          "pin": 41
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part16",
+        "type": "gpio-out",
+        "name": "GPIO 42",
+        "pins": {
+          "pin": 42
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part17",
+        "type": "gpio-out",
+        "name": "GPIO 45",
+        "pins": {
+          "pin": 45
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part18",
+        "type": "gpio-out",
+        "name": "GPIO 46",
+        "pins": {
+          "pin": 46
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part19",
+        "type": "gpio-out",
+        "name": "GPIO 47",
+        "pins": {
+          "pin": 47
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "part20",
+        "type": "gpio-out",
+        "name": "GPIO 48",
+        "pins": {
+          "pin": 48
+        },
+        "config": {
+          "active": "high"
+        }
+      }
+    ]
+  },
+  "tests": []
+}

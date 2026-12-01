@@ -206,15 +206,18 @@ test("libraries and includes follow the devices used", () => {
     profile: "release",
     ota: false,
   };
+  // Besides PubSubClient (the MQTT client of these MQTT builds).
+  const libs = (flow) => build(flow, settings).libraries.filter((l) => l !== "PubSubClient");
   const r = build(sensorFlow({ device: "temp", sensor: "ds18b20" }), settings);
-  assert.deepEqual(r.libraries, ["OneWire", "DallasTemperature"]);
+  assert.ok(r.libraries.includes("PubSubClient"));
+  assert.deepEqual(libs(sensorFlow({ device: "temp", sensor: "ds18b20" })), ["OneWire", "DallasTemperature"]);
   assert.match(r.source, /#include <DallasTemperature\.h>/);
   assert.deepEqual(
-    build(sensorFlow({ device: "temp", sensor: "dht11" }), settings).libraries,
+    libs(sensorFlow({ device: "temp", sensor: "dht11" })),
     ["DHT sensor library", "Adafruit Unified Sensor"],
   );
   assert.deepEqual(
-    build(sensorFlow({ device: "volt", pin: 34 }), settings).libraries,
+    libs(sensorFlow({ device: "volt", pin: 34 })),
     [],
   );
   const g = build(sensorFlow({ device: "gyro" }), settings).source;

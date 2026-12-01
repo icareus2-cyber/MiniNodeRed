@@ -1,63 +1,21 @@
 const $ = (id) => document.getElementById(id);
 // Node types and boards come from the server (lib/nodes.js, lib/boards.js).
 let catalog = {},
+  partTypes = {}, // peripheral part types (lib/parts.js), for peripherals.js
+  selectedPart = null, // id of the part selected in the Peripheral pane
   boards = [],
   reservedNames = new Set(); // Arduino C++ words a variable name may not take
+// A new session starts with an empty canvas: no parts, no nodes.
 let flow = {
-  name: "Workspace monitor",
-  nodes: [
-    {
-      id: "sensor",
-      type: "mqtt-in",
-      label: "Room temperature",
-      x: 45,
-      y: 105,
-      config: { topic: "workshop/sensor" },
-    },
-    {
-      id: "threshold",
-      type: "threshold",
-      label: "Above 25°C",
-      x: 265,
-      y: 105,
-      config: { value: 25 },
-    },
-    {
-      id: "debug",
-      type: "debug",
-      label: "Temperature log",
-      x: 465,
-      y: 65,
-      config: {},
-    },
-    {
-      id: "publish",
-      type: "mqtt-out",
-      label: "Publish alert",
-      x: 465,
-      y: 190,
-      config: { topic: "workshop/alert" },
-    },
-    {
-      id: "inject",
-      type: "inject",
-      label: "Test temperature",
-      x: 45,
-      y: 205,
-      config: { payload: "28", interval: 0 },
-    },
-  ],
-  edges: [
-    { from: "sensor", to: "threshold" },
-    { from: "threshold", to: "debug" },
-    { from: "threshold", to: "publish" },
-    { from: "inject", to: "threshold" },
-  ],
+  name: "Untitled flow",
+  nodes: [],
+  edges: [],
 };
 let selected,
   selectedLink,
   pending,
   dirty = true;
+let nodePopup = null; // the pop-up editor beside a node: { box, body, id }
 // Multi-selection on the canvas: `selected` is the main node (its Properties show);
 // `alsoSelected` holds the others. Code that sets `selected` alone (e.g. adding a
 // node) leaves a single selection: render() drops alsoSelected when the main node
@@ -292,6 +250,7 @@ function openSettings() {
   modal("Settings", area);
 }
 $("settings").onclick = openSettings;
+$("remoteInstaller").onclick = () => remoteInstallerDialog(); // public/panels.js
 $("languageBadge").onclick = openSettings;
 // ── Variable types: the C++ type of a node's variable in C/C++ nodes ──
 const VAR_TYPES = ["bool", "int", "double", "String"];
@@ -347,8 +306,10 @@ function nodePins(n) {
 // ── Analog and logic signals: same rule as lib/nodes.js wireProblem() ──
 // Analog values (ADC, sensors) do not go straight into Logic / Timer, nor on / off
 // values straight into analog outputs (PWM out, servo, stepper).
+// Read pin / Write pin count as the hardware node they run as (peripherals.js).
+const hwOf = (n) => (typeof pinNodeHardware === "function" ? pinNodeHardware(n) : n);
 function sendsSignal(n, kind, seen = new Set()) {
-  const s = catalog[n.type]?.signal;
+  const s = catalog[hwOf(n).type]?.signal;
   if (s === kind) return true;
   if (s !== "pass" || seen.has(n.id)) return false;
   seen.add(n.id);
@@ -356,10 +317,11 @@ function sendsSignal(n, kind, seen = new Set()) {
 }
 function wireProblem(a, b) {
   // An I2C display shows any value (text), unlike a motor.
+  const hb = hwOf(b);
   const to =
-    b.type === "output-device" && b.config?.device === "i2cdisplay"
+    hb.type === "output-device" && hb.config?.device === "i2cdisplay"
       ? null
-      : catalog[b.type]?.signal;
+      : catalog[hb.type]?.signal;
   const name = (n) => n.label || catalog[n.type]?.label;
   if ((to === "logic" || to === "trigger") && sendsSignal(a, "analog"))
     return `${name(a)} → ${name(b)}: an analog value is not on / off, so it cannot go into ${name(b)} directly. Convert it first: put a Threshold (on from a level) or a Compare between them.`;
@@ -614,8 +576,12 @@ function chipFlow(id = currentChipId()) {
   const inChip = new Set(nodes.map((n) => n.id));
   const { chips, ...rest } = flow;
   const chip = chipsOf().find((c) => c.id === id);
+  // This chip's peripheral parts (its pin nodes read and write them).
+  const parts = (flow.parts || []).filter((p) => (p.chip || chipsOf()[0].id) === id);
+  delete rest.parts;
   return {
     ...rest,
+    ...(parts.length ? { parts } : {}),
     name: `${flow.name} · ${chip?.name || "chip"}`,
     tabs,
     nodes,
@@ -897,7 +863,7 @@ function el(tag, cls, text) {
 // Web in/out URL: the simulator's /sim on this PC in host mode, else the board's IP
 // (from chip status or telemetry). known = false while the board's IP is unknown.
 function webUrl(n, path) {
-  path ??= "/api/" + n.config.name;
+  path ??= n.type === "web-page" ? n.config.path || "/" : "/api/" + n.config.name;
   if ($("runtimeMode").value === "host")
     return { url: `${location.origin}/sim${path}`, known: true };
   const ip =
@@ -928,6 +894,8 @@ function summary(n) {
   const c = catalog[n.type];
   if (n.type === "custom")
     return `${n.config.def?.nodes?.length || 0} nodes inside`;
+  // Read pin / Write pin: "D4 · temperature °C" (peripherals.js).
+  if (typeof isPinNode === "function" && isPinNode(n)) return pinNodeSummary(n);
   if (c.web) return `${c.web} ${webUrl(n).url}`;
   if (c.manualSummary && !Number(n.config.interval)) return c.manualSummary;
   // One summary per protocol (Radio in/out) or per function (Logic).
@@ -1001,23 +969,28 @@ function render() {
     }
     // A pin shared with another node in a clashing way: "!" on both boxes.
     const clashes = pinClashesOf(n);
+    // A pin node without its signal (no part on the pin, a second reader): red too.
+    const pinWhy = typeof isPinNode === "function" && isPinNode(n) && pinNodeIssue(n);
+    if (pinWhy) clashes.push(pinWhy);
     if (clashes.length) {
       e.classList.add("pin-clash");
       const mark = el("span", "clash-mark", "!");
       mark.title = clashes.join("\n");
       top.append(mark);
     }
-    if (LED_TYPES.has(n.type)) {
+    // A Read pin / Write pin box shows what the hardware node it runs as shows.
+    const hw = typeof pinNodeHardware === "function" ? pinNodeHardware(n) : n;
+    if (LED_TYPES.has(hw.type)) {
       const led = el("span", "pin-led");
-      led.dataset.pin = n.config.pin;
+      led.dataset.pin = hw.config.pin;
       top.append(led);
     }
     // GPIO output, PWM out and Pulse: HIGH / LOW, the duty or PULSE while running.
-    if (OUT_STATE_TYPES.has(n.type)) {
+    if (OUT_STATE_TYPES.has(hw.type)) {
       const state = el("span", "pin-state");
-      state.dataset.pin = n.config.pin;
-      state.dataset.kind = n.type;
-      state.dataset.active = n.config.active === "low" ? 0 : 1;
+      state.dataset.pin = hw.config.pin;
+      state.dataset.kind = hw.type;
+      state.dataset.active = hw.config.active === "low" ? 0 : 1;
       top.append(state);
     }
     let text = summary(n);
@@ -1120,6 +1093,7 @@ function render() {
             toast(why); // not connected: a converter must go between
           else if (!flow.edges.some((e) => sameLink(e, link))) {
             flow.edges.push(link);
+            autoCodeTemplate(from, n); // a C/C++ node's template follows its wires
             const conv = from && wireConversion(from, n);
             if (conv?.note)
               toast(`Connected; the value is converted: ${conv.note}.`);
@@ -1156,6 +1130,19 @@ function render() {
       );
       e.append(b);
     }
+    // Web page node: its HTML editor from a button, a double-click or a right-click.
+    if (n.type === "web-page") {
+      const b = el("button", "inject-trigger html-edit", "✎ HTML");
+      b.title = "Edit the page's HTML in a large window (also: double-click or right-click the node)";
+      b.onclick = (event) => {
+        event.stopPropagation();
+        openHtmlEditor(n);
+      };
+      e.append(b);
+      e.ondblclick = (event) => {
+        if (!event.target.closest("button")) openHtmlEditor(n);
+      };
+    }
     testDevice(n, e);
     // Servo boxes: the robot arm (servoview.js).
     if (typeof isServoNode === "function" && isServoNode(n)) e.append(servoView(n));
@@ -1164,8 +1151,8 @@ function render() {
       e.append(statusView(n));
       statusPaging();
     }
-    simInputControls(n, e);
-    if (typeof emuControls === "function") emuControls(n, e); // emulate.js
+    simInputControls(hw, e);
+    if (typeof emuControls === "function") emuControls(hw, e); // emulate.js
     e.onpointerdown = (event) => {
       if (event.target.closest("button") || event.button === 2) return;
       // Ctrl / Shift / ⌘ + click adds or removes a node from the selection.
@@ -1192,7 +1179,9 @@ function render() {
         sy = event.clientY,
         start = group.map((m) => [m, m.x, m.y]);
       node.setPointerCapture(event.pointerId);
+      let dragged = false;
       node.onpointermove = (ev) => {
+        if (Math.hypot(ev.clientX - sx, ev.clientY - sy) >= 4) dragged = true;
         for (const [m, x, y] of start) {
           m.x = Math.max(30, Math.min(1200, x + ev.clientX - sx));
           m.y = Math.max(20, Math.min(750, y + ev.clientY - sy));
@@ -1205,12 +1194,26 @@ function render() {
       node.onpointerup = () => {
         node.onpointermove = null;
         changed();
+        // A click (not a drag) on a C/C++ node opens its code in the pop-up beside it.
+        if (!dragged && group.length === 1 && !pending) openNodePopup(n);
       };
     };
     $("nodes").append(e);
   }
   updatePinLeds();
   wires();
+  // The pop-up editor closes when its node is gone (deleted, undone, other flow)
+  // or no longer selected.
+  if (nodePopup && (selected !== nodePopup.id || !flow.nodes.some((m) => m.id === nodePopup.id)))
+    closeNodePopup();
+  // The peripheral devices pane and an open board drawing follow the chip being
+  // edited. Not while split view draws its other screen (drawView renders that
+  // chip for a moment): the pane would then show the other chip, and a part added
+  // to the chip being edited seemed not to appear.
+  if (!splitDrawing) {
+    if (typeof renderPeripherals === "function") renderPeripherals(); // peripherals.js
+    if (typeof refreshBoardView === "function") refreshBoardView(); // boardview.js
+  }
   if (typeof renderSplit === "function") renderSplit(); // lower screen (splitview.js)
 }
 // ── Camera pictures: saved as PNG files on this PC, shown in a floating window ──
@@ -1232,24 +1235,30 @@ async function stillTaken(id, payload) {
       url: info.image,
       label: n?.name || n?.label || "camera",
     });
-    // ▶ Simulate makes a test picture; a board sends what its camera sees.
-    const simulated = String(info.image).startsWith("/api/camera/sim/");
-    stills.set(id, {
-      ...saved,
-      shot: info.shot,
-      at: new Date(),
-      simulated,
-      image: info.image,
-    });
-    toast(
-      simulated
-        ? `Simulated test picture ${info.shot ?? ""} saved: ${saved.name}. This is the PC simulation: for the real camera, choose Real board (monitor) and ▶ Start MQTT test (done for you after an upload).`
-        : `Picture ${info.shot ?? ""} saved: ${saved.name}`,
-    );
+    stillSaved(id, saved, info);
   } catch (e) {
     stills.set(id, { ...(stills.get(id) || {}), error: e.message });
     toast(`Picture not saved: ${e.message}`);
+    drawStill(id);
   }
+}
+// A picture saved in captures/ (fetched over WiFi, simulated, or sent over USB
+// serial: public/usbpics.js): the 🖼 window and button show it.
+function stillSaved(id, saved, info) {
+  // ▶ Simulate makes a test picture; a board sends what its camera sees.
+  const simulated = String(info.image).startsWith("/api/camera/sim/");
+  stills.set(id, {
+    ...saved,
+    shot: info.shot,
+    at: new Date(),
+    simulated,
+    image: info.image,
+  });
+  toast(
+    simulated
+      ? `Simulated test picture ${info.shot ?? ""} saved: ${saved.name}. This is the PC simulation: for the real camera, choose Real board (monitor) and ▶ Start (done for you after an upload).`
+      : `Picture ${info.shot ?? ""}${info.image === "usb" ? " (over USB)" : ""} saved: ${saved.name}`,
+  );
   drawStill(id);
   // Only the 🖼 button changes: no full redraw (it would cut a button press short).
   const view = document.querySelector(`#node-${id} .camera-view`);
@@ -1838,38 +1847,92 @@ function wires() {
     svg.append(p, hit);
   }
 }
-// First grid cell not covered by an existing node.
-function freeSpot() {
-  for (let row = 0; row < 7; row++)
-    for (let col = 0; col < 5; col++) {
-      const x = 45 + col * 210,
-        y = 60 + row * 110;
-      if (
-        !flow.nodes.some(
-          (n) => onTab(n) && Math.abs(n.x - x) < 185 && Math.abs(n.y - y) < 85,
-        )
-      )
-        return { x, y };
-    }
-  const count = flow.nodes.filter(onTab).length;
-  return { x: 45 + (count % 5) * 20, y: 60 + (count % 5) * 20 };
+// The part of the flow canvas on screen, in node coordinates (the canvas scrolls,
+// unzoomed, so these are its scroll position and size).
+const NODE_BOX = { w: 140, h: 75 };
+function canvasView() {
+  const c = $("canvas");
+  return {
+    left: c?.scrollLeft || 0,
+    top: c?.scrollTop || 0,
+    width: c?.clientWidth || 1400,
+    height: c?.clientHeight || 850,
+  };
 }
+// Scrolls the canvas so the nodes are in view (their top-left corner first when
+// they do not all fit).
+function showNodesInView(list) {
+  const c = $("canvas");
+  if (!c || !list.length) return;
+  const v = canvasView();
+  const x0 = Math.min(...list.map((n) => n.x)) - 20;
+  const y0 = Math.min(...list.map((n) => n.y)) - 20;
+  const x1 = Math.max(...list.map((n) => n.x)) + NODE_BOX.w + 20;
+  const y1 = Math.max(...list.map((n) => n.y)) + NODE_BOX.h + 20;
+  if (x0 < v.left || x1 > v.left + v.width) c.scrollLeft = Math.max(0, x1 - x0 > v.width ? x0 : x1 - v.width);
+  if (y0 < v.top || y1 > v.top + v.height) c.scrollTop = Math.max(0, y1 - y0 > v.height ? y0 : y1 - v.height);
+}
+// First grid cell not covered by an existing node: one on screen first (a narrow
+// canvas shows only its first columns), then any.
+function freeSpot() {
+  const v = canvasView();
+  const free = (x, y) =>
+    !flow.nodes.some((n) => onTab(n) && Math.abs(n.x - x) < 185 && Math.abs(n.y - y) < 85);
+  const seen = (x, y) =>
+    x >= v.left && x + NODE_BOX.w <= v.left + v.width && y >= v.top && y + NODE_BOX.h <= v.top + v.height;
+  for (const onScreen of [true, false])
+    for (let row = 0; row < 7; row++)
+      for (let col = 0; col < 5; col++) {
+        const x = 45 + col * 210,
+          y = 60 + row * 110;
+        if ((!onScreen || seen(x, y)) && free(x, y)) return { x, y };
+      }
+  const count = flow.nodes.filter(onTab).length;
+  return { x: v.left + 45 + (count % 5) * 20, y: v.top + 60 + (count % 5) * 20 };
+}
+// Legacy types still offered for one of their settings: Input device's
+// oscilloscope and camera (its sensors are parts in Peripheral devices now).
+const PALETTE_PRESETS = {
+  "input-device": [
+    {
+      label: "ADC capture (scope)",
+      icon: "⌇",
+      help: "Fast analog capture on an ADC pin of the board: a block of samples at a set rate (a summary or all samples). Choose the pin and rate in Properties.",
+      config: { device: "scope" },
+    },
+    {
+      label: "Camera (ESP32-CAM)",
+      icon: "📷",
+      needs: "camera",
+      help: "The image sensor of an AI-Thinker ESP32-CAM or Freenove ESP32-S3 WROOM CAM: pictures at a set interval. Settings in Properties.",
+      config: { device: "camera" },
+    },
+  ],
+};
 function buildPalette() {
   let group = "";
   $("palette").replaceChildren();
-  // Legacy types (Switch, Push button) still work in older flows, but are not offered.
+  // Legacy types (Switch, Push button, hardware nodes) still work in older flows,
+  // but are not offered.
   $("paletteCount").textContent = String(
-    Object.values(catalog).filter((c) => !c.legacy).length,
+    Object.values(catalog).filter((c) => !c.legacy).length +
+      Object.values(PALETTE_PRESETS).flat().length,
   ).padStart(2, "0");
-  for (const [type, c] of Object.entries(catalog)) {
+  const entries = Object.entries(catalog).flatMap(([type, c]) =>
+    // Legacy types are not offered (only an entry of PALETTE_PRESETS, if any).
+    c.legacy
+      ? (PALETTE_PRESETS[type] || []).map((p) => [type, { ...c, ...p }, p.config])
+      : [[type, c, {}]],
+  );
+  for (const [type, c, preset] of entries) {
     if (type === "custom") continue; // the library's entries instead (custom.js)
-    if (c.legacy) continue;
     if (c.group !== group) {
       group = c.group;
       $("palette").append(el("div", "group-label", group));
     }
     const b = el("button", "palette-node");
     b.dataset.type = type;
+    if (preset.device) b.dataset.preset = preset.device;
     b.style.cssText = `--color:${c.color};--tint:${c.tint}`;
     b.title = c.help;
     b.append(
@@ -1884,7 +1947,7 @@ function buildPalette() {
         type,
         label: c.label,
         ...freeSpot(),
-        config: Object.fromEntries(c.fields.map((f) => [f.key, f.default])),
+        config: { ...Object.fromEntries(c.fields.map((f) => [f.key, f.default])), ...preset },
       };
       // Each of its pins: the default, or else the first suitable pin no other node
       // would clash with (two GPIO outputs do not both start on GPIO 2; a Speak box
@@ -1915,16 +1978,20 @@ function buildPalette() {
           taken.add(free);
         }
       }
+      // Read pin / Write pin: the first signal of this chip's parts no node uses yet.
+      if (typeof initPinNode === "function") initPinNode(n);
       n.name = autoName(n);
       flow.nodes.push(n);
       selected = n.id;
       selectedLink = null;
       changed();
       render();
+      showNodesInView([n]);
       showNode();
     };
     $("palette").append(b);
   }
+  if (typeof functionPalette === "function") functionPalette(); // codetemplates.js
   if (typeof customPalette === "function") customPalette(); // custom.js
   if (typeof filterPalette === "function") filterPalette(); // palettesearch.js
 }
@@ -1936,12 +2003,16 @@ const NEEDS = {
   camera: "a camera (AI-Thinker ESP32-CAM or Freenove ESP32-S3 WROOM CAM)",
   localbroker: "an ESP32 board (it runs the local MQTT broker)",
   stillcam: "the Freenove ESP32-S3 WROOM CAM board",
+  hotspot: "a Wi-Fi hotspot (ESP32 or ESP8266 boards)",
 };
 // Disables palette nodes the selected board cannot run (e.g. BLE on ESP8266).
 function updatePalette() {
   const board = boards.find((b) => b.id === $("board").value);
   for (const b of $("palette").querySelectorAll(".palette-node")) {
-    const c = catalog[b.dataset.type];
+    const preset = b.dataset.preset
+      ? PALETTE_PRESETS[b.dataset.type]?.find((p) => p.config.device === b.dataset.preset)
+      : null;
+    const c = { ...catalog[b.dataset.type], ...preset };
     const missing = !!(board && c.needs && !board.features.includes(c.needs));
     b.disabled = missing;
     b.title = missing
@@ -1988,6 +2059,28 @@ function showConsole(mode) {
 $("consoleTab").onclick = () => showConsole();
 for (const b of document.querySelectorAll(".console-modes button"))
   b.onclick = () => consoleMode(b.dataset.mode);
+// ── Right panel hidden or shown: » in its tab row, « on the right edge, or
+// Ctrl+. (remembered). Hidden, it stays hidden while you work: nodes are
+// edited in the pop-up editor, and « brings Device, Console and Ask AI back. ──
+function setInspectorHidden(hide) {
+  document.body.classList.toggle("inspector-hidden", hide);
+  try {
+    localStorage.setItem("microflow.panelHidden", hide ? "1" : "");
+  } catch {}
+  render(); // the canvases are wider or narrower now: wires and parts follow
+}
+$("inspectorHide").onclick = () => setInspectorHidden(true);
+$("inspectorShow").onclick = () => setInspectorHidden(false);
+document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key === ".") {
+    event.preventDefault();
+    setInspectorHidden(!document.body.classList.contains("inspector-hidden"));
+  }
+});
+try {
+  if (localStorage.getItem("microflow.panelHidden"))
+    document.body.classList.add("inspector-hidden");
+} catch {}
 // ── Right panel width: drag its left edge (remembered; double-click resets) ──
 (() => {
   const aside = $("inspector"),
@@ -2040,12 +2133,23 @@ for (const b of document.querySelectorAll(".console-modes button"))
   };
 })();
 function showNode() {
+  // A part selected in the Peripheral pane (and no node): its Properties instead.
+  if (selected) selectedPart = null;
+  else if (selectedPart && typeof showPart === "function") {
+    closeNodePopup();
+    return showPart();
+  }
   panel(true);
-  const area = $("properties");
+  fillNodeProps($("properties"));
+  refreshNodePopup();
+}
+// The selected node's settings, in the Properties panel or (popup = true) in the
+// pop-up editor beside the node, which leaves out the help texts and buttons.
+function fillNodeProps(area, popup = false) {
   area.replaceChildren();
   // Several nodes selected: say so above the main node's properties.
   const many = selectedNodes().length;
-  if (many > 1) {
+  if (many > 1 && !popup) {
     const note = el("div", "multi-note");
     note.append(
       el("strong", "", `${many} nodes selected`),
@@ -2089,7 +2193,8 @@ function showNode() {
   const def = catalog[n.type];
   // Fields with `when` show only for those values of other fields (e.g. the Radio
   // protocol); changing a field others depend on redraws the panel.
-  const shown = (f) => whenMatches(n, f.when);
+  // Hidden fields (a pin node's pin and signal) have their own chooser.
+  const shown = (f) => !f.hidden && whenMatches(n, f.when);
   const controlling = new Set([
     ...def.fields.flatMap((f) =>
       [f.when || {}].flat().flatMap((w) => Object.keys(w)),
@@ -2097,6 +2202,7 @@ function showNode() {
     // Device nodes: the help and pins follow the device.
     ...(def.helpBy ? [def.helpBy.key] : []),
   ]);
+  let nameInput = null; // the variable-name box (not in the C/C++ pop-up)
   const field = (f, target, into = area) => {
     // Some labels depend on another setting (e.g. Signal pin / STEP pin).
     const label = el(
@@ -2111,6 +2217,36 @@ function showNode() {
           ] ?? f.label)
         : f.label,
     );
+    // A pin the board wires for you (ESP8266 analog: A0 is the chip's only analog
+    // input): no number to enter, just say where it goes, and keep the node on it.
+    const spec =
+      target === n.config &&
+      def.pinSpec?.find((p) => p.key === f.key && whenMatches(n, p.when));
+    const only = spec
+      ? fixedPin(
+          boards.find((b) => b.id === $("board").value),
+          spec.use,
+        )
+      : null;
+    if (only !== null) {
+      const board = boards.find((b) => b.id === $("board").value);
+      if (target[f.key] !== only) {
+        const followName = isDefaultName(n);
+        target[f.key] = only;
+        if (followName) setName(n, autoName(n));
+        changed();
+        render();
+      }
+      label.append(
+        el(
+          "div",
+          "pin-fixed",
+          `${pinName(board, only, spec.use)} · connected to the chip's only ${spec.use === "adc" ? "analog input" : "usable pin"} (set automatically)`,
+        ),
+      );
+      into.append(label);
+      return;
+    }
     let input;
     // Fields that name a connected input (Logic Set / Reset / Data / Clock,
     // Peripheral Trigger and parameters) choose among the connected inputs.
@@ -2156,9 +2292,13 @@ function showNode() {
         o.value = value;
         input.append(o);
       }
+    } else if (f.type === "textarea" && f.lang) {
+      // Web page HTML: coloured like the C/C++ code (codeBox).
+      input = codeBox(target[f.key] ?? f.default ?? "", f.rows || 14, f.lang);
     } else if (f.type === "textarea") {
-      input = el("textarea", "field-lines");
-      input.rows = 6;
+      input = el("textarea", f.mono ? "field-lines field-mono" : "field-lines");
+      input.rows = f.rows || 6;
+      input.spellcheck = !f.mono;
     } else if (f.type === "code") {
       input = codeBox(target[f.key] ?? f.default ?? "", 14);
     } else {
@@ -2233,7 +2373,7 @@ function showNode() {
       }
       if (followName) {
         setName(n, autoName(n));
-        nameInput.value = n.name;
+        if (nameInput) nameInput.value = n.name;
       }
       // A pin another node already uses as the other kind (or two outputs): warn
       // when the choice is made (not on every keystroke); the pin guide says it too.
@@ -2246,7 +2386,7 @@ function showNode() {
       render();
       if (target === n.config && controlling.has(f.key)) showNode();
     };
-    label.append(input);
+    label.append(input.wrapper || input); // code boxes: with their comment colours
     into.append(label);
   };
   // What kind of box this is, whatever its label says.
@@ -2262,6 +2402,9 @@ function showNode() {
   const text = el("div");
   text.append(name, id);
   kind.append(el("span", "node-icon", def.icon), text);
+  // The C/C++ pop-up is a plain edit page: just the code sections, nothing else.
+  // Template, name, label and types stay in the Properties panel.
+  if (popup && n.type === "arduino") return area.append(...codePage(n));
   area.append(kind);
   field({ key: "label", label: "Label", type: "text" }, n);
   // Variable name: checked and applied when you leave the box or press Enter.
@@ -2270,7 +2413,7 @@ function showNode() {
     "",
     "Output variable name (used in C/C++ nodes)",
   );
-  const nameInput = el("input", "mono");
+  nameInput = el("input", "mono");
   nameInput.value = n.name;
   nameInput.maxLength = 32;
   nameInput.spellcheck = false;
@@ -2372,6 +2515,8 @@ function showNode() {
     msgLabel.append(box);
     area.append(msgLabel);
   }
+  // Read pin / Write pin: the pin and its signal, from this chip's parts.
+  if (typeof isPinNode === "function" && isPinNode(n)) area.append(...pinNodeChooser(n));
   for (const f of def.fields) if (shown(f) && !f.advanced) field(f, n.config);
   // Advanced settings: folded away until needed; open when any is in use.
   const advanced = def.fields.filter((f) => f.advanced && shown(f));
@@ -2387,7 +2532,12 @@ function showNode() {
     area.append(box);
   }
   // C/C++ node: the variables its connected inputs give the code.
-  if (n.type === "arduino") area.append(codeInputs(n));
+  // (In the pop-up the template chooser comes first, above the code.)
+  if (n.type === "arduino") {
+    const extra = [codeTemplatePicker(n, () => showNode()), codeInputs(n)];
+    if (popup) kind.after(...extra);
+    else area.append(...extra.reverse());
+  }
   // Logic: its connected inputs, by the names Set / Reset / Data / Clock refer to.
   if (n.type === "logic") {
     const names = upstreamOf(n).map((m) => m.name);
@@ -2408,10 +2558,25 @@ function showNode() {
     wide.onclick = () => openCodeEditor(n);
     area.append(wide);
   }
+  // Web page node: the HTML in a large window (also on right-click).
+  if (def.fields.some((f) => f.lang === "html")) {
+    const wide = el("button", "full", "Open HTML editor");
+    wide.title = "Edit the page's HTML in a large window with a preview (or right-click the node)";
+    wide.onclick = () => openHtmlEditor(n);
+    area.append(wide);
+  }
   // Board-specific pin advice (panels.js); follows edits to the pin and input mode.
   const guide = pinGuide(n);
   area.append(guide);
   area.oninput = area.onchange = () => guide.refresh?.();
+  if (popup) return;
+  // The C/C++ code pop-up, also when it does not open by itself on a click.
+  if (n.type === "arduino") {
+    const pop = el("button", "full", "⧉ Edit code in pop-up");
+    pop.title = "Edit this node's code in a window beside it";
+    pop.onclick = () => openNodePopup(n);
+    area.append(pop);
+  }
   area.append(el("p", "muted", def.help));
   if (n.type === "custom" && typeof customProps === "function")
     area.append(customProps(n)); // custom.js
@@ -2466,8 +2631,19 @@ function showNode() {
       a.rel = "noopener";
       p.append(a);
     } else p.append(url);
-    const page = webUrl(n, "/").url;
-    p.append(el("br"), `Page: ${page}`);
+    // The built-in page moves to /microflow when a Web page node is the home page.
+    const home = flow.nodes.some(
+      (m) => m.type === "web-page" && m.config.path === "/",
+    );
+    const page = webUrl(n, home ? "/microflow" : "/").url;
+    if (n.type === "web-page") {
+      if (!known)
+        p.append(
+          el("br"),
+          "The board's IP appears here once it is on the LAN (Chip status); in the simulator the page is at /sim on this PC.",
+        );
+      if (home) p.append(el("br"), `Microflow's own page: ${page}`);
+    } else p.append(el("br"), `Page: ${page}`);
     area.append(p);
   }
   if (typeof helpButton === "function") area.append(helpButton(n)); // nodehelp.js
@@ -2475,6 +2651,87 @@ function showNode() {
   remove.onclick = deleteSelectedNode;
   area.append(remove);
 }
+// ── Pop-up editor: a node's settings in a window beside it ──
+// Only clicking a C/C++ node (not dragging it) opens it: a plain page with the
+// node's code sections. It stays in step with the Properties panel and closes
+// when another node is selected.
+function openNodePopup(n) {
+  // Only the C/C++ program opens in the pop-up; other nodes use the panel.
+  if (!n || n.type !== "arduino") return closeNodePopup();
+  if (!nodePopup) {
+    const box = el("div", "node-popup");
+    box.setAttribute("role", "dialog");
+    const head = el("div", "node-popup-head");
+    const body = el("div", "node-popup-body");
+    const close = el("button", "node-popup-x", "✕");
+    close.title = "Close (Esc)";
+    close.onclick = closeNodePopup;
+    head.append(el("span", "node-icon"), el("b"), close);
+    box.append(head, body);
+    document.body.append(box);
+    // Edits here show in the Properties panel when a field is done, and the
+    // other way round (not while typing, so the box being typed in keeps focus).
+    body.addEventListener("change", () => {
+      if (selected === nodePopup?.id) fillNodeProps($("properties"));
+    });
+    box.addEventListener("keydown", (event) => event.key === "Escape" && closeNodePopup());
+    // Drag by the title bar.
+    head.onpointerdown = (event) => {
+      if (event.target.closest("button, input, label")) return;
+      event.preventDefault();
+      head.setPointerCapture(event.pointerId);
+      const r = box.getBoundingClientRect(),
+        dx = event.clientX - r.left,
+        dy = event.clientY - r.top;
+      head.onpointermove = (m) => {
+        box.style.left = Math.max(0, Math.min(innerWidth - 120, m.clientX - dx)) + "px";
+        box.style.top = Math.max(0, Math.min(innerHeight - 40, m.clientY - dy)) + "px";
+        box.dataset.moved = "1";
+      };
+      head.onpointerup = () => (head.onpointermove = head.onpointerup = null);
+    };
+    nodePopup = { box, body, id: null };
+  }
+  const { box } = nodePopup;
+  const opening = nodePopup.id !== n.id;
+  nodePopup.id = n.id;
+  selected = n.id;
+  fillNodePopup(n);
+  // Beside the node (right of it, or left when there is no room), until moved.
+  const node = $("node-" + n.id);
+  if (opening && node && !box.dataset.moved) {
+    const r = node.getBoundingClientRect();
+    const w = box.offsetWidth,
+      h = box.offsetHeight;
+    const x = r.right + 14 + w < innerWidth ? r.right + 14 : Math.max(8, r.left - 14 - w);
+    box.style.left = x + "px";
+    box.style.top = Math.max(8, Math.min(innerHeight - h - 8, r.top - 8)) + "px";
+  }
+}
+function fillNodePopup(n) {
+  const def = catalog[n.type];
+  const head = nodePopup.box.querySelector(".node-popup-head");
+  nodePopup.box.style.setProperty("--color", def.color);
+  nodePopup.box.style.setProperty("--tint", def.tint);
+  head.querySelector(".node-icon").textContent = def.icon;
+  head.querySelector("b").textContent = `${n.label} · ${n.name}`;
+  fillNodeProps(nodePopup.body, true);
+}
+// After the selection or the node changed (showNode): show it, or close.
+function refreshNodePopup() {
+  if (!nodePopup) return;
+  const n = flow.nodes.find((m) => m.id === selected);
+  if (!n || selectedNodes().length > 1) return closeNodePopup();
+  if (n.id !== nodePopup.id) return closeNodePopup();
+  fillNodePopup(n);
+}
+function closeNodePopup() {
+  nodePopup?.box.remove();
+  nodePopup = null;
+}
+$("properties").addEventListener("change", () => {
+  if (nodePopup && selected === nodePopup.id) fillNodeProps(nodePopup.body, true);
+});
 const settings = () => ({
   board: $("board").value,
   serialPort: $("serialPort").value,
@@ -2491,7 +2748,67 @@ const settings = () => ({
   emulate: $("emulate").checked,
   usbTest: $("usbTest").checked,
   network: $("netOn").checked,
+  mqtt: $("mqttOn").checked,
+  link: $("lanLink").value,
+  ...($("lanLink").value === "ethernet"
+    ? {
+        eth: Object.fromEntries(
+          ETH_PIN_IDS.map(([role, id]) => [role, $(id).value]),
+        ),
+      }
+    : {}),
 });
+// LAN connection: WiFi, or a W5500 Ethernet module on these pins (lib/ethfw.js).
+const ETH_PIN_IDS = [
+  ["sck", "ethSck"],
+  ["miso", "ethMiso"],
+  ["mosi", "ethMosi"],
+  ["cs", "ethCs"],
+  ["irq", "ethIrq"],
+  ["rst", "ethRst"],
+];
+// The Freenove ESP32-S3 CAM has no SPI defaults: its free pins (as lib/ethfw.js).
+const ETH_FREENOVE = { cs: 1, irq: -1, rst: -1, sck: 47, miso: 21, mosi: 14 };
+function ethDefaults() {
+  const b = boards.find((x) => x.id === $("board").value);
+  if (b?.eth) return { ...b.eth }; // an onboard W5500 (Waveshare ESP32-S3-ETH)
+  const spi = b?.spi || {};
+  return [spi.sck, spi.miso, spi.mosi, spi.ss].every(Number.isInteger)
+    ? { cs: spi.ss, irq: -1, rst: -1, sck: spi.sck, miso: spi.miso, mosi: spi.mosi }
+    : { ...ETH_FREENOVE };
+}
+function fillEthPins(force) {
+  const d = ethDefaults();
+  for (const [role, id] of ETH_PIN_IDS)
+    if (force || $(id).value === "") $(id).value = d[role];
+}
+function lanLinkState() {
+  const eth = $("lanLink").value === "ethernet";
+  const b = boards.find((x) => x.id === $("board").value);
+  // Ethernet: ESP32 family boards with a radio (lib/flow.js checkSettings).
+  const ok = !b || (b.family === "esp32" && b.features?.includes("wifi"));
+  $("lanLink").querySelector('[value="ethernet"]').disabled = !ok;
+  if (eth && !ok) $("lanLink").value = "wifi";
+  const on = $("lanLink").value === "ethernet";
+  if (on) fillEthPins(false);
+  $("ethPins").hidden = !on;
+  $("wifiFields").hidden = $("wifiSaved").hidden = on;
+}
+$("lanLink").addEventListener("change", () => {
+  lanLinkState();
+  saveSettings();
+  boardCheck();
+});
+$("ethDefaults").onclick = () => {
+  fillEthPins(true);
+  saveSettings();
+  boardCheck();
+};
+for (const [, id] of ETH_PIN_IDS)
+  $(id).addEventListener("change", () => {
+    saveSettings();
+    boardCheck();
+  });
 // The board can use the PC's broker host unless it is loopback (which means the board itself).
 // A pattern, not new URL(): some browsers do not parse the host of mqtt:// URLs.
 function brokerHostForBoard() {
@@ -2521,6 +2838,9 @@ const REMEMBER = [
   "baudRate",
   "runtimeMode",
   "buildProfile",
+  "lanLink",
+  ...ETH_PIN_IDS.map(([, id]) => id),
+  "lanHost", // the board's LAN address for Connect LAN
 ];
 function saveSettings() {
   storeChipSettings(); // the chip on screen keeps its board, Device ID and port
@@ -2531,6 +2851,7 @@ function saveSettings() {
     data.emulate = $("emulate").checked;
     data.usbTest = $("usbTest").checked;
     data.netOn = $("netOn").checked;
+    data.mqttOn = $("mqttOn").checked;
     localStorage.setItem("microflow.settings", JSON.stringify(data));
   } catch {}
 }
@@ -2548,6 +2869,9 @@ function restoreSettings() {
   if (typeof data.emulate === "boolean") $("emulate").checked = data.emulate;
   if (typeof data.usbTest === "boolean") $("usbTest").checked = data.usbTest;
   if (typeof data.netOn === "boolean") $("netOn").checked = data.netOn;
+  if (typeof data.mqttOn === "boolean") $("mqttOn").checked = data.mqttOn;
+  mqttOptionState();
+  lanLinkState();
   $("telemetry").disabled = $("emulate").disabled =
     $("buildProfile").value === "release";
 }
@@ -2727,6 +3051,10 @@ function log(event) {
   // Incoming serial text: status replies (MF:{…}) go to the chip status card, the
   // rest to the console. Runs while paused too, so the card keeps updating.
   if (event.kind === "serial" && event.payload && event.message.includes("←")) {
+    // 🔍 Test serial port (serialtest.js) sees the text as it came.
+    if (typeof serialRawTap === "function") serialRawTap(event.payload);
+    // Camera pictures sent over USB (usbpics.js) come out first, then status lines.
+    if (typeof usbPictures !== "undefined") event = { ...event, payload: usbPictures.feed(event.payload) };
     event = { ...event, payload: chipParser.feed(event.payload) };
     if (event.payload) termSerial(event.payload); // mirror into the terminal (panels.js)
     if (event.payload) emuSerialText(event.payload); // replies awaited by emulate.js
@@ -2779,7 +3107,7 @@ function appendLogRow(event) {
 }
 new EventSource("/api/events").onmessage = (e) => log(JSON.parse(e.data));
 // Monospaced code box (C/C++ node). Tab indents instead of leaving the box.
-function codeBox(text, maxRows) {
+function codeBox(text, maxRows, lang) {
   const box = el("textarea", "code");
   box.value = text;
   box.rows = Math.min(maxRows, Math.max(3, text.split("\n").length + 1));
@@ -2791,7 +3119,148 @@ function codeBox(text, maxRows) {
     box.setRangeText("  ", box.selectionStart, box.selectionEnd, "end");
     box.dispatchEvent(new Event("input"));
   };
+  commentColours(box, lang);
   return box;
+}
+// C/C++ comments in green: the text box's own text is transparent over a copy of it
+// with the comments coloured (box.wrapper holds both; put it on the page in place of
+// the box). Typing, selecting and copying stay the text box's own.
+// C++ keywords and type names (blue), with Microflow's own "shared".
+const CODE_KEYWORDS = new Set(
+  (
+    "bool char short int long float double void signed unsigned auto const constexpr static " +
+    "volatile extern inline struct class union enum typedef typename template namespace using " +
+    "public private protected virtual operator this new delete sizeof if else for while do " +
+    "switch case default break continue return goto true false nullptr NULL " +
+    "String byte boolean size_t uint8_t uint16_t uint32_t uint64_t int8_t int16_t int32_t int64_t " +
+    "sensor_t camera_fb_t CameraBmp shared"
+  ).split(" "),
+);
+// JavaScript keywords (blue) in a Web page's <script>.
+const JS_KEYWORDS = new Set(
+  (
+    "async await break case catch class const continue debugger default delete do else export " +
+    "extends false finally for function if import in instanceof let new null of return static " +
+    "super switch this throw true try typeof undefined var void while with yield"
+  ).split(" "),
+);
+const escCode = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const codeSpan = (kind, s) => `<span class="code-${kind}">${escCode(s)}</span>`;
+function codeHtml(text, keywords = CODE_KEYWORDS) {
+  const esc = escCode;
+  let out = "";
+  let i = 0;
+  // Comments, strings / characters (so "//" inside quotes is not a comment), and
+  // words (keywords in blue). JavaScript also has `template strings`.
+  const re = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|`(?:\\.|[^`\\])*`?|\b[A-Za-z_$][\w$]*\b/g;
+  for (let m; (m = re.exec(text)); ) {
+    out += esc(text.slice(i, m.index));
+    const t = m[0];
+    out +=
+      t[0] === "/"
+        ? `<span class="code-comment">${esc(t)}</span>`
+        : keywords.has(t)
+          ? `<span class="code-keyword">${t}</span>`
+          : esc(t);
+    i = m.index + t.length;
+  }
+  return out + esc(text.slice(i));
+}
+// CSS in a <style>: comments green, property names blue.
+function cssHtml(text) {
+  let out = "";
+  let i = 0;
+  const re = /\/\*[\s\S]*?(?:\*\/|$)|(?<=[{;]\s*)-{0,2}[A-Za-z][\w-]*(?=\s*:)/g;
+  for (let m; (m = re.exec(text)); ) {
+    out += escCode(text.slice(i, m.index));
+    out += codeSpan(m[0][0] === "/" ? "comment" : "keyword", m[0]);
+    i = m.index + m[0].length;
+  }
+  return out + escCode(text.slice(i));
+}
+// A tag's attributes: names brown, "values" red.
+function attrsHtml(text) {
+  let out = "";
+  let i = 0;
+  const re = /"[^"]*"?|'[^']*'?|[A-Za-z_:@][\w:.-]*/g;
+  for (let m; (m = re.exec(text)); ) {
+    out += escCode(text.slice(i, m.index));
+    out += codeSpan(/^["']/.test(m[0]) ? "string" : "attr", m[0]);
+    i = m.index + m[0].length;
+  }
+  return out + escCode(text.slice(i));
+}
+// HTML (Web page node): <!-- comments --> green, tag names blue, attributes, and
+// the <script> / <style> inside coloured as JavaScript / CSS.
+function markupHtml(text) {
+  let out = "";
+  let i = 0;
+  const re = /<!--[\s\S]*?(?:-->|$)|<!?\/?[A-Za-z][\w:-]*/g;
+  for (let m; (m = re.exec(text)); ) {
+    out += escCode(text.slice(i, m.index));
+    const t = m[0];
+    if (t.startsWith("<!--")) {
+      out += codeSpan("comment", t);
+      i = m.index + t.length;
+      continue;
+    }
+    // The tag's end: the first > outside quotes.
+    let end = m.index + t.length;
+    for (let q = ""; end < text.length; end++) {
+      const c = text[end];
+      if (q) q = c === q ? "" : q;
+      else if (c === '"' || c === "'") q = c;
+      else if (c === ">") {
+        end++;
+        break;
+      }
+    }
+    const lead = t.match(/^<!?\/?/)[0];
+    out += escCode(lead) + codeSpan("tag", t.slice(lead.length)) + attrsHtml(text.slice(m.index + t.length, end));
+    i = end;
+    // Script and style content up to their closing tag.
+    const name = t.slice(lead.length).toLowerCase();
+    if (lead === "<" && (name === "script" || name === "style")) {
+      const close = text.toLowerCase().indexOf("</" + name, i);
+      const stop = close < 0 ? text.length : close;
+      const inner = text.slice(i, stop);
+      out += name === "script" ? codeHtml(inner, JS_KEYWORDS) : cssHtml(inner);
+      i = stop;
+    }
+    re.lastIndex = i;
+  }
+  return out + escCode(text.slice(i));
+}
+function commentColours(box, lang) {
+  const wrap = el("div", "code-wrap");
+  const view = el("pre", "code-view");
+  view.setAttribute("aria-hidden", "true");
+  wrap.append(view, box);
+  box.wrapper = wrap;
+  const sync = () => {
+    view.scrollTop = box.scrollTop;
+    view.scrollLeft = box.scrollLeft;
+  };
+  const paint = () => {
+    view.innerHTML =
+      (lang === "html" ? markupHtml(box.value) : codeHtml(box.value)) + "\n"; // the last line can be empty
+    sync();
+  };
+  // The copy takes the text box's look (fonts and padding differ between pages).
+  const fit = () => {
+    const s = getComputedStyle(box);
+    for (const k of ["font", "lineHeight", "letterSpacing", "tabSize", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "borderRadius"])
+      view.style[k] = s[k];
+    wrap.style.marginTop = s.marginTop;
+  };
+  box.addEventListener("input", paint);
+  box.addEventListener("scroll", sync);
+  box.repaint = paint;
+  // After the caller has filled it in and put it on the page.
+  requestAnimationFrame(() => {
+    fit();
+    paint();
+  });
 }
 // The variables a C/C++ node's connected inputs give its code.
 function codeInputs(n) {
@@ -2801,22 +3270,660 @@ function codeInputs(n) {
     .map((e) => flow.nodes.find((m) => m.id === e.from))
     .filter(Boolean)
     .map((m) => `${varTypeOf(m)} ${m.name}`);
+  // Nodes wired from this one: written by name (LED = 1; sends to LED only).
+  const outputs = [
+    ...new Set(flow.edges.filter((e) => e.from === n.id).map((e) => e.to)),
+  ]
+    .map((id) => flow.nodes.find((m) => m.id === id))
+    .filter(Boolean)
+    .map((m) => m.name);
   return el(
     "p",
     "muted code-inputs",
     (inputs.length
       ? `Inputs in your code: ${inputs.join(", ")} (latest ${red ? "msg.payload" : "value"} of each). \`from\` names the input that sent \`value\`.`
       : "Connect nodes to this one: each becomes a typed variable in the code, named as shown on its box (e.g. bool SW1, int ADC34).") +
+      (outputs.length
+        ? ` Outputs you can write: ${outputs.join(", ")}, e.g. ${outputs[0]} = 1; sends 1 to ${outputs[0]} only (send(x) sends to all).`
+        : " Wire this node to output nodes to write them by name, e.g. LED = 1;.") +
       (red
         ? ' Node-RED language: value = msg.payload, msg = the whole message (jsonText(msg, "topic")), send(x) sends msg with payload x, sendMsg(Json().add("payload", 1).add("topic", "t")) sends a whole message.'
         : ""),
   );
 }
+// ── C/C++ template from the wires ──
+// A starting point for a C/C++ node: the inputs as typed variables, the outputs
+// written by name, and each output set from an input (FLAP = TEMP;). Pins are set
+// up by the Read pin / Write pin nodes, so the code needs no pinMode().
+const CODE_TEMPLATE_MARK = "// Template from this node's wires";
+const CODE_TEMPLATE_SETUP = "// Runs once at boot.";
+function codeTemplate(n) {
+  const unique = (list) => [...new Map(list.map((m) => [m.id, m])).values()];
+  const ins = unique(upstreamOf(n));
+  // A node wired both in and out (a phone page) is an input here: its name holds
+  // its latest value, and send() reaches it (as in the firmware, lib/nodes.js).
+  const outs = unique(
+    flow.edges
+      .filter((e) => e.from === n.id)
+      .map((e) => flow.nodes.find((m) => m.id === e.to))
+      .filter((m) => m && !ins.some((x) => x.id === m.id)),
+  );
+  const what = (m) => `${m.label} · ${summary(m)}`;
+  const width = Math.max(0, ...ins.map((m) => `${varTypeOf(m)} ${m.name}`.length), ...outs.map((m) => m.name.length));
+  const pad = (s) => s.padEnd(width);
+  const vars = [
+    `${CODE_TEMPLATE_MARK} (it follows them until you edit the code).`,
+    ins.length
+      ? "// Inputs: each holds the latest value its node sent."
+      : "// No inputs yet: wire nodes into this one and each becomes a variable here.",
+    ...ins.map((m) => `//   ${pad(`${varTypeOf(m)} ${m.name}`)}  ← ${what(m)}`),
+    outs.length
+      ? `// Outputs: assigning one sends to that node only, e.g. ${outs[0].name} = 1;`
+      : "// No outputs yet: wire this node to Write pin (or other) nodes to write them by name.",
+    ...outs.map((m) => `//   ${pad(m.name)}  → ${what(m)}`),
+    "// Pins are set up by the Read pin / Write pin nodes: no pinMode() needed.",
+  ].join("\n");
+  const message = [
+    "// Runs each time an input sends a value; `from` names that input.",
+    ...outs.map((o, k) => `${o.name} = ${ins.length ? ins[k % ins.length].name : "value"};`),
+  ].join("\n");
+  return { vars, setup: CODE_TEMPLATE_SETUP, message, loop: "" };
+}
+// Is the code still the default or a template (so a new template may replace it)?
+function codeUntouched(n) {
+  const c = n.config;
+  const def = catalog.arduino.fields;
+  const fresh = def.every((f) => (c[f.key] ?? f.default) === f.default);
+  const generated =
+    String(c.vars || "").startsWith(CODE_TEMPLATE_MARK) &&
+    (c.setup || "") === CODE_TEMPLATE_SETUP &&
+    !(c.loop || "").trim() &&
+    String(c.message || "")
+      .split("\n")
+      .every((line) => line.startsWith("//") || /^\w+ = \w+;$/.test(line.trim()) || !line.trim());
+  return fresh || generated;
+}
+// After a wire to or from a C/C++ node: refresh its template while untouched.
+function autoCodeTemplate(...nodes) {
+  for (const n of nodes)
+    if (n?.type === "arduino" && codeUntouched(n)) Object.assign(n.config, codeTemplate(n));
+}
+// More templates and the template chooser: codetemplates.js.
+
+// ── The C/C++ pop-up: the node's code as one program page ──
+// At the top, the wired inputs and outputs, declared from the wires (made again
+// each time, not stored); then the node's own variables, setup(), loop() and, when
+// it has code, onMessage() (the "On message" section). Typing splits the page back
+// into the sections; a C syntax check below shows only when something is wrong.
+const CODE_FUNCS = { setup: "setup", loop: "loop", onMessage: "message" };
+function codeWires(n) {
+  const unique = (list) => [...new Map(list.map((m) => [m.id, m])).values()];
+  const ins = unique(upstreamOf(n));
+  // A node wired both in and out (a phone page) is an input here: its name holds
+  // its latest value, and send() reaches it (as in the firmware, lib/nodes.js).
+  const outs = unique(
+    flow.edges
+      .filter((e) => e.from === n.id)
+      .map((e) => flow.nodes.find((m) => m.id === e.to))
+      .filter((m) => m && !ins.some((x) => x.id === m.id)),
+  );
+  return { ins, outs };
+}
+// An Output (MfOut in the firmware, lib/flow.js) is write-only: assigning it
+// sends the value to that node, so each one shows the ways to assign it, one per
+// comment line (parseCodePage drops these lines again, like the declarations).
+// A screen output also gets the screen's own calls (clear, colour, text), drawn
+// straight on the screen object the firmware makes for it: { usage, run(text) }
+// or null. usage: reference lines; run: lines that draw `text`, for loop().
+//   Display node (built-in LCD/OLED, lib/displayfw.js): mfLcdClear(), mfLcd().
+//   Write pin on an I2C display part (lib/devices.js): mfOled<addr> (Adafruit
+//   SSD1306) or mfLcd<addr> (LiquidCrystal I2C), one per I2C address.
+function codeScreen(m) {
+  if (m.type === "display")
+    return {
+      usage: [
+        "//   mfLcdClear();                        /* clears the whole screen */",
+        '//   mfLcd(0, 2, ST77XX_RED, "hello");    /* row 0-6, size 1-3, colour, text */',
+        "/*   colours: ST77XX_WHITE GREEN YELLOW CYAN ORANGE RED MAGENTA (OLED: white only) */",
+      ],
+      run: (t) => ["mfLcdClear();", `mfLcd(0, 2, ST77XX_YELLOW, String(${t}));`],
+    };
+  const part = m.type === "pin-out" ? pinNodeSignal(m)?.part : null;
+  if (part?.type !== "i2cdisplay") return null;
+  const c = part.config || {};
+  const oled = String(c.screen || "oled64").startsWith("oled");
+  const addr = c.addr && c.addr !== "auto" ? c.addr : oled ? "0x3C" : "0x27";
+  const s = `${oled ? "mfOled" : "mfLcd"}${addr.slice(2)}`;
+  return oled
+    ? {
+        usage: [
+          `//   ${s}.clearDisplay();                /* clears the whole screen */`,
+          `//   ${s}.setTextColor(SSD1306_WHITE);   /* or SSD1306_BLACK, SSD1306_INVERSE (one-colour OLED) */`,
+          `//   ${s}.setTextSize(2);                /* 1-4 */`,
+          `//   ${s}.setCursor(0, 16);              /* x, y in pixels */`,
+          `//   ${s}.print("hello");`,
+          `//   ${s}.display();                     /* shows what was drawn */`,
+          `/*   only once mfOledOk${addr.slice(2)} is true (the screen has started) */`,
+        ],
+        run: (t) => [
+          `if (mfOledOk${addr.slice(2)}) {`,
+          `  ${s}.clearDisplay();`,
+          `  ${s}.setTextColor(SSD1306_WHITE);`,
+          `  ${s}.setTextSize(2);`,
+          `  ${s}.setCursor(0, 0);`,
+          `  ${s}.print(${t});`,
+          `  ${s}.display();`,
+          "}",
+        ],
+      }
+    : {
+        usage: [
+          `//   ${s}.clear();                       /* clears the whole screen */`,
+          `//   ${s}.setCursor(0, 1);               /* column, row */`,
+          `//   ${s}.print("hello");`,
+          `//   ${s}.backlight();                   /* or noBacklight(); a character LCD has no colours */`,
+        ],
+        run: (t) => [`${s}.clear();`, `${s}.setCursor(0, 0);`, `${s}.print(${t});`],
+      };
+}
+// What a wired output is, shown on the page as its class (Stepper STEPPER;) with
+// what assigning it does: { cls, sample, usage }. The page's declarations are not
+// compiled (the firmware declares each one as an MfOut), so the class is a name
+// for the reader: every output is written by assigning it.
+//   Write pin: the part it uses and its signal; Output device / Peripheral: their
+//   device and input setting.
+const CODE_STEPPER = {
+  angle: ["90", "turns by 90° (− turns back)"],
+  angleTo: ["90", "goes to 90°"],
+  distance: ["10", "moves by 10 mm (− moves back)"],
+  distanceTo: ["10", "goes to 10 mm"],
+  steps: ["200", "moves by 200 steps (− moves back)"],
+  position: ["200", "goes to step position 200"],
+  rpm: ["30", "runs at 30 RPM (− reverses, 0 stops)"],
+};
+const CODE_SERVO = {
+  angle: ["90", "goes to 90°"],
+  percent: ["50", "goes to 50 % of its range"],
+  us: ["1500", "sends a 1500 µs pulse (the middle)"],
+  speed: ["50", "turns at 50 % speed (− reverses, 0 stops)"],
+};
+function codeDevice(m) {
+  const c = m.config || {};
+  let kind = null;
+  let signal = null;
+  if (m.type === "pin-out") {
+    const x = pinNodeSignal(m);
+    kind = x?.part.type;
+    signal = x?.sig.key;
+    if (signal === "on" && c.mode === "pulse") signal = "pulse";
+  } else if (m.type === "output-device" || m.type === "peripheral") {
+    kind = m.type === "peripheral" ? c.kind : c.device;
+    signal = kind === "servo" ? c.servoIn || "angle" : c.input || "angle";
+  } else if (m.type === "display") kind = "i2cdisplay";
+  else if (m.type === "digital-write") kind = "pin";
+  else if (m.type === "pwm-write") [kind, signal] = ["pin", "brightness"];
+  else if (m.type === "pulse") [kind, signal] = ["pin", "pulse"];
+  const o = m.name;
+  // The page's two kinds of comment: // in front of code (remove it to run the
+  // line), /* */ around text (it stays a description).
+  const say = (value, what) => `//   ${`${o} = ${value};`.padEnd(o.length + 16)} /* ${what} */`;
+  // Camera node (lib/camerafw.js): a still picture on each off → on of its input.
+  if (m.type === "camera")
+    return {
+      cls: "Camera",
+      sample: "1",
+      run: `${o} = 0; ${o} = 1; /* a still picture */`, // in loop() (see codeExamples)
+      // No list of its own: the shutter and the settings are one sensor block in setup().
+      usage: [
+        ...codeCameraSetup(c),
+        `/*   it is an end point: the picture stays in memory (no wire after it); to send it */`,
+        `/*   on, raise a shared variable here and let another C/C++ node send it to a Serial port */`,
+        "/*   still pictures; for motion use an Image sensor instead (one camera: not both) */",
+      ],
+    };
+  if (kind === "stepper") {
+    const [v, what] = CODE_STEPPER[signal] || CODE_STEPPER.angle;
+    return {
+      cls: "Stepper",
+      sample: v,
+      usage: [
+        say(v, what),
+        say('"stop"', "slows down and stops"),
+        say('"zero"', "the present position becomes 0"),
+        `/*   when a move is done ${o} sends its position on to the nodes wired after it */`,
+      ],
+    };
+  }
+  if (kind === "servo") {
+    const [v, what] = CODE_SERVO[signal] || CODE_SERVO.angle;
+    return { cls: "Servo", sample: v, usage: [say(v, what)] };
+  }
+  if (kind === "i2cdisplay") {
+    const screen = codeScreen(m);
+    return {
+      cls: "Screen",
+      sample: '"ready"',
+      usage: [
+        say('"hello"', "writes hello on its own line"),
+        say("42.5", "numbers are written as text"),
+        ...(screen
+          ? ["/*   to clear, set the colour or draw anywhere, in loop(): */", ...screen.usage]
+          : []),
+      ],
+    };
+  }
+  if (kind === "uart") {
+    const end = { lf: "\\n", crlf: "\\r\\n", cr: "\\r", none: "no line ending" }[
+      pinNodeSignal(m)?.part.config?.ending || "lf"
+    ];
+    return {
+      cls: "SerialPort",
+      sample: '"hello"',
+      usage: [
+        say('"hello"', `sends hello, then ${end}`),
+        say("42.5", "numbers are sent as text"),
+        say('Json().add("t", 1)', 'sends {"t":1}'),
+      ],
+    };
+  }
+  if (kind === "rgbled")
+    return {
+      cls: "RgbLed",
+      sample: '"red"',
+      usage: [
+        say('"red"', "every LED red (also green, blue, white, yellow, cyan, magenta, orange, purple, pink, off)"),
+        say('"#ff8000"', "a colour as #rrggbb (or \"255,128,0\")"),
+        say('"3:blue"', "only LED 3 (0 = the first) blue"),
+        say('Json().add("r", 255).add("g", 0).add("b", 0).add("brightness", 80)', "red at brightness 80 of 255"),
+        say('"off"', "dark"),
+      ],
+    };
+  if (["led", "relay", "buzzer", "pin", "gpio-out"].includes(kind)) {
+    const cls = { led: "Led", relay: "Relay", buzzer: "Buzzer", pin: "Pin", "gpio-out": "Gpio" }[kind];
+    if (signal === "brightness")
+      return { cls, sample: "128", usage: [say("128", "brightness / duty 0-255 (0 = off)")] };
+    if (signal === "pulse")
+      return { cls, sample: "1", usage: [say("1", "starts a pulse (it ends by itself)")] };
+    return {
+      cls,
+      sample: "1",
+      usage: [say("1", "on"), say("0", "off"), say("true", "on (false = off)")],
+    };
+  }
+  return {
+    cls: "Output",
+    sample: "1",
+    usage: [
+      say("1", "sends 1"),
+      say("42.5", "sends 42.5"),
+      say("true", "sends 1 (false sends 0)"),
+      say('"hello"', "sends text"),
+      say('Json().add("t", 1)', "sends JSON"),
+    ],
+  };
+}
+function codeOutputUsage(m) {
+  const d = codeDevice(m);
+  const a = /^[AEIOU]/.test(d.cls) ? "an" : "a";
+  if (m.type === "camera") return [`/* ${m.name} is the Camera: */`, ...d.usage];
+  return [`/* ${m.name} is ${a} ${d.cls} output, written by assigning it: */`, ...d.usage];
+}
+// A camera's set-up (its node's Properties) and the esp32-camera calls that change
+// it while the program runs: the camera starts in its own setup (which may come
+// after the C/C++ node's), so esp_camera_sensor_get() is NULL until then. A restart
+// of the camera (the live video page, Auto stepping down a size) puts the
+// Properties back.
+const CODE_WB = { auto: 0, sunny: 1, cloudy: 2, office: 3, home: 4 };
+function codeCameraSetup(c) {
+  const lv = (k) => Number(c[k] ?? 0);
+  const sensor = c.sensor || "ov2640";
+  const sensors = catalog.camera?.fields.find((f) => f.key === "sensor")?.options || {};
+  return [
+    "/*   image sensor: choose the one on the camera module in its Properties */",
+    ...Object.entries(sensors).map(([k, label]) => `/*     [${k === sensor ? "x" : " "}] ${label} */`),
+    "/*   set up in its Properties (the camera starts with these): */",
+    `/*     resolution ${c.size || "auto"} · ${c.color === "gray" ? "grey" : "colour"} · live video ${c.live || "VGA"} */`,
+    `/*     brightness ${lv("brightness")} · contrast ${lv("contrast")} · saturation ${lv("saturation")} · white balance ${c.whiteBalance || "auto"} · mirror ${c.mirror || "no"} · flip ${c.flip || "no"} */`,
+    "/*   shutter and settings from the code: the sensor_t* s block in setup() below */",
+    "/*   the latest picture as a BMP file in memory (24-bit colour), in any C/C++ node: */",
+    "//   CameraBmp bmp;",
+    "//   if (bmp.load()) {                        /* false: no picture yet, or too little memory */",
+    "//     uint8_t r, g, b;",
+    "//     bmp.pixel(bmp.width() / 2, bmp.height() / 2, r, g, b);   /* the middle pixel */",
+    "//     int light = bmp.gray(10, 20);          /* brightness 0-255 at x 10, y 20 (0, 0 = top left) */",
+    "//     const uint8_t* file = bmp.data();      /* the whole BMP file: bmp.size() bytes */",
+    "//   }                                        /* freed when bmp goes out of scope */",
+  ];
+}
+// The camera's settings changed from the code, for setup(): the C/C++ nodes set up
+// after the other nodes (lib/flow.js), so the camera has started by then. Filled
+// in with its Properties values, to change.
+function codeCameraCode(c, name = "") {
+  const lv = (k) => Number(c[k] ?? 0);
+  const sensor = c.sensor || "ov2640";
+  // The shutter sits with the sensor's settings: one block for the whole camera.
+  const shutter = name
+    ? [`  //   ${`${name} = 0; ${name} = 1;`.padEnd(34)} /* shutter: takes a still picture (each off → on) */`]
+    : [];
+  return [
+    `  /* ${name || "The camera"}: its image sensor, set from the code (it has started already, with its Properties): */`,
+    "  // sensor_t* s = esp_camera_sensor_get();",
+    "  // if (s) {",
+    "  /*   s->id.PID is the sensor fitted: 0x26 OV2640, 0x3660 OV3660, 0x5640 OV5640 */",
+    ...shutter,
+    `  //   s->set_brightness(s, ${lv("brightness")});           /* brightness, contrast, saturation: −2 … 2 */`,
+    `  //   s->set_contrast(s, ${lv("contrast")});`,
+    `  //   s->set_saturation(s, ${lv("saturation")});`,
+    `  //   s->set_wb_mode(s, ${CODE_WB[c.whiteBalance] ?? 0});              /* 0 auto, 1 sunny, 2 cloudy, 3 office, 4 home */`,
+    `  //   s->set_hmirror(s, ${c.mirror === "yes" ? 1 : 0});              /* mirror, flip: 0 / 1 */`,
+    // OV3660 / OV5640 modules sit the other way up: the firmware flips them already.
+    `  //   s->set_vflip(s, ${(c.flip === "yes") !== (sensor !== "ov2640") ? 1 : 0});`,
+    "  // }",
+    "  /* a restart of the camera (the live video page, Auto taking a smaller size) puts its Properties back */",
+  ];
+}
+// What a wired input holds, for inputs that send JSON or need explaining: comment
+// lines under its declaration (parseCodePage drops them again).
+function codeInputUsage(m) {
+  const v = m.name;
+  const c = m.config || {};
+  if (m.type === "camera")
+    return [
+      `/* ${v} is the Camera's latest picture, as JSON: */`,
+      `//   String image = jsonText(${v}, "image");     /* its address: http://<board IP>/camera/<node id>.png */`,
+      `//   float width = jsonNumber(${v}, "width");    /* its size in pixels */`,
+      `//   float height = jsonNumber(${v}, "height");`,
+      `//   float shot = jsonNumber(${v}, "shot");      /* how many pictures it has taken */`,
+      ...codeCameraSetup(c),
+    ];
+  if (m.type === "input-device" && c.device === "camera") {
+    const every = `every ${c.interval ?? 200} ms`;
+    const motion = `motion: pixels that change by ${c.motionLevel ?? 25} or more (1–255) count`;
+    const read = {
+      both: [
+        `//   float brightness = jsonNumber(${v}, "brightness");   /* average brightness 0–255 */`,
+        `//   float motion = jsonNumber(${v}, "motion");           /* % of the picture changed since the last one */`,
+      ],
+      brightness: [`//   float brightness = ${v};   /* average brightness 0–255 */`],
+      motion: [`//   float motion = ${v};       /* % of the picture changed since the last one */`],
+    }[c.camOut || "both"];
+    return [
+      `/* ${v} is the image sensor (a small grey picture, 160 × 120, ${every}; the picture is not sent): */`,
+      ...read,
+      ...(c.camOut === "brightness" ? [] : [`/*   ${motion} */`]),
+      "/*   set these in its Properties (Output, motion level, read interval) */",
+      "/*   motion only; for still pictures use a Camera node instead (one camera: not both) */",
+    ];
+  }
+  return [];
+}
+function codeDeclarations(n) {
+  const { ins, outs } = codeWires(n);
+  return [
+    ...ins.flatMap((m) => [`${varTypeOf(m)} ${m.name};`, ...codeInputUsage(m)]),
+    ...outs.flatMap((m) => [`${codeDevice(m).cls} ${m.name};`, ...codeOutputUsage(m)]),
+  ];
+}
+// Examples inside setup() and loop() for a fresh page, commented out: removing
+// the // in front of the lines runs them as they are.
+function codeExamples(n) {
+  const { ins, outs } = codeWires(n);
+  // A Camera node wired in or out: its settings from the code, in setup().
+  const cam = [...outs, ...ins].find((m) => m.type === "camera");
+  // The shutter is in the sensor block only when the camera is wired out of this node.
+  const cameraSet = cam ? codeCameraCode(cam.config || {}, outs.includes(cam) ? cam.name : "") : [];
+  if (!outs.length) return { setup: cameraSet.join("\n"), loop: "" };
+  const screens = outs.map(codeScreen);
+  // An image sensor wired in: the outputs react when something moves. (Not a
+  // Camera node: the board has one camera, for one or the other.)
+  const sensor = ins.find((m) => m.type === "input-device" && m.config?.device === "camera");
+  const motion = sensor && (sensor.config.camOut === "motion" ? sensor.name : sensor.config.camOut === "brightness" ? null : `jsonNumber(${sensor.name}, "motion")`);
+  // Each output once at boot (the camera's shutter is in its sensor block).
+  const firsts = outs.filter((m) => m.type !== "camera").map((m) => `  // ${m.name} = ${codeDevice(m).sample};`);
+  const setup = ["  /* Remove the // in front of a line to run it: */", ...cameraSet, ...firsts];
+  const source = ins.length ? ins[0].name : "millis() / 1000";
+  const loop = [
+    "  /* Remove the // in front of these lines to run them once a second: */",
+    "  // static unsigned long last = 0;",
+    "  // if (millis() - last >= 1000) {",
+    "  //   last = millis();",
+    ...outs.flatMap((m, k) => [
+      m.type === "camera"
+        ? `  //   ${codeDevice(m).run}`
+        : motion
+          ? `  //   if (${motion} > 5) ${m.name} = 1; /* something moved: over 5 % of the picture changed */`
+          : `  //   ${m.name} = ${source};`,
+      ...(screens[k]
+        ? [
+            `  /*   or draw it yourself: clear the screen, set the colour, write */`,
+            ...screens[k].run(source).map((l) => `  //   ${l}`),
+          ]
+        : []),
+    ]),
+    "  // }",
+  ];
+  return { setup: setup.join("\n"), loop: loop.join("\n") };
+}
+function codePageText(n) {
+  const fields = Object.fromEntries(catalog.arduino.fields.map((f) => [f.key, f.default]));
+  const get = (key) => String(n.config[key] ?? fields[key] ?? "").replace(/\s+$/, "");
+  const block = (name, body) => `void ${name}()\n{\n${body}\n}`;
+  const parts = [];
+  const decl = codeDeclarations(n);
+  if (decl.length) parts.push(decl.join("\n"));
+  if (get("vars").trim()) parts.push(get("vars"));
+  parts.push(block("setup", get("setup")), block("loop", get("loop")));
+  if (get("message").trim()) parts.push(block("onMessage", get("message")));
+  return parts.join("\n");
+}
+// The text with comments, strings and characters blanked out (same length and
+// lines), so brackets and words can be found without looking inside them.
+function codeMask(text) {
+  let out = "";
+  for (let i = 0; i < text.length; ) {
+    const two = text.slice(i, i + 2);
+    if (two === "//") {
+      const end = text.indexOf("\n", i);
+      const stop = end < 0 ? text.length : end;
+      out += " ".repeat(stop - i);
+      i = stop;
+    } else if (two === "/*") {
+      const end = text.indexOf("*/", i + 2);
+      const stop = end < 0 ? text.length : end + 2;
+      out += text.slice(i, stop).replace(/[^\n]/g, " ");
+      i = stop;
+    } else if (text[i] === '"' || text[i] === "'") {
+      const q = text[i];
+      let j = i + 1;
+      while (j < text.length && text[j] !== q && text[j] !== "\n") j += text[j] === "\\" ? 2 : 1;
+      const stop = Math.min(text.length, j + 1);
+      out += q + " ".repeat(Math.max(0, stop - i - 2)) + (stop - i > 1 ? q : "");
+      i = stop;
+    } else out += text[i++];
+  }
+  return out;
+}
+// Splits the page into the node's sections: { sections } or { error }.
+function parseCodePage(text, n) {
+  const m = codeMask(text);
+  const lineAt = (i) => m.slice(0, i).split("\n").length;
+  const stack = [];
+  const funcs = [];
+  const pairs = { ")": "(", "]": "[", "}": "{" };
+  let from = 0; // where the text at the top level (outside brackets) began
+  for (let i = 0; i < m.length; i++) {
+    const ch = m[i];
+    if ("({[".includes(ch)) {
+      if (ch === "{" && !stack.length) {
+        const head = /(?:\bvoid\s+)?\b(setup|loop|onMessage)\s*\(\s*\)\s*$/.exec(m.slice(from, i));
+        stack.push({ ch, i, func: head && { name: head[1], start: from + head.index, open: i } });
+      } else stack.push({ ch, i });
+    } else if (pairs[ch]) {
+      const top = stack.pop();
+      if (!top) return { error: `line ${lineAt(i)}: "${ch}" has no opening "${pairs[ch]}"` };
+      if (top.ch !== pairs[ch])
+        return { error: `line ${lineAt(i)}: "${ch}" closes the "${top.ch}" of line ${lineAt(top.i)}` };
+      if (top.func) funcs.push({ ...top.func, close: i });
+      if (!stack.length && ch === "}") from = i + 1;
+    } else if (ch === ";" && !stack.length) from = i + 1;
+  }
+  if (stack.length) {
+    const top = stack.pop();
+    return { error: `line ${lineAt(top.i)}: "${top.ch}" is never closed` };
+  }
+  const sections = { vars: "", setup: "", loop: "", message: "" };
+  const seen = new Set();
+  let rest = "";
+  let at = 0;
+  for (const f of funcs) {
+    if (seen.has(f.name)) return { error: `line ${lineAt(f.start)}: ${f.name}() is written twice` };
+    seen.add(f.name);
+    rest += text.slice(at, f.start);
+    sections[CODE_FUNCS[f.name]] = text.slice(f.open + 1, f.close).replace(/^[ \t]*\n/, "").replace(/\n[ \t]*$/, "");
+    at = f.close + 1;
+  }
+  rest += text.slice(at);
+  // The declarations of the wired inputs and outputs are made from the wires.
+  const { ins, outs } = codeWires(n);
+  const wired = new Set([...ins, ...outs].map((x) => x.name));
+  const usage = new Set([...outs.flatMap(codeOutputUsage), ...ins.flatMap(codeInputUsage)]);
+  sections.vars = rest
+    .split("\n")
+    .filter((line) => {
+      if (usage.has(line.trim())) return false;
+      const d = /^\s*(?:[A-Za-z_][\w:<>]*\s+)+([A-Za-z_]\w*)\s*;\s*(?:\/\/.*)?$/.exec(line);
+      return !(d && wired.has(d[1]));
+    })
+    .join("\n")
+    .replace(/^\s*\n/, "")
+    .replace(/\s+$/, "");
+  return { sections };
+}
+// C syntax problems on the page: ["line 3: …", …] (empty when it looks right).
+function checkCodePage(text, n) {
+  const parsed = parseCodePage(text, n);
+  if (parsed.error) return [parsed.error];
+  const problems = [];
+  const m = codeMask(text);
+  const lines = m.split("\n");
+  const { outs } = codeWires(n);
+  const outNames = new Set(outs.map((o) => o.name));
+  // Which lines are inside ( ) or inside an initializer / enum { }: no ; needed there.
+  const open = [];
+  const insideList = [];
+  let lineNo = 0;
+  for (let i = 0; i <= m.length; i++) {
+    if (i === m.length || m[i] === "\n") {
+      insideList[lineNo++] = open.some((o) => o.list);
+      continue;
+    }
+    const ch = m[i];
+    if (ch === "(" || ch === "[") open.push({ list: true });
+    else if (ch === "{")
+      open.push({ list: /(=|\benum\b[^;{}]*)\s*$/.test(m.slice(Math.max(0, i - 80), i)) });
+    else if (")]}".includes(ch)) open.pop();
+  }
+  const next = (k) => {
+    for (let j = k + 1; j < lines.length; j++) if (lines[j].trim()) return lines[j].trim();
+    return "";
+  };
+  lines.forEach((raw, k) => {
+    const line = raw.trim();
+    const no = k + 1;
+    if (!line || line.startsWith("#")) return;
+    // Numbers: 1000ms, 5sec… are not C.
+    for (const num of line.matchAll(/(?<![\w.])(\d+(?:\.\d*)?)([A-Za-z_]\w*)/g)) {
+      const suffix = num[2];
+      const ok =
+        (num[1] === "0" && /^[xX][0-9a-fA-F]+[uUlL]*$|^[bB][01]+$/.test(suffix)) ||
+        /^[eE]\d*[fFlL]?$/.test(suffix) ||
+        /^(u|l|ul|lu|ll|ull|llu|f)$/i.test(suffix);
+      if (!ok) problems.push(`line ${no}: "${num[0]}" is not a C number (write ${num[1]})`);
+    }
+    // setup() / loop() need their return type.
+    const bare = /^(setup|loop|onMessage)\s*\(\s*\)/.exec(line);
+    if (bare) problems.push(`line ${no}: write void ${bare[1]}() (a function needs its return type)`);
+    // Outputs are written with =, they have no functions.
+    for (const use of line.matchAll(/\b([A-Za-z_]\w*)\s*(\.|->)\s*([A-Za-z_]\w*)/g))
+      if (outNames.has(use[1]))
+        problems.push(
+          `line ${no}: ${use[1]} is an output: write a value to it (e.g. ${use[1]} = "text";), it has no ${use[3]}()`,
+        );
+    // A statement that ends without ;.
+    const statementEnd = /([\w)\]"']|\+\+|--)$/.test(line);
+    const header =
+      /^(}\s*)?(if|for|while|switch|else|do)\b/.test(line) ||
+      /^(void|int|long|float|double|bool|char|String|unsigned|byte)\b[^=;]*\)$/.test(line) ||
+      /^(case\b|default\b|public\b|private\b)/.test(line);
+    const continues = /^[{.+\-*/%&|^?:=<>),]/.test(next(k));
+    if (statementEnd && !header && !continues && !insideList[k])
+      problems.push(`line ${no}: missing ; at the end`);
+  });
+  if (/\bdelay\s*\(/.test(m))
+    problems.push("delay() stops the whole board while it waits; use millis() in loop() instead");
+  return problems;
+}
+function codePage(n) {
+  // Untouched code (the starter or the wire template): a blank page to write on,
+  // with commented-out examples for the wired outputs in setup() and loop(). An
+  // empty page (blanked before the examples existed) gets them too.
+  const blank = ["vars", "setup", "message", "loop"].every((k) => !String(n.config[k] ?? "").trim());
+  // Examples this page wrote earlier and nobody has run: still only comments (they
+  // are made again, e.g. after a wire changes or the examples improve).
+  const body = `${n.config.setup ?? ""}\n${n.config.loop ?? ""}`;
+  const onlyExamples =
+    !String(n.config.vars ?? "").trim() &&
+    !String(n.config.message ?? "").trim() &&
+    /Remove the \/\/ in front of/.test(body) &&
+    body.split("\n").every((l) => !l.trim() || /^\s*(\/\/|\/\*.*\*\/\s*$)/.test(l));
+  if (codeUntouched(n) || blank || onlyExamples) {
+    const fresh = { vars: "", message: "", ...codeExamples(n) };
+    if (Object.keys(fresh).some((k) => (n.config[k] ?? "") !== fresh[k])) {
+      Object.assign(n.config, fresh);
+      changed();
+    }
+  }
+  const text = codePageText(n);
+  const box = codeBox(text, 30);
+  box.classList.add("code-page");
+  box.rows = Math.min(30, Math.max(14, text.split("\n").length + 2));
+  const check = el("div", "code-check");
+  const show = () => {
+    const problems = checkCodePage(box.value, n);
+    check.replaceChildren(...problems.map((p) => el("div", "", "✗ " + p)));
+    check.hidden = !problems.length;
+  };
+  let timer = null;
+  box.oninput = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const parsed = parseCodePage(box.value, n);
+      if (parsed.sections) {
+        Object.assign(n.config, parsed.sections);
+        changed();
+        render();
+      }
+      show();
+    }, 250);
+  };
+  box.onchange = () => {
+    clearTimeout(timer);
+    const parsed = parseCodePage(box.value, n);
+    if (parsed.sections) {
+      Object.assign(n.config, parsed.sections);
+      changed();
+      render();
+    }
+    show();
+  };
+  show();
+  return [box.wrapper, check];
+}
 // Large editor for a C/C++ node's code sections; edits apply as you type.
 function openCodeEditor(n) {
   const def = catalog[n.type];
   const area = el("div", "code-editor");
-  area.append(codeInputs(n));
+  area.append(codeInputs(n), codeTemplatePicker(n, () => openCodeEditor(n)));
   for (const f of def.fields.filter((f) => f.type === "code")) {
     const label = el("label", "", f.label);
     const box = codeBox(n.config[f.key] ?? f.default ?? "", 24);
@@ -2825,7 +3932,7 @@ function openCodeEditor(n) {
       changed();
       render();
     };
-    label.append(box);
+    label.append(box.wrapper);
     area.append(label);
   }
   area.append(el("p", "muted", def.help));
@@ -2836,6 +3943,79 @@ function openCodeEditor(n) {
   );
   modal(`C/C++ code · ${n.label}`, area);
 }
+// Large editor for a Web page node's HTML (right-click the node, or the button in
+// its Properties): coloured code on the left, the page as it will look on the right.
+// Edits apply as you type.
+function openHtmlEditor(n) {
+  const def = catalog[n.type];
+  const f = def.fields.find((x) => x.lang === "html");
+  const area = el("div", "code-editor html-editor");
+  const box = codeBox(n.config[f.key] ?? f.default ?? "", 40, "html");
+  box.classList.add("html-code");
+  box.rows = 30;
+  const preview = el("iframe", "html-preview");
+  preview.title = "Preview of the page";
+  // Scripts run, but apart from Microflow: the page cannot reach the IDE. Live values
+  // come once it runs on the board (or in the simulator at /sim).
+  preview.setAttribute("sandbox", "allow-scripts");
+  let timer;
+  const show = () => (preview.srcdoc = box.value);
+  box.oninput = () => {
+    n.config[f.key] = box.value;
+    changed();
+    render();
+    clearTimeout(timer);
+    timer = setTimeout(show, 400);
+  };
+  show();
+  const left = el("label", "", `HTML · ${n.config.path || "/"} on the board`);
+  left.append(box.wrapper);
+  const right = el("div", "html-preview-side");
+  const { url, known } = webUrl(n);
+  const note = el(
+    "p",
+    "muted",
+    "Preview: the layout and your scripts. Values from the board (api, camera) appear when the page runs on the board",
+  );
+  if (known) {
+    const a = el("a", "", url);
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener";
+    note.append(": ", a);
+  } else note.append(" (its address appears once it is on the LAN) or in the simulator at /sim.");
+  right.append(preview, note);
+  const panes = el("div", "html-panes");
+  panes.append(left, right);
+  area.append(panes, el("p", "muted", def.help));
+  // Closed only by ✕ or Esc. Some browsers and mouse tools close a window opened by a
+  // right-click as the button comes up: a close in the first 0.8 s that was not ✕ or
+  // Esc opens the editor again (once).
+  const openedAt = Date.now();
+  htmlEditorChosenClose = false;
+  $("modal").addEventListener(
+    "close",
+    () => {
+      clearTimeout(timer);
+      $("modal").classList.remove("wide");
+      const unasked = !htmlEditorChosenClose && Date.now() - openedAt < 800 && !openHtmlEditor.reopened;
+      if (unasked) {
+        openHtmlEditor.reopened = true;
+        return setTimeout(() => openHtmlEditor(n));
+      }
+      openHtmlEditor.reopened = false;
+      if (selected === n.id) showNode(); // the edits in the side panel
+    },
+    { once: true },
+  );
+  $("modal").classList.add("wide");
+  modal(`HTML · ${n.label}`, area);
+  box.focus();
+}
+// ✕ or Esc: a close the user chose (the HTML editor's guard above lets it close).
+let htmlEditorChosenClose = false;
+$("closeModal").addEventListener("pointerdown", () => (htmlEditorChosenClose = true));
+$("modal").addEventListener("cancel", () => (htmlEditorChosenClose = true));
 function modal(title, content) {
   $("modalTitle").textContent = title;
   $("modalContent").replaceChildren(content);
@@ -2913,7 +4093,10 @@ $("nodeTab").onclick = () => {
   panel(true, false);
   showNode();
 };
-$("closeModal").onclick = () => $("modal").close();
+$("closeModal").onclick = () => {
+  htmlEditorChosenClose = true;
+  $("modal").close();
+};
 function showBoard() {
   const b = boards.find((b) => b.id === $("board").value);
   if (!b) return;
@@ -2936,21 +4119,23 @@ function showBoard() {
 }
 // Before switching to another device, offers to save unsaved flow edits.
 // Returns false (stay on the current device) if the user cancels or saving fails.
+// The device always switches: the flow stays on the canvas either way, so nothing is
+// lost by switching without saving (it just stays unsaved).
 async function saveBeforeDeviceChange(target) {
-  if (!dirty) return true;
+  if (!dirty || !flow.nodes.length) return true;
   if (
     !confirm(
-      `“${flow.name}” has unsaved changes. Save the flow before switching to ${target}?\n\nOK = save and switch · Cancel = stay on the current device`,
+      `“${flow.name}” has unsaved changes. Save the flow before switching to ${target}?\n\nOK = save, then switch · Cancel = switch without saving (the changes stay on the canvas)`,
     )
   )
-    return false;
+    return true;
   try {
     await saveFlow();
     toast("Flow saved");
     return true;
   } catch (e) {
-    toast(`Flow not saved, device not switched: ${e.message}`);
-    return false;
+    toast(`Flow not saved (${e.message}); the device switched and the changes stay on the canvas.`);
+    return true;
   }
 }
 let currentBoard;
@@ -2962,16 +4147,31 @@ $("board").onchange = async () => {
   }
   currentBoard = $("board").value;
   showBoard();
+  boardLan();
   saveSettings();
   if (simPins) showSimPins(simPins); // the virtual LCD follows the board's screen
   if (!$("nodePanel").hidden) showNode(); // pin guide follows the board
+  render(); // the CPU block's name and pin labels follow the board
 };
 for (const id of REMEMBER) $(id).addEventListener("change", saveSettings);
 $("telemetry").addEventListener("change", saveSettings);
 $("ota").addEventListener("change", saveSettings);
 $("emulate").addEventListener("change", saveSettings);
 $("usbTest").addEventListener("change", saveSettings);
-$("netOn").addEventListener("change", saveSettings);
+$("netOn").addEventListener("change", () => {
+  mqttOptionState();
+  saveSettings();
+});
+$("mqttOn").addEventListener("change", () => {
+  saveSettings();
+  // The flow remembers it (saveFlow): an unsaved change.
+  dirty = true;
+  $("saveState").textContent = "Unsaved changes";
+});
+// "Use MQTT" is part of "WiFi and MQTT": greyed out while that (or USB test) is off.
+function mqttOptionState() {
+  $("mqttOn").disabled = !$("netOn").checked;
+}
 $("buildProfile").addEventListener("change", () => {
   $("telemetry").disabled = $("emulate").disabled =
     $("buildProfile").value === "release";
@@ -2998,6 +4198,9 @@ async function saveFlow() {
   // (a multi-chip project keeps one per chip).
   if (!flow.chips?.length) flow.board = $("board").value;
   else delete flow.board;
+  // It remembers "Use MQTT" too, when unticked.
+  if ($("mqttOn").checked) delete flow.mqtt;
+  else flow.mqtt = false;
   const before = flow.id;
   flow = await api("flows", flow);
   // A shared example (or someone else's flow) is saved as a copy of your own.
@@ -3043,10 +4246,28 @@ async function openedFlow() {
   boardNote = "";
   if (!flow.chips?.length) {
     const want = boards.some((b) => b.id === flow.board) ? flow.board : "";
-    if (want && want !== $("board").value) {
+    // The same board with another memory module (Freenove N8R8 / N16R8) stays chosen.
+    const kin = (id) => boards.find((b) => b.id === id)?.variantOf || id;
+    if (want && kin(want) !== kin($("board").value)) {
       setBoard(want);
       boardNote = `Device set to ${shortBoard(want)}, the board this flow was saved with.`;
     } else if (!want) boardNote = await fitBoard();
+  }
+  // "Use MQTT" follows the flow: unticked for a flow saved without MQTT, else ticked.
+  const mqtt = flow.mqtt !== false;
+  if ($("mqttOn").checked !== mqtt) {
+    $("mqttOn").checked = mqtt;
+    saveSettings();
+    const note = mqtt
+      ? "Use MQTT ticked again (this flow uses MQTT)."
+      : "Use MQTT unticked: this flow is built without MQTT (no broker; WiFi only for the board's web page). Tick it in the Device panel to use MQTT.";
+    boardNote = boardNote ? `${boardNote} ${note}` : note;
+  }
+  // A flow saved before the peripheral split (the server converted it).
+  if (flow.converted) {
+    const k = flow.converted;
+    boardNote = `${k} hardware node${k > 1 ? "s were" : " was"} turned into Peripheral parts + Read pin / Write pin nodes (the board does the same). Save to keep the new format.${boardNote ? " " + boardNote : ""}`;
+    delete flow.converted;
   }
   panel(false); // the Device panel shows what the flow runs on
   $("properties").replaceChildren(
@@ -3054,9 +4275,17 @@ async function openedFlow() {
   );
   render();
 }
+// After the board changed: a board with Ethernet on it (Waveshare ESP32-S3-ETH) uses the
+// cable as its LAN (WiFi can still be chosen); Ethernet pins follow the board.
+function boardLan() {
+  if (boards.find((x) => x.id === $("board").value)?.eth) $("lanLink").value = "ethernet";
+  if ($("lanLink").value === "ethernet") fillEthPins(true);
+  lanLinkState();
+}
 function setBoard(id) {
   $("board").value = currentBoard = id;
   showBoard();
+  boardLan();
   saveSettings();
   if (simChips)
     // Every chip runs: show the pins and LCD of the chip now on screen.
@@ -3078,12 +4307,23 @@ async function fitBoard() {
   };
   const current = $("board").value;
   if (!(await errorsOn(current))) return "";
-  for (const b of boards)
-    if (b.id !== current && !(await errorsOn(b.id))) {
+  for (const b of closestBoards(current))
+    // (Never switches to a Linux board by itself: flows do not build for it yet.)
+    if (b.id !== current && !b.linux && !(await errorsOn(b.id))) {
       setBoard(b.id);
       return `Device switched to ${shortBoard(b.id)}: this flow's pins and nodes fit it (not ${shortBoard(current)}).`;
     }
   return matchBoardToFlow();
+}
+// The boards in the order to try when a flow does not fit the one on screen: the same
+// chip first (an ESP32-S3 board stays an ESP32-S3), then the same family (ESP32),
+// then the rest, each in list order. So an example opened with an ESP32-S3-ETH picked
+// lands on another ESP32-S3 board it fits, not on the list's first board (ESP8266).
+function closestBoards(currentId) {
+  const chipOf = (b) => (b ? String(b.fqbn).split(":")[2] || "" : "");
+  const cur = boards.find((b) => b.id === currentId);
+  const rank = (b) => (chipOf(b) === chipOf(cur) ? 0 : b.family === cur?.family ? 1 : 2);
+  return boards.map((b, i) => [b, i]).sort((x, y) => rank(x[0]) - rank(y[0]) || x[1] - y[1]).map(([b]) => b);
 }
 // Switches to a board that has what the flow needs (e.g. a Display node needs the
 // TTGO T-Display, BLE needs an ESP32), so an opened example runs and builds as is.
@@ -3096,10 +4336,11 @@ function matchBoardToFlow() {
   const fits = (b) => needs.every((need) => b.features.includes(need));
   const current = boards.find((b) => b.id === $("board").value);
   if (!current || fits(current)) return "";
-  const board = boards.find(fits);
+  const board = closestBoards(current.id).find((b) => !b.linux && fits(b));
   if (!board) return "";
   $("board").value = currentBoard = board.id;
   showBoard();
+  boardLan();
   saveSettings();
   if (simPins) showSimPins(simPins);
   return `Device switched to ${board.label}: this flow needs ${needs
@@ -3222,6 +4463,9 @@ document.addEventListener("keydown", (event) => {
   if (selectedNodes().length || selectedLink) {
     event.preventDefault();
     deleteSelectedNode();
+  } else if (selectedPart && typeof deletePart === "function") {
+    event.preventDefault();
+    deletePart(selectedPart); // peripherals.js
   }
 });
 // ── Selection, copy and paste on the canvas ──
@@ -3457,6 +4701,8 @@ document.addEventListener("keydown", (event) => {
     const n = box && flow.nodes.find((m) => "node-" + m.id === box.id);
     // Right-clicking a node outside the selection selects it.
     if (n && !selectedNodes().some((m) => m.id === n.id)) selectNodes([n.id]);
+    // A Web page node: right-click opens its HTML editor (Ctrl+C / Ctrl+V still copy).
+    if (n?.type === "web-page" && selectedNodes().length === 1) return openHtmlEditor(n);
     const count = selectedNodes().length;
     const clip = storedClipboard();
     const menu = el("div", "ai-menu canvas-menu");
@@ -3671,6 +4917,7 @@ function remember(what) {
       edges: flow.edges,
       tabs: flow.tabs,
       chips: flow.chips,
+      parts: flow.parts,
     }),
   });
   if (undoStack.length > 20) undoStack.shift();
@@ -3686,12 +4933,12 @@ function undoButton() {
 function undo() {
   const last = undoStack.pop();
   if (!last) return toast("Nothing to undo.");
-  for (const key of ["nodes", "edges", "tabs", "chips"])
+  for (const key of ["nodes", "edges", "tabs", "chips", "parts"])
     if (last.flow[key] === undefined) delete flow[key];
     else flow[key] = last.flow[key];
   currentChip = last.chip;
   currentTab = last.tab;
-  selected = selectedLink = pending = null;
+  selected = selectedLink = pending = selectedPart = null;
   alsoSelected = new Set();
   changed();
   render();
@@ -3717,9 +4964,27 @@ $("clearConnections").onclick = () => {
     `Cleared ${here.size} node${here.size === 1 ? "" : "s"} and ${wires.length} connection${wires.length === 1 ? "" : "s"}. Undo with Ctrl+Z.`,
   );
 };
+// The runtime mode menu is gone: two buttons choose instead. ▶ Simulate runs the
+// flow on this PC ("host"); ▶ Start real runs it on the board ("emulate": real pins,
+// and pins set to I/O Simulated driven from this PC). The hidden list reports the
+// last one pressed to the code that still asks; anything else counts as the board.
+{
+  let runMode = "emulate";
+  Object.defineProperty($("runtimeMode"), "value", {
+    get: () => runMode,
+    set: (v) => (runMode = v === "host" ? "host" : "emulate"),
+    configurable: true,
+  });
+}
 $("start").onclick = attempt(async () => {
   showConsole("sim"); // the console follows what runs
   const mode = $("runtimeMode").value;
+  // A camera flow sending pictures to the PC's Screen: the serial connection is
+  // checked first (usbpics.js). Connecting starts inside the click.
+  if (usbPicturesWanted()) {
+    setConsolePaused(false);
+    return usbPictureTest(serialConnected() ? null : $("serialConnect").onclick());
+  }
   if (mode === "emulate") {
     setConsolePaused(false);
     return startEmulation(); // emulate.js
@@ -3847,7 +5112,7 @@ $("realSim").onclick = () =>
   attempt(
     () =>
       showConsole("sim") ||
-      realSimulation(serialConnected() ? null : $("serialConnect").onclick()),
+      realSimulation(boardLinked() ? null : $("serialConnect").onclick()),
   )();
 $("stop").onclick = attempt(async () => {
   setConsolePaused(true);
@@ -3887,6 +5152,23 @@ function sizeReport(size = {}) {
         `${(s.used / 1024).toFixed(1)} / ${(s.max / 1024).toFixed(0)} KB · ${pct}%`,
       ),
     );
+  }
+  return box;
+}
+// The resource check done before uploading (lib/resources.js): program, RAM, the
+// camera's PSRAM and the CPU, one line each with ✓ / ⚠ / ✗.
+function resourceReport(resources) {
+  const box = el("div", "resource-report");
+  if (!resources?.items?.length) return box;
+  box.append(el("b", "", "Checked before uploading"));
+  for (const i of resources.items) {
+    const row = el("div", "resource-row " + i.level);
+    row.append(
+      el("span", "resource-mark", i.level === "ok" ? "✓" : i.level === "warn" ? "⚠" : "✗"),
+      el("span", "resource-name", i.name),
+      el("span", "resource-text", i.text),
+    );
+    box.append(row);
   }
   return box;
 }
@@ -3943,13 +5225,17 @@ function buildBar(p) {
   bar.querySelector("span").textContent = p.done
     ? `${p.ok ? "100 %" : p.pct + " %"} · ${fmtTime(p.elapsed)}`
     : `${p.pct} % · ${fmtTime(p.elapsed)}${p.left != null ? ` · about ${fmtTime(p.left)} left` : " · estimating…"}`;
+  // The Compile button counts along only while its own compile runs (it is disabled
+  // then, and puts its label back itself). Other compiles, e.g. a browser upload's,
+  // show in this bar only, so they cannot leave it at "Compiling 99 %" (the last
+  // count before done is at most 99).
+  const own = $("compile").disabled;
   if (!p.done) {
-    $("compile").textContent =
-      p.action === "compile"
-        ? `Compiling ${p.pct} %`
-        : $("compile").textContent;
-  } else
+    if (p.action === "compile" && own) $("compile").textContent = `Compiling ${p.pct} %`;
+  } else {
+    if (!own && /^Compiling/.test($("compile").textContent.trim())) $("compile").textContent = "✓ Compile";
     buildBarHide = setTimeout(() => (bar.hidden = true), p.ok ? 4000 : 12000);
+  }
 }
 $("compile").onclick = attempt(async () => {
   showConsole("upload");
@@ -4091,6 +5377,16 @@ function serialBadge() {
   if (!badge) return;
   const web = $("serialTransport").value === "browser";
   const on = serialConnected();
+  // Over the LAN only (Connect LAN, no USB serial): its address.
+  if (!on && typeof lanConnected === "function" && lanConnected()) {
+    const chips = chipsOf();
+    const chip = chips.find((c) => c.id === currentChipId()) || chips[0];
+    badge.classList.add("on");
+    badge.querySelector(".serial-badge-text").textContent = `${chip.name} · LAN ${lanHost} connected`;
+    badge.querySelector(".serial-badge-off").hidden = false;
+    badge.title = `Connected over the LAN: http://${lanHost}/ (status, test terminal, PC inputs). Click ✕ Disconnect to end it, elsewhere to open the Device panel.`;
+    return;
+  }
   let where = "";
   if (on && web) {
     const info = browserSerial.port?.getInfo?.() || {};
@@ -4104,15 +5400,40 @@ function serialBadge() {
     chips[0];
   badge.classList.toggle("on", on);
   badge.querySelector(".serial-badge-text").textContent = on
-    ? `${chip.name} connected ${where}`
+    ? `${chip.name} · ${where} connected · ${$("baudRate").value} baud`
     : `${chip.name} not connected`;
+  badge.querySelector(".serial-badge-off").hidden = !on;
   badge.title = on
-    ? `${$("serialStatus").textContent}. Click to open the Device panel.`
+    ? `${$("serialStatus").textContent}. Click ✕ Disconnect to close the port, elsewhere to open the Device panel.`
     : "No serial connection. Click to open the Device panel, then Connect serial.";
 }
-$("serialBadge").onclick = () => $("deviceTab").click();
+// ✕ Disconnect on the badge closes the port (the Connect serial button's toggle);
+// anywhere else opens the Device panel.
+$("serialBadge").onclick = (event) => {
+  if (event.target.closest(".serial-badge-off")) {
+    if (serialConnected()) {
+      if (!serialBusy) $("serialConnect").onclick();
+    } else if (lanConnected()) $("lanConnect").onclick();
+    return;
+  }
+  $("deviceTab").click();
+};
 setTimeout(serialBadge);
+// Just connected: ask the board to say hello (its start-up lines, network and page
+// addresses). A board on the chip's own USB printed them before the terminal could
+// listen (lib/flow.js helloCode). Older firmware answers "unknown command".
+let serialWasConnected = false;
+function serialHello(connected) {
+  // (Not while webflash.js watches a board start after an upload: it asks itself.)
+  if (connected && !serialWasConnected && !browserSerial.peeking)
+    // 2 s: a board restarted by the upload is running by then (if its network comes
+    // later, it prints "connected" itself while the terminal listens).
+    setTimeout(() => serialConnected() && chipSend("hello\n").catch(() => {}), 2000);
+  serialWasConnected = connected;
+}
 function updateSerialUI(connected, message) {
+  serialHello(connected);
+  if (connected && typeof clearPortMissing === "function") clearPortMissing(); // panels.js
   setTimeout(serialBadge);
   setTimeout(chipMonitor); // panels.js; show/hide the chip status card
   setTimeout(termInfo);
@@ -4310,6 +5631,7 @@ window.addEventListener("resize", wires);
 async function init() {
   const meta = await api("catalog");
   catalog = meta.nodes;
+  partTypes = meta.parts || {};
   boards = meta.boards;
   // The language new flows start with (the starting flow too, until it is saved).
   const saved = await api("settings").catch(() => ({}));
@@ -4354,7 +5676,14 @@ async function init() {
       resetDeletedFlow();
     }
   } else if (params.has("new")) resetDeletedFlow();
+  else if (!flow.nodes.length) {
+    // The empty starter flow: nothing edited, so no "unsaved changes" prompt (it
+    // stopped the Device list from switching until the flow was saved).
+    dirty = false;
+    $("saveState").textContent = "New flow";
+  }
   render();
+  linuxTargetFromLink();
   const status = await api(
     "runtime/status?chip=" + encodeURIComponent(currentChipId()),
   );
@@ -4362,5 +5691,25 @@ async function init() {
   if (status.running && status.mode === "host")
     showSimPins(status.pins, status.lcd);
   updateTestsButton();
+}
+// From Remote Installer (Luckfox > Microflow > Open Microflow for this board):
+// /?linuxHost=<ip>&linuxUser=<user> fills in the board for the Luckfox upload dialog.
+// It is only remembered (nothing connects or uploads): any page can open such a link.
+// (public/remoteinstaller.js parses it.)
+function linuxTargetFromLink() {
+  const link = linuxTargetOf(location.search);
+  if (!link) return null;
+  // Keep other parameters (flow=…), drop these so a reload does not apply them again.
+  history.replaceState(null, "", location.pathname + (link.rest ? "?" + link.rest : "") + location.hash);
+  if (link.error) return toast(link.error), null;
+  const { host, user } = link;
+  localStorage.setItem("microflow.linux.host", host);
+  if (user) localStorage.setItem("microflow.linux.user", user);
+  const linux = boards.find((b) => b.id === $("board").value)?.linux;
+  toast(
+    `Luckfox ${host}${user ? " (user " + user + ")" : ""} is set for Upload (SSH).` +
+      (linux ? " Press Upload." : " Choose the Luckfox board in the Device panel, then Upload."),
+  );
+  return { host, user };
 }
 init().catch((e) => toast(e.message));

@@ -81,7 +81,7 @@ test("catalog and checks: ESP32 only, one broker per board", () => {
   );
   // The library is installed on the first compile; WiFi starts in a release build.
   const r = build(flowOf(), settings);
-  assert.deepEqual(r.libraries, ["sMQTTBroker"]);
+  assert.deepEqual(r.libraries.filter((l) => l !== "PubSubClient"), ["sMQTTBroker"]);
   assert.match(r.source, /#include <sMQTTBroker\.h>/);
   assert.match(r.source, /WiFi\.begin\(MF_SSID, MF_PASS\);/);
 });

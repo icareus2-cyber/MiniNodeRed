@@ -1,0 +1,9 @@
+{
+  "title": "Tilt alarm · MPU-6050 + buzzer + button",
+  "description": "An MPU-6050 (GY-521 board) on the I2C bus, an active buzzer and a reset button to GND. In the program: Read pin (pitch) → Compare → Write pin (buzzer), and the button's Read pin silences it.",
+  "parts": [
+    { "type": "mpu6050", "name": "Tilt sensor", "pins": { "sda": 21, "scl": 22 }, "config": {} },
+    { "type": "buzzer", "name": "Alarm buzzer", "pins": { "pin": 25 }, "config": {} },
+    { "type": "button", "name": "Reset button", "pins": { "pin": 4 }, "config": { "pull": "pullup" } }
+  ]
+}

@@ -157,3 +157,16 @@ test("the simulator loops ESP-NOW back and logs I2C as board-only", async () => 
     runtime.stop();
   }
 });
+test("ESP-NOW keeps its fixed channel when the LAN is Ethernet (WiFi joins no router)", () => {
+  const flow = pair("espnow");
+  flow.nodes.push(node("m", "mqtt-out", { topic: "lab/y" }, "Report"));
+  flow.edges.push({ from: "go", to: "m" });
+  const channel = (settings) =>
+    fw(structuredClone(flow), { board: "esp32s3", ...settings }).source;
+  assert.match(channel({}), /ESP-NOW uses the router's channel/);
+  const eth = { cs: 1, irq: -1, rst: -1, sck: 47, miso: 21, mosi: 14 };
+  assert.match(
+    channel({ link: "ethernet", eth }),
+    /esp_wifi_set_channel\(1, WIFI_SECOND_CHAN_NONE\)/,
+  );
+});

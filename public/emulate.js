@@ -13,6 +13,9 @@
 // the value they act on (servo angle, display text…).
 // Loaded before app.js (its state is read there); functions run only after load.
 let emuActive = false;
+// USB serial, or the LAN link of panels.js (absent where only this file is loaded).
+const emuLan = () => typeof lanConnected === "function" && lanConnected();
+const emuLinked = () => serialConnected() || emuLan();
 const emuInputs = new Map(); // input pin → { role: "in" | "adc", value: null = real pin }
 const emuLevels = new Map(); // pin → last level seen on the real board (from reports)
 const emuDevices = new Map(); // input device node id → value sent by the PC (null = sensor)
@@ -33,10 +36,17 @@ function emuSend(line) {
   emuQueue = next.catch(() => {});
   return next;
 }
-// Input pins of the flow: digital inputs (GPIO input, GPIO input (change)) and ADC.
+// The node as hardware (a Read pin node as the GPIO / analog / sensor node it becomes).
+const emuHardware = (n) => (typeof pinNodeHardware === "function" ? pinNodeHardware(n) : n);
+// Read pin nodes set to I/O "Simulated" (Properties): the PC gives their values.
+// (Older flows' hardware input nodes count too when they are set to Simulated.)
+const emuSimulated = (n) => n.config?.io === "sim";
+// Input pins the PC drives: Simulated digital inputs and ADC.
 function emuInputPins() {
   const pins = new Map();
-  for (const n of chipFlow().nodes) {
+  for (const raw of chipFlow().nodes) {
+    if (!emuSimulated(raw)) continue;
+    const n = emuHardware(raw);
     const role = catalog[n.type]?.pin;
     if (role === "in" || role === "adc")
       pins.set(n.config.pin, {
@@ -48,13 +58,13 @@ function emuInputPins() {
   return pins;
 }
 async function startEmulation() {
-  if (!serialConnected())
+  if (!emuLinked())
     throw Error(
-      "Connect the board's serial port first (Device panel → Serial monitor), then start again.",
+      "Connect the board first: its serial port, or Connect LAN (Device panel), then start again.",
     );
   if (chipLast && !chipLast.emu)
     throw Error(
-      "The firmware on this board has no PC input emulation. Upload a Debug build with “PC input emulation” ticked, then start again.",
+      "The firmware on this board has no test channel (a release build, or older). Upload a Debug build, then start again.",
     );
   await api("runtime/stop", {}).catch(() => {}); // the PC simulator would compete
   emuInputs.clear();
@@ -65,11 +75,15 @@ async function startEmulation() {
     emuInputs.set(pin, { ...info, value: null });
   await emuSend("emu off"); // start from the real pins
   emuActive = true;
+  // Over the LAN the node reports are fetched (USB serial sends them by itself).
+  if (typeof lanTraces === "function") lanTraces(true);
   document.body.classList.add("emulating");
   resetTestDevices();
   showEmuPins();
   render(); // the boxes get their emulation controls
-  $("runtimeStatus").textContent = "Real board · PC inputs over USB";
+  $("runtimeStatus").textContent = serialConnected()
+    ? "Real board · PC inputs over USB"
+    : `Real board · PC inputs over the LAN (${lanHost})`;
   $("connectionDot").style.background = "#c08a3e";
   toast(
     chipLast
@@ -80,6 +94,7 @@ async function startEmulation() {
 async function stopEmulation() {
   if (!emuActive) return;
   emuActive = false;
+  if (typeof lanTraces === "function") lanTraces(false);
   emuInputs.clear();
   emuLevels.clear();
   emuDevices.clear();
@@ -91,7 +106,19 @@ async function stopEmulation() {
   updatePinLeds();
   $("runtimeStatus").textContent = "Runtime idle";
   $("connectionDot").style.background = "#a5b0a4";
-  if (serialConnected()) await emuSend("emu off").catch(() => {});
+  if (emuLinked()) await emuSend("emu off").catch(() => {});
+}
+// The board restarted during emulation (its uptime went back): a reset forgets that
+// the IDE listens (node reports on USB serial) and the PC's input values. Send them
+// again, or the outputs on screen freeze.
+async function emuBoardRestarted() {
+  if (!emuActive || !emuLinked()) return;
+  await emuSend("emu").catch(() => {});
+  for (const [pin, info] of emuInputs)
+    if (info.value !== null && info.value !== undefined)
+      await emuSend(`emu ${pin} ${info.value}`).catch(() => {});
+  for (const [id, value] of emuDevices)
+    if (value !== null) await emuSend(`emu node ${id} ${value}`).catch(() => {});
 }
 async function emuSet(pin, value) {
   const info = emuInputs.get(pin);
@@ -118,7 +145,8 @@ const EMU_SAMPLES = {
   gyro: '{"pitch":10,"roll":-5}',
 };
 function emuControls(n, e) {
-  if (!emuActive) return;
+  // Controls only on Simulated inputs: real pins work as wired.
+  if (!emuActive || !emuSimulated(n)) return;
   const pin = Number(n.config.pin);
   const info = emuInputs.get(pin);
   if (EMU_GPIO_INPUTS.has(n.type) && info) {
@@ -148,14 +176,7 @@ function emuControls(n, e) {
         emuSet(pin, now.value === now.active ? 1 - now.active : now.active),
       )();
     };
-    const real = el("button", "emu-real emu-pin-real", "REAL");
-    real.dataset.pin = pin;
-    real.title = "Read the real pin again (the PC stops driving it)";
-    real.onclick = (event) => {
-      event.stopPropagation();
-      attempt(() => emuSet(pin, null))();
-    };
-    box.append(push, toggle, real);
+    box.append(push, toggle); // (I/O Simulated: no real pin to go back to)
     e.append(box);
   } else if (n.type === "analog-in" && info) {
     const max =
@@ -173,14 +194,7 @@ function emuControls(n, e) {
     slider.setAttribute("aria-label", `PC value for analog pin ${pin}`);
     slider.onpointerdown = (event) => event.stopPropagation();
     slider.onchange = attempt(() => emuSet(pin, Number(slider.value)));
-    const real = el("button", "emu-real emu-pin-real", "REAL");
-    real.dataset.pin = pin;
-    real.title = "Read the real pin again";
-    real.onclick = (event) => {
-      event.stopPropagation();
-      attempt(() => emuSet(pin, null))();
-    };
-    box.append(slider, real);
+    box.append(slider);
     e.append(box);
   } else if (n.type === "input-device" && n.config.device !== "camera") {
     const box = el("div", "sim-controls emu-controls emu-device");
@@ -190,7 +204,7 @@ function emuControls(n, e) {
     });
     field.dataset.node = n.id;
     field.setAttribute("aria-label", `Value the PC sends for ${n.label}`);
-    field.title = "The PC stands in for the sensor: type a value and press Enter (or PC). REAL reads the sensor again.";
+    field.title = "Simulated sensor: type a value and press Enter (or PC); the board's node sends it at its interval.";
     const send = () => {
       const v = field.value.trim();
       if (v) attempt(() => emuDevice(n.id, v))();
@@ -205,13 +219,7 @@ function emuControls(n, e) {
       event.stopPropagation();
       send();
     };
-    const real = el("button", "emu-real emu-node-real", "REAL");
-    real.dataset.node = n.id;
-    real.onclick = (event) => {
-      event.stopPropagation();
-      attempt(() => emuDevice(n.id, null))();
-    };
-    box.append(field, pc, real);
+    box.append(field, pc);
     e.append(box);
   }
 }
@@ -351,6 +359,15 @@ function waitForSerial(pattern, ms) {
 // Asks "mf?" until a fresh status report arrives (chipLast is set by panels.js).
 async function handshake(tries = 3, ms = 1500) {
   const since = Date.now();
+  // Over the LAN: the board's GET /mf (panels.js).
+  if (!serialConnected() && emuLan()) {
+    for (let i = 0; i < tries; i++)
+      try {
+        chipStatusIn(await (await lanFetch("/mf", {}, ms * 2)).json());
+        return chipLast;
+      } catch {}
+    return null;
+  }
   for (let i = 0; i < tries; i++) {
     await emuSend("mf?").catch(() => {});
     const end = Date.now() + ms;
@@ -392,54 +409,62 @@ async function realSimulation(connecting) {
         "↻ Check again",
         () =>
           realSimulation(
-            serialConnected() ? null : $("serialConnect").onclick(),
+            emuLinked() ? null : $("serialConnect").onclick(),
           ),
         "primary",
       ),
+      button("🔍 Test serial port", () => serialPortTest()),
     );
     return false;
   };
   await stopEmulation();
-  // 1. Serial port
-  const port = step("Serial port connected");
   await connecting;
-  const where =
-    $("serialTransport").value === "browser"
-      ? "Web Serial"
-      : `Local serial ${$("serialPort").value.trim() || "(no port chosen)"}`;
-  if (!serialConnected())
-    return stop(
-      port,
-      `${where}: not connected. Choose the board's port in the Device panel (↻ lists ports) and connect.`,
-    );
-  port(true, where);
-  // 2. Baud rate
-  const baud = step("Baud rate");
-  if ($("baudRate").value !== "115200")
-    return stop(
-      baud,
-      `${$("baudRate").value} baud: Microflow firmware talks at 115200. Set Baud rate to 115200 and check again.`,
-    );
-  baud(true, "115200");
+  // Over the LAN (Connect LAN, no USB serial): no port or baud rate to check.
+  const lan = !serialConnected() && emuLan();
+  if (lan) step("Board on the LAN")(true, `http://${lanHost}/`);
+  else {
+    // 1. Serial port
+    const port = step("Serial port connected");
+    const where =
+      $("serialTransport").value === "browser"
+        ? "Web Serial"
+        : `Local serial ${$("serialPort").value.trim() || "(no port chosen)"}`;
+    if (!serialConnected())
+      return stop(
+        port,
+        `${where}: not connected. Choose the board's port in the Device panel (↻ lists ports) and connect, or use Connect LAN.`,
+      );
+    port(true, where);
+    // 2. Baud rate
+    const baud = step("Baud rate");
+    if ($("baudRate").value !== "115200")
+      return stop(
+        baud,
+        `${$("baudRate").value} baud: Microflow firmware talks at 115200. Set Baud rate to 115200 and check again.`,
+      );
+    baud(true, "115200");
+  }
   // 3. Handshake
   const hello = step("Device answers (handshake)");
   const status = await handshake();
   if (!status)
     return stop(
       hello,
-      chipParser.garbled()
+      lan
+        ? `No answer from http://${lanHost}/mf. Is the board on and on the same network, running a Debug build with its web server?`
+        : chipParser.garbled()
         ? "Unreadable data: wrong baud rate or the chip is crash-looping. Try Auto-detect baud or reset the board."
         : "No answer to mf?. Is this the board's port, is it powered, and does it run a Microflow Debug build? Try resetting the board.",
     );
   hello(true, `device ${status.id} · build ${status.build}`);
   // 4. Emulation support
-  const emu = step("Firmware supports PC inputs");
+  const emu = step("Firmware has the PC test channel");
   if (!status.emu)
     return stop(
       emu,
-      "This firmware has no PC input emulation. Choose a Debug build, tick “PC input emulation (USB)” and upload, then check again.",
+      "This firmware has no test channel: it is a release build, or older. Upload a Debug build, then check again.",
     );
-  emu(true, "emulation build");
+  emu(true, "debug build");
   // 5. Same flow as on screen (a warning only: the board may run an older build)
   const same = step("Board runs this flow");
   try {
@@ -458,16 +483,22 @@ async function realSimulation(connecting) {
   }
   // 6. Command round trip over the same port
   const cmd = step("Commands reach the board");
-  const reply = waitForSerial(/» emu[: ]/, 2500);
-  await emuSend("emu").catch(() => {});
-  if (!(await reply))
-    return stop(
-      cmd,
-      "The board answered mf? but not the emu command. Close other programs using the port and check again.",
-    );
+  if (lan) {
+    const answer = await lanCommand("emu").catch((e) => "");
+    if (!/^emu[: ]/.test(answer))
+      return stop(cmd, `The board answered /mf but not the emu command over the LAN${answer ? ` ("${answer.slice(0, 60)}")` : ""}. Check again.`);
+  } else {
+    const reply = waitForSerial(/» emu[: ]/, 2500);
+    await emuSend("emu").catch(() => {});
+    if (!(await reply))
+      return stop(
+        cmd,
+        "The board answered mf? but not the emu command. Close other programs using the port and check again.",
+      );
+  }
   cmd(true, "emu command answered");
   // 7. Start
-  const start = step("PC inputs active");
+  const start = step("Running on the board");
   try {
     $("runtimeMode").value = "emulate";
     saveSettings();
@@ -475,14 +506,15 @@ async function realSimulation(connecting) {
   } catch (e) {
     return stop(start, e.message);
   }
+  const simulated = chipFlow().nodes.filter((n) => n.config?.io === "sim").length;
   start(
     true,
-    emuInputs.size
-      ? `${emuInputs.size} input pin${emuInputs.size > 1 ? "s" : ""} ready in PC INPUTS`
-      : "no input pins in this flow; Switch and Push button still work",
+    simulated
+      ? `${simulated} pin node${simulated > 1 ? "s" : ""} set to I/O Simulated: use the buttons on ${simulated > 1 ? "them" : "it"}`
+      : "all pins are real; the nodes show the board's values",
   );
   note.textContent =
-    "Real simulation running: outputs are real, inputs come from PC INPUTS. ■ Stop ends it.";
+    "Running on the board: real pins work as wired, Simulated pins take or show their values here. ■ Stop ends it.";
   note.className = "";
   actions.replaceChildren(button("Close", () => $("modal").close(), "primary"));
   return true;

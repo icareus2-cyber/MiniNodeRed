@@ -1,0 +1,41 @@
+# Microflow (MiniNodeRed)
+
+Visual flow editor that generates Arduino firmware for ESP32 / ESP8266 / Pico / Realtek
+boards, and runs flows on Linux boards (Luckfox) and in a PC simulator.
+
+- Tests: `npm test` (unit). Compile tests: set `ARDUINO_CLI` to Arduino CLI's path and
+  run `npm run test:compile`.
+- Firmware generator: `lib/flow.js` (`build()`), with one `lib/*fw.js` module per feature.
+- Examples have fixed numbers (shown as green #N): a new one needs the next free number in
+  `examples/numbers.json` (board designs as `"parts/<name>"`); never renumber existing ones.
+
+## Sibling project: Remote Installer
+
+`C:\Projects\remote-installer` (Python / Tkinter desktop app, no git, no tests) looks after Linux boards. Its
+Luckfox > Microflow sub-tab (`luckfox_ui.py`, commands in `luckfox.py`) checks and restarts Microflow's runtime
+(service `microflow`, port 1880). The two open each other with links (`public/remoteinstaller.js` here,
+`parse_launch_url` in its `app.py`). Keep the service name, port and link parameters in step on both sides.
+After changing it, check with `python -c "import py_compile,glob;[py_compile.compile(f,doraise=True) for f in glob.glob('*.py')]"`
+in its folder; its `dist\RemoteInstaller.exe` changes only after `build.ps1`.
+
+## Sibling project: AOI PCB
+
+`C:\Projects\AOI_PCB` (Node web app, `npm test`) inspects PCBs with up to 24 camera boards running the
+example `examples/esp32s3-eth-aoi-camera.json` (copy in its `firmware/`). It relies on the board's Web in
+`POST /api/snap` (0 then 1 takes a picture, answered once taken) and `GET /camera/cam.png`; keep those
+working, and update its copy of the flow when the example changes.
+
+## Debugging on real hardware (ESP32-S3 with PSRAM)
+
+Debug builds for the Freenove ESP32-S3 WROOM CAM boards include dev mode
+(`lib/devfw.js`). Drive it with `node tools/mfdev.js`, which prints JSON and exits 1 when
+a check fails:
+
+- `node tools/mfdev.js ports` lists the boards.
+- `node tools/mfdev.js check <port>` runs the status, self-test and last crash. Crashes are
+  decoded to source lines.
+- `node tools/mfdev.js cmd <port> dev nodes|dev trace|dev tasks|dev heap` shows timings,
+  the values nodes received, tasks and memory.
+
+See `docs/dev-mode.md`. Close Microflow's serial monitor for a port before using it.
+Ask the user before uploading firmware to their board.

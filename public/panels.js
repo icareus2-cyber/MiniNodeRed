@@ -71,7 +71,10 @@ function showSimPins(pins, lcd) {
       const bits = Math.max(
         ...chipFlow()
           .nodes.filter(
-            (n) => n.type === "analog-in" && String(n.config.pin) === String(pin),
+            (n) =>
+              (n.type === "analog-in" ||
+                (n.type === "pin-in" && n.config.kind === "potentiometer")) &&
+              String(n.config.pin) === String(pin),
           )
           .map((n) =>
             n.config.bits && n.config.bits !== "native"
@@ -942,31 +945,151 @@ let chipLast = null,
   chipTimer = null,
   chipQuietUntil = 0, // ignore boot-ROM noise right after connect/reset
   lastUploadedBuild = null;
-const chipParser = new ChipStatusParser((status) => {
+function chipStatusIn(status) {
   // Node reports from PC input emulation builds (emulate.js), not chip status.
   if (typeof status.n === "string") return emuTrace(status.n, status.v);
   brokerFromSerial(status); // a broker board reports its address (brokerboard.js)
   const ipChanged = status.ip !== chipLast?.ip;
+  const restarted =
+    typeof status.uptime === "number" &&
+    typeof chipLast?.uptime === "number" &&
+    status.uptime < chipLast.uptime;
   chipLast = { ...status, at: Date.now() };
+  if (restarted && typeof emuBoardRestarted === "function") emuBoardRestarted();
   chipMissed = 0;
+  // The LAN address for next time (Connect LAN), as USB serial reports it.
+  if (status.ip && status.ip !== "0.0.0.0" && !lanHost && $("lanHost").value.trim() !== status.ip) {
+    $("lanHost").value = status.ip;
+    saveSettings();
+  }
   renderChip();
   if (ipChanged) webUrlsChanged();
-});
+}
+const chipParser = new ChipStatusParser(chipStatusIn);
+// ── The board over the LAN (HTTP) ──
+// A Debug build with the board's web server answers GET /mf (the status that "mf?"
+// gives on USB), POST /terminal (commands, "emu …") and, with PC input emulation,
+// GET /mf/trace?after=<seq> (node reports). USB serial, when connected, comes first.
+let lanHost = "", // "192.168.1.50" while connected over the LAN
+  lanTraceSeq = 0,
+  lanTraceTimer = null;
+const lanConnected = () => !!lanHost;
+// The board reachable for status, commands and emulation: USB serial or the LAN.
+const boardLinked = () => serialConnected() || lanConnected();
+async function lanFetch(path, init = {}, ms = 3000, host = lanHost) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(`http://${host}${path}`, { ...init, cache: "no-store", signal: ctl.signal });
+    if (!r.ok) throw Object.assign(Error(`HTTP ${r.status}`), { status: r.status });
+    return r;
+  } catch (e) {
+    if (e.name === "AbortError") throw Error(`no answer from ${host} within ${ms / 1000} s`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+// One command line over the LAN; resolves to the board's reply.
+async function lanCommand(line) {
+  const r = await lanFetch("/terminal", { method: "POST", headers: { "Content-Type": "text/plain" }, body: line.trim() });
+  return r.text();
+}
+// Commands go to USB serial when connected, else over the LAN (one line each).
 const chipSend = (text) =>
-  $("serialTransport").value === "browser"
-    ? browserSerial.send(text)
-    : api("serial/send", { text });
+  serialConnected()
+    ? $("serialTransport").value === "browser"
+      ? browserSerial.send(text)
+      : api("serial/send", { text })
+    : lanConnected()
+      ? Promise.all(text.split("\n").filter((l) => l.trim()).map(lanCommand))
+      : Promise.reject(Error("The board is not connected (USB serial or LAN)."));
 function chipPoll() {
-  if (!serialConnected() || serialBusy) return; // not while connecting/disconnecting
-  chipMissed++;
-  ($("serialTransport").value === "browser"
-    ? browserSerial.send("mf?\n")
-    : api("serial/poll", {})
-  ).catch(() => {}); // a busy writer just skips this poll
+  if (serialBusy) return; // not while connecting/disconnecting
+  if (serialConnected()) {
+    chipMissed++;
+    ($("serialTransport").value === "browser"
+      ? browserSerial.send("mf?\n")
+      : api("serial/poll", {})
+    ).catch(() => {}); // a busy writer just skips this poll
+  } else if (lanConnected()) {
+    chipMissed++;
+    lanFetch("/mf")
+      .then((r) => r.json())
+      .then((s) => {
+        chipStatusIn(s);
+        lanState(`Connected · http://${lanHost}/`);
+      })
+      .catch((e) => lanState(`No answer: ${e.message}`, true));
+  } else return;
   renderChip();
 }
+// Node reports for PC input emulation over the LAN, 4 times a second.
+function lanTraces(on) {
+  clearInterval(lanTraceTimer);
+  lanTraceTimer = null;
+  if (!on) return;
+  let busy = false;
+  lanTraceTimer = setInterval(async () => {
+    if (busy || serialConnected() || !lanConnected()) return; // USB serial reports itself
+    busy = true;
+    try {
+      const r = await (await lanFetch(`/mf/trace?after=${lanTraceSeq}`, {}, 2000)).json();
+      if (r.seq < lanTraceSeq) lanTraceSeq = 0; // the board restarted
+      for (const t of r.t || []) emuTrace(t.n, t.v);
+      lanTraceSeq = r.seq;
+    } catch {}
+    busy = false;
+  }, 250);
+}
+function lanState(text, bad) {
+  $("lanStatus").textContent = text;
+  $("lanStatus").classList.toggle("bad", !!bad);
+}
+async function lanConnect() {
+  if (lanConnected()) {
+    lanHost = "";
+    lanTraces(false);
+    $("lanConnect").textContent = "Connect LAN";
+    lanState("");
+    if (typeof emuActive !== "undefined" && emuActive && !serialConnected()) await stopEmulation();
+    chipMonitor();
+    serialBadge();
+    termInfo();
+    return;
+  }
+  const host = $("lanHost").value.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  if (!/^[A-Za-z0-9.-]{1,253}(:\d{1,5})?$/.test(host))
+    throw Error("Enter the board's address on the LAN, e.g. 192.168.1.50 (USB serial fills it in once the board is connected).");
+  if (location.protocol === "https:")
+    throw Error("This page is opened over https, so the browser does not allow plain http requests to the board. Open Microflow over http (e.g. http://localhost) to use the LAN link.");
+  lanState(`Connecting to http://${host}/ …`);
+  let status;
+  try {
+    status = await (await lanFetch("/mf", {}, 4000, host)).json();
+  } catch (e) {
+    const why =
+      e.status === 404
+        ? `http://${host}/ answers, but its firmware has no LAN status (/mf): upload a Debug build of this version of Microflow (a release build has none).`
+        : `${e.message}. Check that the board is on (Chip status over USB shows its IP), that this PC is on the same network, and that its Debug build has the board's web server (Web, Camera or Web page nodes, or Use MQTT unticked).`;
+    lanState("✗ " + why, true);
+    throw Error(why);
+  }
+  lanHost = host;
+  lanTraceSeq = 0;
+  $("lanConnect").textContent = "Disconnect LAN";
+  saveSettings();
+  lanState(`Connected · http://${host}/`);
+  chipStatusIn(status);
+  chipMonitor();
+  serialBadge();
+  termInfo();
+  if (typeof emuActive !== "undefined" && emuActive) lanTraces(true);
+}
+$("lanConnect").onclick = attempt(lanConnect);
+$("lanHost").addEventListener("change", () => saveSettings());
 function chipMonitor() {
-  const on = serialConnected();
+  const on = boardLinked();
   const appearing = on && $("chipCard").hidden;
   $("chipCard").hidden = !on;
   if (appearing)
@@ -991,6 +1114,7 @@ function renderChip() {
   const age = s ? Math.round((Date.now() - s.at) / 1000) : null;
   const rows = s
     ? [
+        ["Link", serialConnected() ? "USB serial" : `LAN (HTTP) · http://${lanHost}/`],
         ["Device", s.id],
         [
           "Build",
@@ -1005,16 +1129,27 @@ function renderChip() {
         ...(s.net === 0
           ? [["Network", "none (board has no WiFi)"]]
           : [
-              [
-                "WiFi",
-                s.wifi === 3
-                  ? `connected · ${s.ip} · ${s.rssi} dBm`
-                  : describeWifi(s.wifi, family),
-              ],
+              s.eth
+                ? [
+                    "Ethernet",
+                    s.wifi === 3
+                      ? `connected · ${s.ip} (W5500)`
+                      : "not connected: check the cable to the router and the W5500's wiring (USB serial says which)",
+                  ]
+                : [
+                    "WiFi",
+                    s.wifi === 3
+                      ? `connected · ${s.ip} · ${s.rssi} dBm`
+                      : describeWifi(s.wifi, family),
+                  ],
               ["MQTT", describeMqtt(s.mqtt)],
             ]),
         ...(s.emu ? [["Inputs", "PC emulation available"]] : []),
-        ["Heap", `${(s.heap / 1024).toFixed(1)} KB free`],
+        ["Heap", `${(s.heap / 1024).toFixed(1)} KB free${s.minHeap ? ` · lowest ${(s.minHeap / 1024).toFixed(0)} KB` : ""}${s.psram ? ` · PSRAM ${(s.psram / 1048576).toFixed(1)} MB free` : ""}`],
+        // ESP32 debug builds: how busy the CPU is (loop() rate, longest pause).
+        ...(s.loopHz
+          ? [["CPU", `loop() ${s.loopHz}/s · longest pause ${s.loopMaxMs} ms${s.loopMaxMs >= 1000 ? " ⚠ stalls" : ""}`]]
+          : []),
         [
           "Uptime",
           `${Math.floor(s.uptime / 3600)}h ${Math.floor((s.uptime % 3600) / 60)}m ${s.uptime % 60}s`,
@@ -1107,9 +1242,71 @@ async function knownBoard(id) {
   } catch {}
   return out;
 }
+// After an upload with no error (no ✗ check): the window closes itself after 10 s,
+// counting down. Keep open, or any click in the window, stops it; an error keeps it.
+const UPLOAD_CLOSE_S = 10;
+function autoCloseUpload(area) {
+  if (area.querySelector(".verify-step.fail, .result-head.fail, .bad")) return;
+  let left = UPLOAD_CLOSE_S;
+  const text = el("span", "", "");
+  const line = el("p", "result-head pass auto-close");
+  const keep = button("Keep open", () => stop());
+  line.append(text, " ", keep);
+  area.append(line);
+  const show = () => (text.textContent = `✓ No errors. This window closes in ${left} s.`);
+  show();
+  const timer = setInterval(() => {
+    if (!area.isConnected || !$("modal").open) return stop(); // replaced or closed already
+    if (--left <= 0) {
+      stop();
+      $("modal").close();
+    } else show();
+  }, 1000);
+  const box = $("modal");
+  const onClick = (event) => {
+    if (event.target !== keep) stop(true);
+  };
+  box.addEventListener("pointerdown", onClick);
+  function stop(byUser) {
+    clearInterval(timer);
+    box.removeEventListener("pointerdown", onClick);
+    if (line.isConnected) line.replaceChildren(el("span", "", byUser || left > 0 ? "Kept open." : ""));
+    if (!left) line.remove();
+  }
+}
+// Like attempt(), and the error also shows in box (an Upload & Test pane), when given.
+// A serial port connected (Device panel or a Test window pane): the "Enter the
+// board's serial port first" results no longer apply.
+function clearPortMissing() {
+  const boxes = [document, ...(typeof testWin !== "undefined" ? testWin.panes.map((p) => p.upload) : [])];
+  for (const b of boxes) for (const p of b?.querySelectorAll?.(".port-missing") || []) p.remove();
+}
+function attemptIn(box, fn) {
+  if (!box) return attempt(fn);
+  return async () => {
+    try {
+      await fn();
+    } catch (e) {
+      // "Enter the serial port" goes away once a port connects (clearPortMissing).
+      box.replaceChildren(el("p", `result-head fail${e.portMissing ? " port-missing" : ""}`, "✗ " + e.message));
+      toast(e.message);
+    }
+  };
+}
 const PUBLIC_BROKER = "test.mosquitto.org";
-// Upload window; its MQTT broker section is brokerChooser() in brokerboard.js.
+// ↥ Upload to board: the Upload & Test window (testwindow.js), each chip with its own
+// upload section and terminal side by side; without Web Serial, the upload window.
 $("upload").onclick = attempt(async () => {
+  if (typeof openTestWindow === "function" && webSerialSupported) return openTestWindow({ upload: true });
+  return uploadArea(false);
+});
+// The upload section of the chip on screen. compact: for the Upload & Test window
+// (returned, not shown in a window): the method, ↥ Upload, progress and the result;
+// warnings, nodes, sizes and the code only under "Program details". Its MQTT broker
+// section is brokerChooser() in brokerboard.js.
+async function uploadArea(compact = false) {
+  const details = el("details", "upload-details");
+  details.append(el("summary", "", "Program details (warnings, nodes, size, code)"));
   // Guests cannot use this server's ports: the browser flashes the board on their own
   // USB (webflash.js), or they download the firmware.
   if (await isGuest()) {
@@ -1118,12 +1315,40 @@ $("upload").onclick = attempt(async () => {
     const progress = el("div", "ota-progress");
     progress.hidden = true;
     const result = el("div");
-    go.onclick = attempt(() => browserUploadInto({ go, progress, result }));
+    go.onclick = attempt(() => browserUploadInto({ go, progress, result, compact, details }));
     const download = el("button", "", "⬇ Download firmware only");
     download.onclick = () => {
       $("modal").close();
       $("compile").click();
     };
+    if (compact) {
+      // The chip's upload status in its pane's header (testwindow.js).
+      const chipAt = currentChipId();
+      const status = (kind, text, detail) => typeof twUploadStatus === "function" && twUploadStatus(chipAt, kind, text, detail);
+      go.onclick = attemptIn(result, async () => {
+        if ($("upload").disabled) throw Error("Another upload is running: wait for it to finish.");
+        if (currentChipId() !== chipAt) showChip(chipAt);
+        status("busy", "⏳ Uploading…");
+        try {
+          await browserUploadInto({ go, progress, result, compact, details });
+        } catch (e) {
+          status("fail", "✗ Upload failed", e.message);
+          throw e;
+        }
+        status("done", "✓ Upload completed");
+        go.textContent = "↥ Upload again (USB, this computer)";
+      });
+      go.textContent = ["done", "warn"].includes(testWin.status?.get(chipAt)?.kind) ? "↥ Upload again (USB, this computer)" : "↥ Upload (USB, this computer)";
+      go.disabled = !webFlashSupported();
+      details.append(
+        el("p", "muted", `${$("board").selectedOptions[0].text}. Upload replaces the board's current program; pick the board's port in the browser's list.`),
+        el("p", "muted", "Log in to save on the server and upload over WiFi (MQTT or LAN). Guest firmware has no remote update."),
+        download,
+      );
+      area.append(go, progress, result, details);
+      area.upload = () => go.onclick(); // ↥ Upload all chips (testwindow.js)
+      return area;
+    }
     area.append(
       el(
         "p",
@@ -1150,6 +1375,13 @@ $("upload").onclick = attempt(async () => {
   if (!(await checkServerCode()))
     throw Error(document.getElementById("restartBanner")?.textContent.replace(/^⚠ /, "") || "Restart npm start.");
   const base = { flow: structuredClone(chipFlow()), settings: settings() };
+  // A Linux board (Luckfox) runs the flow itself: nothing to compile, sent over SSH.
+  if (boards.find((b) => b.id === base.settings.board)?.linux) {
+    if (!compact) return linuxUploadDialog(base);
+    const box = el("div");
+    box.append(button("↥ Upload to the Linux board…", () => linuxUploadDialog(base), "primary"));
+    return box;
+  }
   // brokerNeed: why the board needs a broker (null: it does not). Not named
   // "broker": that would hide the global broker() used for the upload request.
   const {
@@ -1167,11 +1399,15 @@ $("upload").onclick = attempt(async () => {
   area.append(
     el(
       "p",
-      "",
-      `${$("board").selectedOptions[0].text} · flow “${flow.name}” · ${s.profile === "release" ? "RELEASE" : "DEBUG"} build${features?.ota ? " with remote update" : ""}${s.usbTest ? " · USB test (WiFi off, status on serial)" : features?.net ? ` · WiFi “${s.ssid || "(none)"}”` : " · offline (WiFi off)"}. Upload replaces the board’s current program.`,
+      compact ? "upload-line" : "",
+      compact
+        ? `${shortBoard(s.board) || $("board").selectedOptions[0].text} · ${s.profile === "release" ? "Release" : "Debug"}${features?.ota ? " + remote update" : ""}${s.usbTest ? " · USB test" : features?.eth ? " · Ethernet" : features?.online ? ` · WiFi “${s.ssid || "(none)"}”${features.net ? "" : " (no MQTT)"}` : " · WiFi off"}${s.serialPort ? ` · ${s.serialPort}` : ""}`
+        : `${$("board").selectedOptions[0].text} · flow “${flow.name}” · ${s.profile === "release" ? "RELEASE" : "DEBUG"} build${features?.ota ? " with remote update" : ""}${s.usbTest ? " · USB test (WiFi off, status on serial)" : features?.eth ? " · Ethernet (W5500)" : features?.online ? ` · WiFi “${s.ssid || "(none)"}”${features.net ? "" : " (no MQTT)"}` : " · offline (WiFi off)"}. Upload replaces the board’s current program.`,
     ),
-    warningList(warnings),
   );
+  (compact ? details : area).append(warningList(warnings));
+  if (compact && warnings?.length)
+    details.querySelector("summary").textContent = `Program details (${warnings.length} note${warnings.length === 1 ? "" : "s"}, nodes, size, code)`;
   // Which chip and which nodes go to the board (several chips: easy to mix up).
   {
     const chip = flow.chips?.length
@@ -1189,9 +1425,16 @@ $("upload").onclick = attempt(async () => {
     if (chip)
       what.title =
         "Upload sends the chip shown in the CHIPS row (and the Device panel's board and port). Switch chips there to upload another one.";
-    area.append(what);
+    (compact ? details : area).append(what);
   }
-  if (chooser) area.append(chooser.box);
+  if (chooser && compact) {
+    // Folded to one line once a broker is chosen; open while the board still needs one.
+    const fold = el("details", "upload-broker");
+    const host = chooser.host();
+    fold.append(el("summary", "", host ? `MQTT broker: ${host}` : "MQTT broker: choose one (the board needs it)"), chooser.box);
+    fold.open = !host;
+    area.append(fold);
+  } else if (chooser) area.append(chooser.box);
   // Realtek and Pico boards update over USB only (no remote update firmware).
   const usbOnly = ["ameba", "rp2040"].includes(boards.find((b) => b.id === s.board)?.family);
   const methods = [
@@ -1236,8 +1479,23 @@ $("upload").onclick = attempt(async () => {
   const sync = () => {
     idLabel.hidden = method !== "mqtt";
     ipLabel.hidden = method !== "lan";
+    targetBox.hidden = compact && idLabel.hidden && ipLabel.hidden;
     for (const r of choice.querySelectorAll("input"))
       r.checked = r.value === method;
+    if (compact) {
+      picker.value = method;
+      picker.title = methods.find(([m]) => m === method)?.[2] || "";
+    }
+  };
+  // Compact: a drop-down list instead of the explained choices.
+  const picker = el("select", "method-select");
+  for (const [value, title] of methods) picker.append(Object.assign(el("option", "", title), { value }));
+  picker.onchange = () => {
+    method = picker.value;
+    try {
+      localStorage.setItem("microflow.uploadMethod", method);
+    } catch {}
+    sync();
   };
   for (const [value, title, help] of methods) {
     const label = el("label", "method");
@@ -1266,10 +1524,21 @@ $("upload").onclick = attempt(async () => {
     return (
       (s.profile !== "release" && s.emulate
         ? "Real board + PC input (USB)"
-        : "Real board") + (s.usbTest ? " · USB test, WiFi off" : s.network === false ? " · WiFi off" : "")
+        : "Real board") + (s.usbTest ? " · USB test, WiFi off" : s.network === false ? " · WiFi off" : s.mqtt === false ? " · no MQTT" : "")
     );
   };
-  const approve = el("button", "primary", `Compile and upload for ${buildFor()}`);
+  const chipAt = currentChipId(); // the chip this upload section is for
+  // Compact: the chip's upload status (✓ completed / ✗ failed …) in its pane's header
+  // (testwindow.js), kept while the window is open.
+  const status = (kind, text, detail = "") => {
+    if (compact && typeof twUploadStatus === "function") twUploadStatus(chipAt, kind, text, detail);
+  };
+  const uploadedBefore = () =>
+    typeof testWin !== "undefined" && ["done", "warn"].includes(testWin.status?.get(chipAt)?.kind);
+  const approveText = () =>
+    compact ? (uploadedBefore() ? "↥ Upload again" : "↥ Upload") : `Compile and upload for ${buildFor()}`;
+  const approve = el("button", "primary", approveText());
+  const resultBox = el("div", "upload-result");
   approve.title =
     "Real board: the flow runs on its own. Real board + PC input (USB): a debug build where this PC can set the input nodes over USB (Device panel → PC input emulation).";
   const progress = el("div", "ota-progress");
@@ -1277,7 +1546,7 @@ $("upload").onclick = attempt(async () => {
   // hold the port, and a live check of the port.
   const failure = el("div", "upload-failure");
   failure.hidden = true;
-  showUploadFailure = async (error, port) => {
+  const showFailure = (showUploadFailure = async (error, port) => {
     // A missing setting (the broker host) stops the build before the port is
     // touched: explain it and offer the fix instead of port advice.
     if (error.stage === "settings") {
@@ -1308,6 +1577,18 @@ $("upload").onclick = attempt(async () => {
       failure.scrollIntoView({ block: "nearest" });
       return;
     }
+    // The resource check after compiling (lib/resources.js): the build does not fit
+    // the chip. Nothing was sent; the board keeps its program.
+    if (error.stage === "resources") {
+      failure.replaceChildren(
+        el("b", "", "✗ Not uploaded: the program does not fit this chip"),
+        resourceReport(error.resources),
+        el("p", "muted", "Nothing was sent to the board; it keeps its current program."),
+      );
+      failure.hidden = false;
+      failure.scrollIntoView({ block: "nearest" });
+      return;
+    }
     // The check before compiling: the port is missing, or the chip on it is not the
     // chosen board's (lib/chipcheck.js). Nothing was compiled or sent.
     if (error.stage === "board") {
@@ -1330,7 +1611,9 @@ $("upload").onclick = attempt(async () => {
         el(
           "b",
           "",
-          error.chip
+          /MB of flash/.test(error.message)
+            ? `✗ Not uploaded: the module on ${port} needs another board choice (flash size)`
+            : error.chip
             ? `✗ Not uploaded: the board on ${port} is an ${error.chip}`
             : `✗ Not uploaded: check ${port}`,
         ),
@@ -1349,8 +1632,10 @@ $("upload").onclick = attempt(async () => {
         "p",
         "port-reminder",
         error.stage === "upload"
-          ? `${port} may already be in use by another program, such as Arduino IDE's Serial Monitor, PuTTY, a browser tab connected with Web Serial, or another Microflow window. Close it, then upload again.`
-          : "The upload stopped before flashing. If the message mentions the port, it may be in use by another program (Serial Monitor, PuTTY, Web Serial tab).",
+          ? `If ${port} is busy, it is usually Microflow's own earlier connection, still held by the USB driver: unplug the board, plug it back in, and upload again. If it stays busy, close any other program using it (Arduino IDE Serial Monitor, PuTTY, another Microflow window).`
+          : error.stage === "compile"
+            ? `The firmware did not build, so nothing was sent to ${port}: the board keeps its program. The reason is in the last lines above${/Access is denied|being used by another process/i.test(error.detail || error.message) ? " (a file in the build folder is locked or read-only: close other programs using Microflow's builds folder, or delete that board's folder under builds, then upload again)" : ""}.`
+            : "The upload stopped before flashing. If the message says the port is in use, unplug the board, plug it back in, and upload again.",
       ),
       portStatus,
     );
@@ -1363,9 +1648,10 @@ $("upload").onclick = attempt(async () => {
     } catch (e) {
       portStatus.textContent = e.message;
     }
-  };
+  });
   progress.hidden = true;
-  approve.onclick = attempt(async () => {
+  approve.onclick = attemptIn(compact && resultBox, async () => {
+    if (compact && $("upload").disabled) throw Error("Another upload is running: wait for it to finish.");
     showConsole("upload"); // the console follows the upload
     // Current settings, not the ones from when the dialog opened: the fix buttons
     // (e.g. Use test.mosquitto.org) change them while the dialog is open.
@@ -1382,14 +1668,34 @@ $("upload").onclick = attempt(async () => {
     )
       return;
     chooser?.commit(); // the broker chosen here becomes the Device panel setting
+    // The Upload & Test window stays open while the flow is edited: this pane's chip,
+    // as it is now (the editor may show another chip by then).
+    if (compact) {
+      if (currentChipId() !== chipAt) showChip(chipAt);
+      base.flow = structuredClone(chipFlow(chipAt));
+      resultBox.replaceChildren();
+    }
     if (method === "web") {
       const result = el("div");
-      area.append(result);
-      return browserUploadInto({ go: approve, progress, result });
+      (compact ? resultBox : area).append(result);
+      if (!compact) return browserUploadInto({ go: approve, progress, result, compact, details });
+      status("busy", "⏳ Uploading…");
+      try {
+        await browserUploadInto({ go: approve, progress, result, compact, details });
+      } catch (e) {
+        status("fail", "✗ Upload failed", e.message);
+        throw e;
+      }
+      status("done", "✓ Upload completed");
+      approve.textContent = approveText();
+      return;
     }
     const request = { ...base, settings: settings(), method, broker: broker() };
+    // Connected in the Test window: that pane's COM port, when the Device panel has none.
+    if (method === "usb" && !request.settings.serialPort && typeof testWinCom === "function")
+      request.settings.serialPort = testWinCom(chipAt) || "";
     if (method === "usb" && !request.settings.serialPort)
-      throw Error("Enter the board’s serial port first.");
+      throw Object.assign(Error("Enter the board’s serial port first."), { portMissing: true });
     if (method === "mqtt") request.target = { deviceId: idInput.value.trim() };
     if (method === "lan")
       request.target = {
@@ -1398,42 +1704,66 @@ $("upload").onclick = attempt(async () => {
       };
     approve.disabled = true;
     $("upload").disabled = true;
-    approve.textContent = `${method === "usb" ? "Compiling and uploading" : "Compiling and sending"} for ${buildFor()}…`;
+    approve.textContent = compact ? "Compiling and uploading…" : `${method === "usb" ? "Compiling and uploading" : "Compiling and sending"} for ${buildFor()}…`;
     progress.hidden = false; // compile + upload, fed by "progress" events (app.js)
     otaView = {
-      update: (pct) => progress.style.setProperty("--pct", pct + "%"),
+      update: (pct) => {
+        progress.style.setProperty("--pct", pct + "%");
+        status("busy", `⏳ Uploading… ${Math.round(pct)} %`);
+      },
     };
     otaView.update(0);
+    // USB on the server PC: the port must be free, also of this chip's Test pane.
+    let lent = null;
+    let ended = false; // the status says completed (or not) by the end
     try {
       if (method === "usb" && browserSerial.port)
         await browserSerial.disconnect();
+      if (method === "usb" && typeof testWinTakePort === "function") lent = await testWinTakePort(chipAt);
       failure.hidden = true;
       let r;
       try {
         r = await api("upload", request);
       } catch (e) {
         if (method === "usb" || e.stage === "settings")
-          await showUploadFailure(
+          await showFailure(
             e,
             method === "usb" ? request.settings.serialPort : null,
           );
         throw e;
       }
       toast(`Firmware ${r.build} uploaded`);
+      ended = true;
+      status("done", "✓ Upload completed", `Build ${r.build}`);
+      // The module needed another version of this board (its flash size): the
+      // Device panel follows, and the flow is saved with it from now on.
+      if (r.board && r.board !== $("board").value && boards.some((b) => b.id === r.board)) {
+        setBoard(r.board); // app.js
+        if (!flow.chips?.length) flow.board = r.board;
+        toast(`Board set to ${boards.find((b) => b.id === r.board).label}: the module's flash size.`);
+      }
       lastUploadedBuild = r.build;
       markUploaded(); // the board now runs this flow (runcheck.js)
       const checks = el("div");
-      area.replaceChildren(
-        el(
-          "p",
-          "",
-          method === "usb"
-            ? `Build ${r.build} uploaded over USB. Checking that the board is alive…`
-            : `Build ${r.build} installed ${method === "mqtt" ? "over MQTT" : "over the LAN"}${r.features?.net && request.broker.url ? " and confirmed running (ping)" : ""}.`,
-        ),
-        sizeReport(r.size),
-        checks,
+      const headline = el(
+        "p",
+        compact ? "result-head pass" : "",
+        method === "usb"
+          ? `${r.board ? `Built for ${boards.find((b) => b.id === r.board)?.label || r.board} (the module's flash size; the Device panel is set to it now). ` : ""}${compact ? "✓ " : ""}Build ${r.build} uploaded over USB. Checking that the board is alive…`
+          : `${compact ? "✓ " : ""}Build ${r.build} installed ${method === "mqtt" ? "over MQTT" : "over the LAN"}${r.features?.net && request.broker.url ? " and confirmed running (ping)" : ""}.`,
       );
+      // Compact: the result stays short; sizes go under Program details.
+      if (compact) {
+        resultBox.replaceChildren(headline, checks);
+        details.append(sizeReport(r.size), resourceReport(r.resources));
+      } else
+        area.replaceChildren(
+          headline,
+          sizeReport(r.size),
+          resourceReport(r.resources), // app.js: checked before flashing
+          checks,
+        );
+      const target = compact ? resultBox : area;
       const report =
         method === "usb"
           ? await verifyInto(checks, {
@@ -1442,6 +1772,9 @@ $("upload").onclick = attempt(async () => {
               deviceId: request.settings.deviceId,
             })
           : null;
+      // Written, but the board's check after the restart failed.
+      if (checks.querySelector(".verify-step.fail"))
+        status("warn", "⚠ Uploaded · board check failed", `Build ${r.build}: see the checks below`);
       // Now work with the board itself: PUSH, ▶, Switch and 🖼 go to it.
       const id =
         request.settings.deviceId ||
@@ -1449,14 +1782,46 @@ $("upload").onclick = attempt(async () => {
         request.target?.deviceId ||
         "";
       const using = await useBoardNow(id, r);
-      if (using) area.append(el("p", "result-head pass", using));
+      if (using) target.append(el("p", compact ? "muted" : "result-head pass", using));
+      // The chip's Test pane connects again, after the server's check let go of the port.
+      if (lent) {
+        testWinAfterUpload(chipAt, lent);
+        lent = null;
+      }
+      // A Serial port node sends to the PC's Screen over USB: switch the Screen on,
+      // after checking the serial connection (usbpics.js). Local serial connects by
+      // itself; Web Serial needs a click to choose the port.
+      if (method === "usb" && r.features?.debug && usbPicturesWanted()) {
+        $("runtimeMode").value = "device";
+        const go = () => usbPictureTest(serialConnected() ? null : $("serialConnect").onclick());
+        if ($("serialTransport").value === "browser" && !serialConnected())
+          target.append(
+            el("p", "muted", "This build sends to the PC's Screen over USB serial."),
+            button("▭ Switch the Screen on (USB)", go, "primary"),
+          );
+        else setTimeout(go, 1500); // the board restarts after the upload
+      }
+      if (!compact) autoCloseUpload(area);
     } finally {
+      if (!ended) status("fail", "✗ Upload failed", "See the message below");
+      // Failed: the Test pane gets its port back.
+      if (lent) testWinAfterUpload(chipAt, lent);
       otaView = null;
       approve.disabled = false;
       $("upload").disabled = false;
-      approve.textContent = `Compile and upload for ${buildFor()}`;
+      approve.textContent = approveText();
     }
   });
+  if (compact) {
+    const row = el("div", "upload-row");
+    row.append(picker, approve);
+    details.append(el("pre", "", source));
+    area.append(row, targetBox, progress, failure, resultBox, details);
+    // ↥ Upload all chips (testwindow.js): this chip's own upload, as if ↥ Upload was
+    // pressed; it ends when the upload and the board check are done.
+    area.upload = () => approve.onclick();
+    return area;
+  }
   area.append(
     el("b", "", "Upload method"),
     choice,
@@ -1467,7 +1832,392 @@ $("upload").onclick = attempt(async () => {
     el("pre", "", source),
   );
   modal("Upload to board", area);
-});
+}
+// ── Remote Installer on this PC: open / close it, and where it is ──
+// board: () => ({ host, user }) to fill in a board when opening (Luckfox dialog), or null.
+function remoteInstallerPanel(board = null) {
+  const box = el("div", "ri-panel");
+  const state = el("div", "ri-state muted", "Looking for Remote Installer…");
+  const where = el("div", "ri-where muted", "");
+  const note = el("div", "ri-note", "");
+  const openBtn = el("button", "primary", "▶ Open Remote Installer");
+  const closeBtn = el("button", "", "■ Close Remote Installer");
+  const forceBtn = el("button", "danger", "Force close");
+  forceBtn.hidden = true;
+  const pathBtn = el("button", "", "Set path…");
+  const pathInput = el("input");
+  pathInput.placeholder = "C:\\Projects\\remote-installer\\dist\\RemoteInstaller.exe  (or its app.py, or the folder)";
+  pathInput.spellcheck = false;
+  const saveBtn = el("button", "primary", "Save path");
+  const defaultBtn = el("button", "", "Use the default places");
+  const pathBox = el("div", "ri-path");
+  pathBox.append(el("label", "", "Remote Installer's program"), pathInput, saveBtn, defaultBtn);
+  pathBox.hidden = true;
+  const row = el("div", "ri-buttons");
+  row.append(openBtn, closeBtn, forceBtn, pathBtn);
+  box.append(state, row, where, note, pathBox);
+  let last = null;
+  const say = (text, cls = "") => {
+    note.className = "ri-note " + cls;
+    note.textContent = text;
+  };
+  const show = (s) => {
+    last = s;
+    const n = s.running.length;
+    state.className = "ri-state " + (n ? "pass" : "muted");
+    state.textContent = n ? `● Running (${s.running.map((p) => `pid ${p.pid}`).join(", ")})` : "○ Not running";
+    closeBtn.disabled = !n;
+    openBtn.disabled = !s.path;
+    if (!n) forceBtn.hidden = true;
+    where.textContent = s.path
+      ? `Program: ${s.path}${s.kind === "py" ? " (Python source)" : ""}${s.saved ? "" : " · found in a default place"}`
+      : `Not found. Looked in: ${s.tried.join(" · ")}`;
+    where.className = "ri-where " + (s.path ? "muted" : "warn");
+    if (!s.path) {
+      pathBox.hidden = false; // not found: ask where it is
+      if (!pathInput.value) pathInput.value = s.saved || "";
+    }
+  };
+  const refresh = () =>
+    api("remote-installer")
+      .then(show)
+      .catch((e) => {
+        state.className = "ri-state warn";
+        state.textContent = e.detail || e.message;
+        for (const b of [openBtn, closeBtn, pathBtn]) b.disabled = true;
+      });
+  openBtn.onclick = attempt(async () => {
+    openBtn.disabled = true;
+    try {
+      const b = board?.() || {};
+      const r = await api("remote-installer/open", b.host ? { host: b.host, user: b.user } : {});
+      say(
+        b.host
+          ? `Opening with ${b.host} filled in (Luckfox → Microflow tab). Enter the password there and Connect.`
+          : "Opening… its window appears in a few seconds.",
+      );
+      show(r);
+      setTimeout(refresh, 2500);
+    } catch (e) {
+      if (e.status === 404) pathBox.hidden = false;
+      say(e.detail || e.message, "fail");
+    } finally {
+      openBtn.disabled = !last?.path;
+    }
+  });
+  const close = (force) =>
+    attempt(async () => {
+      closeBtn.disabled = forceBtn.disabled = true;
+      say(force ? "Ending Remote Installer…" : "Asking Remote Installer to close…");
+      try {
+        const r = await api("remote-installer/close", { force });
+        show(r);
+        if (r.still.length) {
+          forceBtn.hidden = false;
+          say("It is still open: it may be asking something (an operation is running). Answer it there, or Force close (an operation in progress is cut off).", "warn");
+        } else say(r.closed ? "Remote Installer closed." : "It was not running.");
+      } finally {
+        forceBtn.disabled = false;
+        closeBtn.disabled = !last?.running.length;
+      }
+    });
+  closeBtn.onclick = close(false);
+  forceBtn.onclick = close(true);
+  pathBtn.onclick = () => {
+    pathBox.hidden = !pathBox.hidden;
+    if (!pathBox.hidden) {
+      pathInput.value = last?.saved || last?.path || "";
+      pathInput.focus();
+    }
+  };
+  const savePath = (value) =>
+    attempt(async () => {
+      try {
+        const r = await api("remote-installer/path", { path: value() });
+        show(r);
+        say(r.saved ? `Saved: ${r.path}` : "Using the default places.");
+        if (r.path) pathBox.hidden = true;
+      } catch (e) {
+        say(e.detail || e.message, "fail");
+      }
+    });
+  saveBtn.onclick = savePath(() => pathInput.value);
+  defaultBtn.onclick = savePath(() => "");
+  pathInput.onkeydown = (e) => e.key === "Enter" && saveBtn.click();
+  refresh();
+  // While it is shown: follow Remote Installer being opened or closed by hand.
+  const timer = setInterval(() => (box.isConnected ? refresh() : clearInterval(timer)), 6000);
+  return box;
+}
+// ── Microflow Manager: Remote Installer's Microflow-only app. Install, download, open, close ──
+function microflowManagerPanel() {
+  const box = el("div", "ri-panel");
+  const state = el("div", "ri-state muted", "Looking for Microflow Manager…");
+  const where = el("div", "ri-where muted", "");
+  const note = el("div", "ri-note", "");
+  const installBtn = el("button", "primary", "⬇ Install");
+  const openBtn = el("button", "", "▶ Open");
+  const closeBtn = el("button", "", "■ Close");
+  const forceBtn = el("button", "danger", "Force close");
+  forceBtn.hidden = true;
+  const removeBtn = el("button", "", "Uninstall");
+  const download = el("button", "", "⬇ Download .exe");
+  download.onclick = () => {
+    const a = el("a");
+    a.href = "/api/microflow-manager/download";
+    a.download = "MicroflowManager.exe";
+    document.body.append(a);
+    a.click();
+    a.remove();
+  };
+  download.title = "Save MicroflowManager.exe, e.g. to use it on another Windows PC (no installation needed: it runs as it is)";
+  const row = el("div", "ri-buttons");
+  row.append(installBtn, openBtn, closeBtn, forceBtn, download, removeBtn);
+  box.append(state, row, where, note);
+  let last = null;
+  const say = (text, cls = "") => {
+    note.className = "ri-note " + cls;
+    note.textContent = text;
+  };
+  const show = (s) => {
+    last = s;
+    const n = s.running.length;
+    const inst = s.installed;
+    state.className = "ri-state " + (n ? "pass" : inst ? "" : "muted");
+    state.textContent = !s.supported
+      ? "Microflow Manager is a Windows program: on this computer, use Remote Installer."
+      : `${inst ? (s.update ? "Installed (a newer build is ready: Update)" : "Installed") : "Not installed"} · ${n ? `● running (pid ${s.running.map((p) => p.pid).join(", ")})` : "○ not running"}`;
+    installBtn.textContent = inst ? (s.update ? "⬆ Update" : "Reinstall") : "⬇ Install";
+    installBtn.className = !inst || s.update ? "primary" : "";
+    installBtn.disabled = !s.supported || !s.source || n > 0;
+    installBtn.title = n ? "Close it first" : "";
+    openBtn.disabled = !s.supported || !(inst || s.source);
+    closeBtn.disabled = !n;
+    removeBtn.disabled = !inst || n > 0;
+    download.hidden = !s.source;
+    if (!n) forceBtn.hidden = true;
+    const kb = (f) => `${(f.size / 1048576).toFixed(1)} MB, ${new Date(f.time).toLocaleString()}`;
+    where.textContent = [
+      s.source ? `Build: ${s.source.path} (${kb(s.source)})` : `Build not found (looked in: ${s.tried.join(" · ")}). Run build.ps1 in the remote-installer folder, or set Remote Installer's path above.`,
+      inst ? `Installed: ${inst.path}${s.shortcut ? " · Start menu: Microflow Manager" : ""}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+    where.className = "ri-where " + (s.source ? "muted" : "warn");
+  };
+  const refresh = () =>
+    api("microflow-manager")
+      .then(show)
+      .catch((e) => {
+        state.className = "ri-state warn";
+        state.textContent = e.detail || e.message;
+        for (const b of [installBtn, openBtn, closeBtn, removeBtn]) b.disabled = true;
+      });
+  const act = (name, busy, done) =>
+    attempt(async () => {
+      say(busy);
+      for (const b of [installBtn, openBtn, removeBtn]) b.disabled = true;
+      try {
+        const r = await api("microflow-manager/" + name, {});
+        show(r);
+        say(done(r));
+        if (name === "open") setTimeout(refresh, 2500);
+      } catch (e) {
+        say(e.detail || e.message, "fail");
+        refresh();
+      }
+    });
+  installBtn.onclick = act("install", "Installing…", () => "Installed. Open it here or from the Start menu (Microflow Manager). It connects to the board over SSH and has ⬇ Download & install for Microflow's runtime.");
+  openBtn.onclick = act("open", "Opening…", () => "Opening… its window appears in a few seconds.");
+  const remove = act("remove", "Uninstalling…", () => "Uninstalled from this PC (its build in the remote-installer folder stays).");
+  removeBtn.onclick = () => confirm("Uninstall Microflow Manager from this PC? Its program and Start menu shortcut are removed; the build in the remote-installer folder stays.") && remove();
+  const close = (force) =>
+    attempt(async () => {
+      closeBtn.disabled = forceBtn.disabled = true;
+      say(force ? "Ending Microflow Manager…" : "Asking Microflow Manager to close…");
+      try {
+        const r = await api("microflow-manager/close", { force });
+        show(r);
+        if (r.still.length) {
+          forceBtn.hidden = false;
+          say("It is still open: it may be asking whether to quit while work runs on the board. Answer it there, or Force close.", "warn");
+        } else say(r.closed ? "Microflow Manager closed." : "It was not running.");
+      } finally {
+        forceBtn.disabled = false;
+        closeBtn.disabled = !last?.running.length;
+      }
+    });
+  closeBtn.onclick = close(false);
+  forceBtn.onclick = close(true);
+  refresh();
+  const timer = setInterval(() => (box.isConnected ? refresh() : clearInterval(timer)), 6000);
+  return box;
+}
+function remoteInstallerDialog() {
+  const area = el("div");
+  area.append(
+    el(
+      "p",
+      "",
+      "Remote Installer (a desktop app on this PC) looks after Linux boards: Wi-Fi, password, remote access, the camera, and the Microflow runtime (Luckfox → Microflow tab). To open it with a Luckfox filled in, use the Luckfox upload dialog's button.",
+    ),
+    remoteInstallerPanel(),
+    el("h3", "ri-head", "Microflow Manager"),
+    el(
+      "p",
+      "",
+      "A small app made from Remote Installer's parts that only looks after Microflow's runtime on a Linux board: download & install it, update, check, restart, log, uninstall.",
+    ),
+    microflowManagerPanel(),
+  );
+  modal("Remote Installer", area);
+}
+// ── Linux board (Luckfox Pico Ultra W): set up once, then upload flows over SSH ──
+// The board runs Microflow's runtime (linux/agent.js) as a service, with real pins.
+function linuxUploadDialog(base) {
+  const b = boards.find((x) => x.id === base.settings.board);
+  const saved = (k, d) => localStorage.getItem("microflow.linux." + k) || d;
+  const host = el("input");
+  host.value = saved("host", b.linux?.usbIp || "");
+  host.placeholder = "192.168.1.188";
+  const user = el("input");
+  user.value = saved("user", b.linux?.user || "pico");
+  const remember = () => {
+    localStorage.setItem("microflow.linux.host", host.value.trim());
+    localStorage.setItem("microflow.linux.user", user.value.trim());
+  };
+  const target = () => ({ host: host.value.trim(), user: user.value.trim() || "pico" });
+  const state = el("div", "linux-state muted", "");
+  const result = el("div");
+  const showStatus = (s) => {
+    const real = Object.entries(s.real || {}).map(([p, u]) => `GPIO ${p} ${u}`);
+    state.className = "linux-state " + (s.problem ? "fail" : "pass");
+    state.replaceChildren(
+      el("b", "", s.flow ? `${s.problem ? "✗" : "●"} ${s.host} runs “${s.flow.name}”` : `● ${s.host}: runtime ready, no flow yet`),
+      el(
+        "p",
+        "muted",
+        `Node.js ${s.node} · runtime ${s.version || "?"} · free memory ${Math.round(s.mem.free / 1048576)} of ${Math.round(s.mem.total / 1048576)} MB · ${s.connected ? "MQTT connected" : "no MQTT"}`,
+      ),
+      ...(s.flow ? [el("p", "", `Real pins: ${real.join(" · ") || "none"}`)] : []),
+      ...(s.problem ? [el("p", "fail", s.problem)] : []),
+    );
+  };
+  const check = async () => {
+    const t = target();
+    if (!t.host) return;
+    state.className = "linux-state muted";
+    state.textContent = `Checking ${t.host}…`;
+    const r = await api("linux/status", { host: t.host }).catch((e) => ({ ok: false, error: e.message }));
+    if (r.ok) return showStatus(r.status);
+    state.className = "linux-state warn";
+    state.textContent = `No Microflow runtime answers on ${t.host}:1880 (${r.error}). First time? Set the board up below.`;
+  };
+  const go = el("button", "primary", "⬆ Upload flow over SSH");
+  go.onclick = attempt(async () => {
+    remember();
+    showConsole("upload");
+    go.disabled = true;
+    go.textContent = "Sending…";
+    try {
+      const r = await api("upload", { ...base, settings: settings(), method: "ssh", target: target(), broker: broker() });
+      toast(`Flow running on ${target().host}`);
+      markUploaded();
+      showStatus(r.linux);
+      result.replaceChildren(el("p", "result-head pass", `✓ The flow runs on the board (runtime ${r.build.replace(/^linux-/, "")}). Board status: http://${target().host}:1880/mf`));
+    } catch (e) {
+      result.replaceChildren(el("b", "", "✗ Not uploaded"), el("p", "", e.message));
+      throw e;
+    } finally {
+      go.disabled = false;
+      go.textContent = "⬆ Upload flow over SSH";
+    }
+  });
+  // First-time setup: the password is sent to this server for this request only.
+  const pass = el("input");
+  pass.type = "password";
+  pass.placeholder = "board password (luckfox on a new board)";
+  pass.autocomplete = "off";
+  const setupBtn = el("button", "", "⚙ Set up the board for Microflow");
+  setupBtn.onclick = attempt(async () => {
+    remember();
+    if (!pass.value) throw Error("Enter the board's password (luckfox on a new Luckfox Ubuntu image).");
+    showConsole("upload");
+    setupBtn.disabled = true;
+    setupBtn.textContent = "Setting up… (first time: a few minutes, see the console)";
+    try {
+      const r = await api("linux/setup", { ...target(), password: pass.value });
+      pass.value = "";
+      toast(r.ok ? "Board set up: upload flows now" : "Set up, but the runtime does not answer yet");
+      if (r.status) showStatus(r.status);
+      else check();
+    } finally {
+      setupBtn.disabled = false;
+      setupBtn.textContent = "⚙ Set up the board for Microflow";
+    }
+  });
+  const label = (text, input) => {
+    const l = el("label", "linux-field", text);
+    l.append(input);
+    return l;
+  };
+  const setupBox = el("details", "linux-setup");
+  setupBox.append(
+    el("summary", "", "First time: set up the board (once)"),
+    el(
+      "p",
+      "muted",
+      "Logs in once with the password, installs an SSH key for this PC, Node.js (from nodejs.org, about 25 MB: the board needs internet) and the Microflow runtime as the “microflow” service. After that, uploads need no password. The password is not saved.",
+    ),
+    label("Password", pass),
+    setupBtn,
+  );
+  // Remote Installer (a desktop app) looks after the board around the runtime: Wi-Fi,
+  // password, Tailscale, camera, and its Luckfox > Microflow tab (public/remoteinstaller.js).
+  const riLink = el("a", "linux-ri-link", "or open it by link");
+  const riNote = el(
+    "p",
+    "muted",
+    "Board tools beside Microflow: Wi-Fi, password, remote access, the camera, the runtime's status, log and restart. Open fills in this board's address and user; enter the password there and Connect. (The link works from another PC's browser too, once Remote Installer allows it: Tools → Allow web pages to open this program.)",
+  );
+  const riUpdate = () => {
+    const href = remoteInstallerLink(target());
+    riLink.toggleAttribute("href", !!href);
+    if (href) riLink.href = href;
+    riLink.title = href ? "" : "Enter the board's address first";
+  };
+  riLink.onclick = () => remember();
+  const riBox = el("div", "linux-ri");
+  const mfm = el("details", "linux-mfm");
+  mfm.append(
+    el("summary", "", "Microflow Manager: only the runtime (install, update, restart, log)"),
+    el("p", "muted", "Remote Installer's Microflow-only app: ⬇ Download & install puts Microflow's runtime on a board. Install it on this PC, or download the .exe for another PC."),
+  );
+  mfm.addEventListener("toggle", () => mfm.open && mfm.childElementCount === 2 && mfm.append(microflowManagerPanel()), { once: true });
+  riBox.append(el("b", "", "🧰 Remote Installer"), remoteInstallerPanel(target), riNote, riLink, mfm);
+  user.addEventListener("input", riUpdate);
+  host.addEventListener("input", riUpdate);
+  riUpdate();
+  host.onchange = () => (remember(), check());
+  const area = el("div");
+  area.append(
+    el(
+      "p",
+      "",
+      `${b.label} · flow “${flow.name}”. The board runs the flow itself (Linux, Node.js): nothing is compiled. Nodes set to Real pin use the board's GPIO, PWM and ADC; Simulated ones stay virtual.`,
+    ),
+    el("div", "linux-fields", label("Board address (IP)", host), label("User", user)),
+    state,
+    go,
+    result,
+    setupBox,
+    riBox,
+  );
+  modal("Upload to Linux board", area);
+  check().then(() => {
+    if (state.classList.contains("warn")) setupBox.open = true;
+  });
+}
 // ── Test terminal: commands to the chip over USB serial or MQTT ──
 // Debug firmware understands: help, status, wifi [scan], gpio read|write|mode, adc,
 // pwm, nodes, send <node> <payload>, pub <topic> <payload>, echo, reboot.
@@ -1528,7 +2278,11 @@ function termGarbleHint(message, force = false) {
 }
 function termInfo() {
   $("termInfo").textContent =
-    $("termVia").value === "usb"
+    $("termVia").value === "lan" || ($("termVia").value === "usb" && !serialConnected() && lanConnected())
+      ? lanConnected()
+        ? `LAN · http://${lanHost}/terminal`
+        : "LAN · not connected (Device panel → Connect LAN)"
+      : $("termVia").value === "usb"
       ? serialConnected()
         ? `USB · ${$("serialTransport").value === "browser" ? "Web Serial" : $("serialPort").value} · ${$("baudRate").value} baud`
         : "USB · not connected (Device panel → Connect serial)"
@@ -1629,7 +2383,7 @@ function termShow(open) {
   if (open) {
     if (!$("termOut").children.length)
       termAppend(
-        'Test terminal. Commands go to the chip via USB serial (connect it in the Device panel) or via MQTT (uses Device ID and Broker URL). Type "help". Needs a Debug build.',
+        'Test terminal. Commands go to the chip via USB serial (connect it in the Device panel), via MQTT (uses Device ID and Broker URL) or via the LAN (Connect LAN). Type "help". Needs a Debug build.',
         "note",
       );
     $("termLine").focus();
@@ -1647,7 +2401,14 @@ async function termSend(line) {
   } catch {}
   termAppend("> " + line, "cmd");
   try {
-    if ($("termVia").value === "usb") {
+    // LAN: chosen, or USB chosen while only the LAN is connected.
+    if ($("termVia").value === "lan" || ($("termVia").value === "usb" && !serialConnected() && lanConnected())) {
+      if (!lanConnected())
+        throw Error("The LAN link is not connected: Device panel → Connect LAN.");
+      const t0 = Date.now();
+      termAppend((await lanCommand(line)) || "(no reply)", "reply");
+      termAppend(`  (${lanHost} over the LAN, ${Date.now() - t0} ms)`, "note");
+    } else if ($("termVia").value === "usb") {
       if (!serialConnected())
         throw Error(
           "Serial is not connected: connect it in the Device panel, or switch to MQTT.",
@@ -1732,7 +2493,7 @@ function pinAdvice(board, pin, use, pull) {
       ];
     lines.push([
       "ok",
-      `GPIO ${pin} is an analog input (${board.family === "esp8266" ? "0–1023" : "0–4095"}).`,
+      `${pinName(board, pin, use)} is an analog input (${board.family === "esp8266" ? "0–1023" : "0–4095"}).`,
     ]);
   } else if (!board.gpio.includes(pin)) {
     return [
@@ -1794,6 +2555,14 @@ function suitablePins(board, use) {
     ...free.filter((p) => board.strapping[p]),
   ];
 }
+// A pin the board leaves no choice about (ESP8266 analog input: A0 only), or null.
+function fixedPin(board, use) {
+  const fits = board && use ? suitablePins(board, use) : [];
+  return fits.length === 1 ? fits[0] : null;
+}
+// A pin as the board names it: ESP8266 analog GPIO 17 is A0.
+const pinName = (board, p, use) =>
+  p === 17 && board?.family === "esp8266" && use === "adc" ? "A0" : `GPIO ${p}`;
 function pinGuide(n) {
   const def = catalog[n.type];
   const board = boards.find((b) => b.id === $("board").value);
@@ -1820,6 +2589,8 @@ function pinGuide(n) {
           `${{ bad: "✗", warn: "!", ok: "✓", info: "i" }[level]} ${text}`,
         ),
       );
+    // Only one pin can do this (ESP8266 A0): nothing to choose, so no pin buttons.
+    if (fixedPin(board, use) === pin) return;
     const chips = el("div", "pin-chips");
     for (const p of suitablePins(board, use)) {
       const chip = button(

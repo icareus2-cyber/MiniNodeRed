@@ -146,21 +146,27 @@ const START_LABEL = {
   host: ["▶ Simulate", "Run the flow on this PC; GPIO, display and timers are simulated"],
   device: ["▶ Start MQTT test", "Monitor the real board over MQTT: ▶, Push button and Switch trigger it"],
   emulate: [
-    "▶ Start Real Simulation",
-    "Run the flow on the real board with inputs from this PC: checks the serial port and the board first",
+    "▶ Start real",
+    "Run on the board (upload it first, Debug build): checks the link (USB serial or LAN) and the board, then shows its values; pins set to I/O Simulated take their values from the buttons on their nodes",
   ],
 };
 function startLabel() {
-  const [text, title] = START_LABEL[$("runtimeMode").value] || START_LABEL.host;
+  // This button always starts the board (▶ Simulate beside it runs the PC).
+  // A camera flow sending pictures to the PC tests the board over USB serial (usbpics.js).
+  const [text, title] =
+    usbPicturesWanted()
+      ? ["▶ Start real · Screen (USB)", "Check the serial connection to the board (handshake), then show what its Serial port node sends on the Screen"]
+      : START_LABEL.emulate;
   if ($("start").textContent !== text) $("start").textContent = text;
   $("start").title = title;
 }
 {
   const runStart = $("start").onclick;
   $("start").onclick = (event) => {
+    // ▶ Start real: always the board (▶ Simulate has its own button).
+    $("runtimeMode").value = "emulate";
     const mode = $("runtimeMode").value;
-    if (mode === "host") return $("simulate").click();
-    if (mode === "emulate") return $("realSim").click();
+    if (mode === "emulate" && !usbPicturesWanted()) return $("realSim").click();
     return runStart.call($("start"), event);
   };
   $("runtimeMode").addEventListener("change", startLabel);

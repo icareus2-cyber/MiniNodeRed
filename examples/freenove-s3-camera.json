@@ -1,0 +1,145 @@
+{
+  "description": "For the Freenove ESP32-S3 WROOM CAM with an OV5640 camera module (choose that board, Debug build). Two paths on one CPU, linked by shared variables instead of a wire. Camera path: the Shutter pulses every 4 seconds; Camera control (C/C++) sets the OV5640 up in setup() and fires the camera on each pulse; the Camera node (set to OV5640) takes the picture into memory and is the end of this path. Screen path: Screen refresh (C/C++) works like an interrupt flag plus a timer: Camera control raises the shared variable newPicture, and Screen refresh's loop() sends the latest picture on at most every 100 ms, after loading it as a BMP file in memory (CameraBmp) and reading the brightness of its middle pixel; the Serial port node sends it to the PC over USB (as a JPEG) and the Screen node shows it on the PC. A line \"shared bool newPicture = false;\" in a C/C++ node's variables makes one variable for all C/C++ nodes of the chip. After the upload Microflow switches the Screen on: it checks the serial connection first (port open, 115200 baud, the board answering the mf? handshake, the firmware having the Serial port node) and warns at the step that fails. A VGA picture takes about 4 s over USB at 115200 baud. While you simulate, C/C++ code does not run: the PC draws a test picture and hands it to the Serial port node, as Screen refresh does on the board. Built without MQTT (Use MQTT is unticked when it opens): no broker needed. The test checks in the simulator that pictures arrive.",
+  "flow": {
+    "name": "Freenove S3 camera · OV5640 on screen",
+    "board": "freenove-s3cam",
+    "mqtt": false,
+    "nodes": [
+      {
+        "id": "every",
+        "type": "pulse-train",
+        "label": "Shutter every 4 s",
+        "x": 45,
+        "y": 60,
+        "name": "SHUTTER",
+        "config": {
+          "high": 200,
+          "low": 3800,
+          "count": 0,
+          "delay": 500
+        }
+      },
+      {
+        "id": "code",
+        "type": "arduino",
+        "label": "Camera control",
+        "x": 245,
+        "y": 60,
+        "name": "CONTROL",
+        "config": {
+          "vars": "/* Shared with Screen refresh (same CPU): no wire between the two C/C++ nodes. */\nshared bool newPicture = false;       /* set here when a picture is taken */\nshared unsigned long pictures = 0;    /* pictures taken so far */",
+          "setup": "/* The OV5640 has started already with its Properties (C/C++ nodes set up last).\n   Fine-tune the sensor here: */\nsensor_t* s = esp_camera_sensor_get();\nif (s && s->id.PID == 0x5640) {  /* only when an OV5640 is fitted */\n  /* shutter: OV5640 = SHUTTER; in onMessage() below, on each pulse */\n  s->set_brightness(s, 1);       /* -2 ... 2 */\n  s->set_contrast(s, 1);         /* -2 ... 2 */\n  s->set_saturation(s, 1);       /* -2 ... 2 */\n  s->set_whitebal(s, 1);         /* automatic white balance on */\n  s->set_wb_mode(s, 0);          /* 0 auto, 1 sunny, 2 cloudy, 3 office, 4 home */\n  s->set_exposure_ctrl(s, 1);    /* automatic exposure on */\n  s->set_gain_ctrl(s, 1);        /* automatic gain on */\n}",
+          "message": "/* SHUTTER sends 1 then 0: each off -> on takes one picture. */\nOV5640 = SHUTTER;\nif (SHUTTER) {\n  pictures++;\n  newPicture = true;  /* tells Screen refresh: a new picture is in memory */\n}",
+          "loop": ""
+        }
+      },
+      {
+        "id": "cam",
+        "type": "camera",
+        "label": "Camera",
+        "x": 445,
+        "y": 60,
+        "name": "OV5640",
+        "config": {
+          "sensor": "ov5640",
+          "size": "VGA",
+          "color": "color",
+          "brightness": 0,
+          "contrast": 0,
+          "saturation": 0,
+          "whiteBalance": "auto",
+          "mirror": "no",
+          "flip": "no"
+        }
+      },
+      {
+        "id": "refresh",
+        "type": "arduino",
+        "label": "Screen refresh",
+        "x": 45,
+        "y": 260,
+        "name": "REFRESH",
+        "config": {
+          "vars": "/* The same shared variables as in Camera control: one variable each. */\nshared bool newPicture = false;\nshared unsigned long pictures = 0;\n/* Timer: redraw the screen at most every REFRESH_MS. */\nunsigned long lastDraw = 0;\nconst unsigned long REFRESH_MS = 100;",
+          "setup": "",
+          "message": "",
+          "loop": "/* Like an interrupt flag plus a timer: Camera control raises newPicture; when\n   the refresh time is up, the latest picture goes to the PC's screen. */\nif (newPicture && millis() - lastDraw >= REFRESH_MS) {\n  lastDraw = millis();\n  newPicture = false;\n  /* The picture as a BMP file in memory (24-bit colour): read its pixels here. */\n  CameraBmp bmp;\n  int middle = -1;\n  if (bmp.load()) middle = bmp.gray(bmp.width() / 2, bmp.height() / 2);  /* brightness 0-255 */\n  TO_PC = Json().add(\"image\", \"camera\").add(\"shot\", pictures)\n              .add(\"bmp\", (unsigned long)bmp.size()).add(\"middle\", middle);  /* to the PC over USB */\n}  /* bmp is freed here */"
+        }
+      },
+      {
+        "id": "usb",
+        "type": "usb-out",
+        "label": "Serial port (USB)",
+        "x": 265,
+        "y": 260,
+        "name": "TO_PC",
+        "config": {}
+      },
+      {
+        "id": "screen",
+        "type": "test-screen",
+        "label": "Screen",
+        "x": 485,
+        "y": 260,
+        "name": "SCREEN",
+        "config": {
+          "size": "large",
+          "info": "yes"
+        }
+      },
+      {
+        "id": "info",
+        "type": "debug",
+        "label": "Picture info",
+        "x": 265,
+        "y": 420,
+        "name": "INFO",
+        "config": {}
+      }
+    ],
+    "edges": [
+      {
+        "from": "every",
+        "to": "code"
+      },
+      {
+        "from": "code",
+        "to": "cam"
+      },
+      {
+        "from": "refresh",
+        "to": "usb"
+      },
+      {
+        "from": "usb",
+        "to": "screen"
+      },
+      {
+        "from": "usb",
+        "to": "info"
+      }
+    ],
+    "parts": []
+  },
+  "tests": [
+    {
+      "name": "1 A picture arrives every 4 seconds",
+      "steps": [
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/info",
+          "match": "regex",
+          "value": "\"width\":640,\"height\":480,\"shot\":\\d+",
+          "timeout": 6000
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/info",
+          "match": "regex",
+          "value": "\"shot\":\\d+",
+          "timeout": 6000
+        }
+      ]
+    }
+  ]
+}

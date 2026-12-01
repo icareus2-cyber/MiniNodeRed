@@ -106,6 +106,30 @@ const HELP_EXAMPLES = {
     ],
   },
   "web-out": null,
+  // Hardware boxes of these examples are converted to parts + pin nodes when
+  // the example opens (openHelp), as saved flows are.
+  "pin-in": {
+    boxes: [hb("btn", "gpio-watch", 0, 0, { pin: 4, pull: "pullup" }, "BTN4", "Button"), DBG(1)],
+    edges: [["btn", "dbg"]],
+    about:
+      "Read pin reads a signal of a part in Peripheral devices: here the level of a button from GPIO 4 to GND (internal pull-up), sent each time it changes.",
+    steps: [
+      "Simulate: click PUSH on the Read pin box to press and release.",
+      "Real board: press the button wired to GPIO 4.",
+      WATCH_DEBUG,
+      "Select the button part in Peripheral devices to change its pin or pull-up; the Read pin follows.",
+    ],
+  },
+  "pin-out": {
+    boxes: [GPIN("sw", 0, 0, 4, "SW1"), hb("led", "digital-write", 1, 0, { pin: 2 }, "LED2", "LED")],
+    edges: [["sw", "led"]],
+    about:
+      "Write pin drives a signal of a part in Peripheral devices: here an LED on GPIO 2 (the onboard LED on many boards) follows a switch on GPIO 4.",
+    steps: [
+      "Start, then click SWITCH on the Read pin box: the LED on the Write pin box (and on the board) follows.",
+      "Select the LED part in Peripheral devices: Active LOW turns it round for an LED wired from 3.3 V.",
+    ],
+  },
   "gpio-watch": {
     boxes: [hb("gpio", "gpio-watch", 0, 0, { pin: 4, pull: "pullup" }), DBG(1)],
     edges: [["gpio", "dbg"]],
@@ -626,6 +650,18 @@ function openHelp(type) {
   currentTab = null;
   currentChip = null;
   ensureNames();
+  // Its hardware boxes become parts + Read pin / Write pin nodes (the server
+  // converts them as it converts saved flows); shown as they are until then.
+  if (ex.nodes.some((n) => catalog[n.type]?.toPart))
+    api("validate", ex)
+      .then((made) => {
+        if (helpSaved?.type !== type || flow !== ex) return;
+        delete made.converted;
+        flow = made;
+        ensureNames();
+        render();
+      })
+      .catch(() => {});
   selected = selectedLink = pending = null;
   alsoSelected = new Set();
   dirty = false;
@@ -679,17 +715,33 @@ function copyHelpIntoFlow() {
     nodes: structuredClone(flow.nodes),
     edges: structuredClone(flow.edges),
   };
+  const helpParts = structuredClone(flow.parts || []);
   closeHelp(true);
   pasteNodes(data);
+  // The example's parts too, onto this chip's board: unless the same part is
+  // there already, or its pins are taken (then its pin nodes show what to fix).
+  const added = [];
+  for (const p of helpParts) {
+    if (!partTypes[p.type]) continue;
+    const q = { ...p, id: "p" + crypto.randomUUID().replaceAll("-", "").slice(0, 10) };
+    if (flow.chips?.length) q.chip = currentChipId();
+    else delete q.chip;
+    const same = chipParts().some(
+      (o) => o.type === q.type && JSON.stringify(partPins(o)) === JSON.stringify(partPins(q)),
+    );
+    if (same || partPins(q).some((x) => partPinClash(q, x))) continue;
+    flow.parts = [...(flow.parts || []), q];
+    added.push(q.name);
+  }
+  if (added.length) {
+    changed();
+    render();
+    toast(`Also added to Peripheral devices: ${added.join(", ")}`);
+  }
 }
 
-const HELP_MODES = {
-  host: "Simulate on this PC: nothing to upload; inputs (buttons, switches, pins) are clicked on screen.",
-  device:
-    "Real board (monitor): upload this example to the board first (↥ Upload to board), then ▶ watches it over MQTT; Inject and on-screen buttons trigger it.",
-  emulate:
-    "Real board + PC inputs (USB): the board runs the example (upload it first) and this PC's on-screen buttons and switches drive its inputs over USB.",
-};
+const HELP_RUN =
+  "▶ Simulate runs the example on this PC: nothing to upload; inputs are clicked on the nodes. ▶ Start real runs it on your board: upload it first (↥ Upload to board, Debug build); Read pin / Write pin nodes set to I/O Simulated take their value from the buttons on the node, or show what they would write, over the upload port.";
 function helpWindow(type, example) {
   const c = catalog[type];
   const box = el("div", "help-window");
@@ -711,37 +763,18 @@ function helpWindow(type, example) {
   );
   const ol = el("ol");
   for (const s of [
-    "Choose how to run it below, then press ▶ Start.",
+    "Press ▶ Simulate to try it on this PC, or upload it to your board and press ▶ Start real.",
     ...example.steps,
     "Select any box of the example to see its settings; change them freely (it is not saved).",
   ])
     ol.append(el("li", "", s));
   body.append(ol);
-  // How to run: the same choice as the list beside the start button.
-  const mode = el("select");
-  for (const [v, t] of [
-    ["host", "Simulate on this PC"],
-    ["device", "Real board (monitor)"],
-    ["emulate", "Real board + PC inputs (USB)"],
-  ]) {
-    const o = el("option", "", t);
-    o.value = v;
-    mode.append(o);
-  }
-  mode.value = "host";
-  const note = el("p", "muted help-mode-note");
-  const setMode = () => {
-    $("runtimeMode").value = mode.value;
-    $("runtimeMode").dispatchEvent(new Event("change"));
-    note.textContent = HELP_MODES[mode.value];
-  };
-  mode.onchange = setMode;
-  setMode();
+  // How to run: on the real board; pins set to I/O Simulated take values from here.
+  const note = el("p", "muted help-mode-note", HELP_RUN);
   const runRow = el("div", "help-run");
   runRow.append(
-    el("label", "", "Run with "),
-    mode,
-    button("▶ Start", () => $("start").click(), "primary"),
+    button("▶ Simulate", () => $("simulate").click()),
+    button("▶ Start real", () => $("start").click(), "primary"),
     button("■ Stop", () => $("stop").click()),
   );
   body.append(el("h4", "", "How to run"), runRow, note);

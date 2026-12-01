@@ -37,6 +37,10 @@ async function pickFlashPort() {
     throw Error(
       "Uploading from the browser needs Chrome or Edge (Web Serial), on https:// or localhost.",
     );
+  // The chip's pane in the 🧪 Test window (testwindow.js) lends its port: first, so
+  // the console's port (maybe another chip's) is not flashed instead.
+  const lent = typeof testWinTakePort === "function" && (await testWinTakePort(currentChipId()));
+  if (lent) return lent;
   if (browserSerial.port) {
     const port = browserSerial.port;
     await browserSerial.disconnect();
@@ -53,13 +57,78 @@ async function pickFlashPort() {
   }
 }
 
-// Writes firmware ({ base64, address }) to the chip on port. onProgress(pct).
-async function webFlash(port, firmware, { board, onProgress, onLine } = {}) {
+// Restarts the chip into the program just written: a pulse on RTS (the chip's EN /
+// reset) with DTR (BOOT) released, as esptool.py's hard reset does. esptool-js
+// 0.6.1's after("hard_reset") only lowers RTS, which was low already: boards with a
+// USB-serial chip may restart anyway, but an ESP32-S3 / C3 / C6 on its own USB
+// (USB-Serial-JTAG) stayed in the flasher, so the new program never started and the
+// upload waited for it. At most 2 s, so the upload never hangs here.
+async function restartChip(transport, wait = (ms) => new Promise((r) => setTimeout(r, ms))) {
+  const pulse = async () => {
+    await transport.setDTR(false);
+    await transport.setRTS(true);
+    await wait(100);
+    await transport.setRTS(false);
+    await transport.setDTR(false);
+  };
+  await Promise.race([pulse().catch(() => {}), wait(2000)]);
+}
+
+// Resolves as p does, or rejects after ms with the error made by fail() (a step that
+// never answers must not leave the upload window waiting forever).
+function withinTime(p, ms, fail) {
+  let timer;
+  return Promise.race([p, new Promise((_, reject) => (timer = setTimeout(() => reject(fail()), ms)))]).finally(() => clearTimeout(timer));
+}
+const CONNECT_MS = 25000; // reset into upload mode and the chip's answer
+
+// The camera's pictures against the module's real PSRAM, which esptool-js reads while
+// connecting ("Features: … Embedded PSRAM 8MB"). psram: { need, room, totalMB } from
+// the server's check (lib/resources.js, made with the board's usual PSRAM). Returns
+// an error message when they do not fit, "" when they do or nothing was reported.
+function psramProblem(chipText, psram) {
+  if (!psram?.need) return "";
+  const mb = Number(/Embedded PSRAM (\d+)\s*MB/i.exec(chipText)?.[1]);
+  if (!mb) return "";
+  const room = mb * 1048576 - (psram.totalMB * 1048576 - psram.room); // the same margin
+  if (psram.need <= room) return "";
+  const f = (b) => (b / 1048576).toFixed(2) + " MB";
+  return `The camera needs ${f(psram.need)} of PSRAM, but this module has ${mb} MB (${f(room)} free for pictures): the camera would not start. Choose a smaller resolution, Grey or Colour JPEG in the Camera node, then upload again. Nothing was written: the board keeps its program.`;
+}
+
+// Closes the upload's connection. After the restart an ESP32-S3 on its own USB leaves
+// and comes back, and esptool-js's disconnect() may then wait forever for its reader;
+// after 3 s the reader is cancelled and the port closed here. Otherwise the browser
+// would keep the port marked open in this tab (Windows has let it go, so PuTTY works)
+// and Connect serial would fail with "already open" until the page was reloaded.
+async function releasePort(transport, port, wait = (ms) => new Promise((r) => setTimeout(r, ms))) {
+  const closed = await Promise.race([transport.disconnect().then(() => true, () => true), wait(3000).then(() => false)]);
+  if (closed) return true;
+  try {
+    await transport.reader?.cancel();
+  } catch {}
+  try {
+    transport.reader?.releaseLock();
+  } catch {}
+  try {
+    await port.close();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Writes firmware ({ base64, address }) to the chip on port. onProgress(pct);
+// onStage(text): the step now (connecting, writing). psram: the camera's need
+// (psramProblem), checked against the chip before anything is written.
+async function webFlash(port, firmware, { board, onProgress, onLine, onStage, psram } = {}) {
   const { ESPLoader, Transport } = await import(ESPTOOL_URL);
   const data = Uint8Array.from(atob(firmware.base64), (c) => c.charCodeAt(0));
   const want = flashChipName(board);
+  let chipText = ""; // what esptool-js says about the chip (features, PSRAM)
   const line = (t) => {
     const s = String(t).trim();
+    chipText += s + "\n";
     if (s) onLine?.(s);
   };
   let lastError;
@@ -72,16 +141,19 @@ async function webFlash(port, firmware, { board, onProgress, onLine } = {}) {
       debugLogging: false,
     });
     try {
+      onProgress?.(0); // not the compile's 99 % while this step runs
+      onStage?.(`Connecting to the chip (${baudrate} baud)…`);
       try {
-        await loader.main();
+        await withinTime(loader.main(), CONNECT_MS, () => Error(`no answer in ${CONNECT_MS / 1000} s`));
       } catch (e) {
         throw Object.assign(
           Error(
-            `The chip did not answer (${e.message}). Close other programs using the port (Arduino Serial Monitor, PuTTY, another tab). If it still fails: hold the BOOT (or FLASH) button, press and release RESET (EN), release BOOT, then upload again.`,
+            `The chip did not answer (${e.message}). Close other programs using the port (Arduino Serial Monitor, PuTTY, another tab). If it still fails: unplug the USB cable and plug it in again, or hold the BOOT (or FLASH) button, press and release RESET (EN), release BOOT, then upload again. If the port then stays busy, reload this page.`,
           ),
           { final: true },
         );
       }
+      onStage?.("Uploading to the board…");
       const got = loader.chip?.CHIP_NAME;
       if (want && got && got !== want)
         throw Object.assign(
@@ -90,6 +162,8 @@ async function webFlash(port, firmware, { board, onProgress, onLine } = {}) {
           ),
           { final: true },
         );
+      const tooBig = psramProblem(chipText, psram);
+      if (tooBig) throw Object.assign(Error(tooBig), { final: true });
       onProgress?.(0);
       await loader.writeFlash({
         fileArray: [{ data, address: firmware.address || 0 }],
@@ -101,14 +175,14 @@ async function webFlash(port, firmware, { board, onProgress, onLine } = {}) {
         reportProgress: (_i, written, total) =>
           onProgress?.(Math.round((written / total) * 100)),
       });
-      await loader.after("hard_reset").catch(() => {});
+      await restartChip(transport);
       return { chip: got, baudrate };
     } catch (e) {
       lastError = e;
       if (e.final) throw e;
       line(`Upload at ${baudrate} baud failed: ${e.message}`);
     } finally {
-      await transport.disconnect().catch(() => {});
+      await releasePort(transport, port);
     }
   }
   throw Error(
@@ -125,25 +199,52 @@ async function uploadInBrowser({ flow, settings, stage, progress }) {
     throw Error(
       "This board is flashed with its maker's own tool (Realtek): use ✓ Compile, download the firmware and flash it with Realtek's image tool.",
     );
+  // The console was open: it opens again after the upload. Else the port is only
+  // watched until the board says its address, then let go (watchStart).
+  const consoleWasOpen = !!browserSerial.port;
+  const chipId = currentChipId();
   const port = await pickFlashPort();
+  // The 🧪 Test window is open (testwindow.js): the chip's pane watches the restart.
+  const toTest = typeof testWinOpen === "function" && testWinOpen();
   const note = (message) =>
     log({ kind: "serial", message, time: new Date().toISOString() });
   try {
     stage?.("Compiling on the server…");
     const r = await api("compile", { flow, settings, download: true });
     if (!r.firmware) throw Error("The server returned no firmware image to upload.");
+    // As before a server upload: a build that does not fit the board is not flashed
+    // (program space, RAM, the camera's PSRAM; lib/resources.js).
+    if (r.resources && r.resources.ok === false)
+      throw Error(
+        `Not uploaded, the board keeps its program: ${r.resources.items
+          .filter((i) => i.level === "fail")
+          .map((i) => `${i.name}: ${i.text}`)
+          .join("; ")}`,
+      );
     stage?.("Uploading to the board…");
     note(`Browser upload: build ${r.build} (${Math.round(r.firmware.base64.length * 0.75 / 1024)} KB) to the board on USB`);
     const done = await webFlash(port, r.firmware, {
       board,
       onProgress: progress,
       onLine: note,
+      onStage: (t) => (stage?.(t), note(t)),
+      psram: r.resources?.psram,
     });
     note(`Browser upload done: ${done.chip} at ${done.baudrate} baud. The board restarts.`);
+    if (typeof testRememberPort === "function") testRememberPort(chipId, port);
+    if (toTest) {
+      stage?.("Waiting for the board to start…");
+      const watching = await testWinAfterUpload(chipId, port);
+      return { ...r, chip: done.chip, testWindow: watching, released: !watching };
+    }
+    if (!consoleWasOpen) {
+      stage?.("Waiting for the board to start…");
+      return { ...r, chip: done.chip, started: await watchStart(port, note), released: true };
+    }
     return { ...r, chip: done.chip };
   } finally {
-    // Watch it start: the console on the same port (Web Serial).
-    if (!browserSerial.port) {
+    // The console was open before: open it again on the same port (Web Serial).
+    if (consoleWasOpen && !browserSerial.port && !toTest) {
       if ($("serialTransport").value !== "browser") {
         $("serialTransport").value = "browser";
         $("serialTransport").onchange?.();
@@ -155,9 +256,63 @@ async function uploadInBrowser({ flow, settings, stage, progress }) {
   }
 }
 
+// After an upload: listens on the port until the board says its address (its own
+// start-up lines, or the answer to "hello"), at most ms, then closes the port so other
+// programs can use it. Returns { ip, page, camera } (null when nothing came).
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function startInfo(text) {
+  const ip = /(?:Ethernet|WiFi) connected:? (?:to [^·\n]*· )?(\d+\.\d+\.\d+\.\d+)|Hotspot: (\d+\.\d+\.\d+\.\d+)/.exec(text);
+  return {
+    ip: ip ? ip[1] || ip[2] : null,
+    page: /Web page: (http:\/\/\S+)/.exec(text)?.[1] || null,
+    camera: /Camera picture: (http:\/\/\S+)/.exec(text)?.[1] || null,
+  };
+}
+async function watchStart(port, note, ms = 12000) {
+  let text = "";
+  const decoder = new TextDecoder();
+  browserSerial.peeking = true; // app.js: no second hello from the console
+  browserSerial.tap = (bytes) => ((text += decoder.decode(bytes, { stream: true })), false); // still logged
+  const t0 = Date.now();
+  try {
+    // The board's own USB may need a moment to come back after the restart.
+    let open = false;
+    while (!open && Date.now() - t0 < 5000) {
+      await sleep(800);
+      open = await Promise.race([
+        browserSerial.connect(Number($("baudRate").value) || 115200, port).then(() => true, () => false),
+        sleep(3000).then(() => false), // an open that never answers
+      ]);
+    }
+    if (!open) {
+      note("The board's start was not watched (the port did not open). Click Connect serial and type hello for its address.");
+      return null;
+    }
+    let asked = false, ipAt = 0;
+    while (Date.now() - t0 < ms) {
+      const info = startInfo(text);
+      if (info.ip && !ipAt) ipAt = Date.now();
+      // The address, and the page line that follows it (or 1.5 s more for it).
+      if (info.ip && (info.page || !/Web page/.test(text) && Date.now() - ipAt > 1500)) break;
+      if (!asked && Date.now() - t0 > 3000) {
+        asked = true; // its start-up lines came before the port opened: ask again
+        await browserSerial.send("hello\n").catch(() => {});
+      }
+      await sleep(200);
+    }
+    const info = startInfo(text);
+    return info.ip || info.page ? info : null;
+  } finally {
+    browserSerial.tap = null;
+    await browserSerial.disconnect().catch(() => {});
+    browserSerial.peeking = false;
+    note("Serial port released after the upload (Connect serial to watch the board again).");
+  }
+}
+
 // Runs uploadInBrowser inside a window: go = its button, progress = a bar
 // (.ota-progress), result = where the outcome shows. For guests and logged-in users.
-async function browserUploadInto({ go, progress, result }) {
+async function browserUploadInto({ go, progress, result, compact = false, details = null }) {
   if (boards.find((b) => b.id === settings().board)?.family === "rp2040")
     return picoUploadInto({ go, progress, result });
   showConsole("upload"); // the console follows the upload
@@ -181,14 +336,42 @@ async function browserUploadInto({ go, progress, result }) {
     lastUploadedBuild = r.build;
     markUploaded(); // the board now runs this flow (runcheck.js)
     toast(`Firmware ${r.build} uploaded`);
+    const s = r.started;
+    const link = (href) => Object.assign(el("a", "", href), { href, target: "_blank", rel: "noopener" });
+    const testButton = el("button", "", "🧪 Test window");
+    testButton.title = "Every chip on its own port: commands and test scripts across chips";
+    testButton.onclick = () => {
+      $("modal").close();
+      openTestWindow();
+    };
+    const running = r.testWindow
+      ? [el("p", compact ? "muted" : "", compact ? "Its messages show below." : "Its messages show in the 🧪 Test window, which keeps the port open for commands and tests.")]
+      : !r.released
+      ? []
+      : s
+        ? [
+            el("p", "", `Running · address ${s.ip || "?"}`),
+            ...(s.page ? [el("p", "", "Web page: "), link(s.page)] : []),
+            ...(s.camera ? [el("p", "", "Camera picture: "), link(s.camera)] : []),
+            el("p", "muted", "The serial port is free again (Connect serial to watch the board)."),
+          ]
+        : [el("p", "muted", "The board's address did not show in 12 s (its network may still be starting). The serial port is free: Connect serial and type hello.")];
     result.replaceChildren(
       el(
         "p",
         "result-head pass",
-        `✓ Build ${r.build} uploaded to the ${r.chip}. The board restarted; its messages show in the console (Web Serial).`,
+        r.released || r.testWindow
+          ? `✓ Build ${r.build} uploaded to the ${r.chip}. The board restarted.`
+          : `✓ Build ${r.build} uploaded to the ${r.chip}. The board restarted; its messages show in the console (Web Serial).`,
       ),
-      sizeReport(r.size),
+      ...running,
+      ...(typeof openTestWindow === "function" && !r.testWindow && !compact ? [testButton] : []),
+      ...(compact ? [] : [sizeReport(r.size)]),
     );
+    if (compact) details?.append(sizeReport(r.size));
+    // As after a server upload: the window closes by itself unless something failed
+    // (panels.js autoCloseUpload; Keep open or a click stops it).
+    if (typeof autoCloseUpload === "function" && !compact) autoCloseUpload(result);
   } catch (e) {
     result.replaceChildren(el("p", "result-head fail", "✗ " + e.message));
     throw e;

@@ -1,0 +1,288 @@
+// C/C++ templates and ready-made function nodes, in plain Arduino C++.
+//
+// Each template fills a C/C++ node's sections (vars, setup, message, loop). The
+// names of the nodes wired to it are filled in:
+//   {IN} {IN2}    the 1st / 2nd connected input (a typed variable holding its
+//                 latest value); without inputs, the incoming value as a number
+//   {OUT} = x;    writes the 1st connected output (FLAP = x;); without outputs it
+//                 becomes send(x); ({OUT2} = the 2nd output)
+//   {ADDINS}      .add("NAME", NAME) for every connected input (JSON reports)
+// The node's inputs and outputs are declared for you (see the comment at the top
+// of each template), and the pins are set up by the Read pin / Write pin nodes, so
+// there is no pinMode() and no Wire / MQTT client code: MQTT and I2C go through
+// Radio in / Radio out nodes, which do the transport.
+const CODE_TEMPLATES = [
+  // ── Math ──
+  {
+    key: "times2",
+    group: "MATH",
+    label: "Multiply by 2",
+    short: "× 2",
+    help: "Sends the input times 2 (change the factor in the code).",
+    message: "{OUT} = {IN} * 2;",
+  },
+  {
+    key: "gain",
+    group: "MATH",
+    label: "Gain and offset (y = a·x + b)",
+    short: "a·x + b",
+    help: "Calibrates a reading: y = gain × x + offset.",
+    vars: "float gain = 1.0;   // a\nfloat offset = 0.0; // b",
+    message: "{OUT} = {IN} * gain + offset;",
+  },
+  {
+    key: "map",
+    group: "MATH",
+    label: "Map and limit a range (0–4095 → 0–180)",
+    short: "Map range",
+    help: "Arduino map() with the input kept inside its range, e.g. a potentiometer to a servo angle.",
+    vars: "const long IN_MIN = 0, IN_MAX = 4095;\nconst long OUT_MIN = 0, OUT_MAX = 180;",
+    message: "long x = constrain((long){IN}, IN_MIN, IN_MAX);\n{OUT} = map(x, IN_MIN, IN_MAX, OUT_MIN, OUT_MAX);",
+  },
+  {
+    key: "ctof",
+    group: "MATH",
+    label: "°C → °F",
+    short: "°C → °F",
+    help: "Converts a temperature from Celsius to Fahrenheit.",
+    message: "{OUT} = {IN} * 9.0 / 5.0 + 32.0;",
+  },
+  {
+    key: "diff",
+    group: "MATH",
+    label: "Difference of two inputs",
+    short: "A − B",
+    help: "Sends input 1 minus input 2 each time either changes (wire two inputs).",
+    message: "{OUT} = {IN} - {IN2};",
+  },
+  // ── Signals ──
+  {
+    key: "average",
+    group: "SIGNALS",
+    label: "Moving average (last 10 values)",
+    short: "Average",
+    help: "Smooths a noisy reading: the average of the last N values.",
+    vars: "const int N = 10;\nfloat samples[N];\nint next = 0, filled = 0;\nfloat total = 0;",
+    message:
+      "float x = {IN};\nif (filled == N) total -= samples[next]; else filled++;\nsamples[next] = x;\ntotal += x;\nnext = (next + 1) % N;\n{OUT} = total / filled;",
+  },
+  {
+    key: "hysteresis",
+    group: "SIGNALS",
+    label: "On / off with hysteresis (thermostat)",
+    short: "Hysteresis",
+    help: "Switches on above one level and off below a lower one, so it does not chatter around a single threshold.",
+    vars: "float onAbove = 30.0;  // switch on above this\nfloat offBelow = 28.0; // switch off below this\nbool on = false;",
+    message:
+      "float x = {IN};\nif (!on && x > onAbove) on = true;\nelse if (on && x < offBelow) on = false;\n{OUT} = on;",
+  },
+  {
+    key: "deadband",
+    group: "SIGNALS",
+    label: "Send only on change (deadband)",
+    short: "On change",
+    help: "Passes a value on only when it moved at least the deadband since the last one sent.",
+    vars: "float last = NAN;\nfloat deadband = 0.5; // smallest change worth sending",
+    message: "float x = {IN};\nif (isnan(last) || fabs(x - last) >= deadband) {\n  last = x;\n  {OUT} = x;\n}",
+  },
+  {
+    key: "minmax",
+    group: "SIGNALS",
+    label: "Minimum / maximum since start",
+    short: "Min / max",
+    help: 'Sends {"min":…,"max":…,"now":…} for every value.',
+    vars: "float lo = NAN, hi = NAN;",
+    message:
+      'float x = {IN};\nif (isnan(lo) || x < lo) lo = x;\nif (isnan(hi) || x > hi) hi = x;\n{OUT} = Json().add("min", lo).add("max", hi).add("now", x);',
+  },
+  {
+    key: "edges",
+    group: "SIGNALS",
+    label: "Count rising edges (presses, pulses)",
+    short: "Count edges",
+    help: "Counts each change from 0 to 1 (a button press, a pulse) and sends the count.",
+    vars: "bool was = false;\nunsigned long count = 0;",
+    message: "bool now = {IN};\nif (now && !was) {\n  count++;\n  {OUT} = count;\n}\nwas = now;",
+  },
+  // ── Timing ──
+  {
+    key: "every",
+    group: "TIMING",
+    label: "Send every second (millis timer)",
+    short: "Every 1 s",
+    help: "Counts up once a second from loop(), with millis() instead of delay(), so the board keeps running.",
+    vars: "const unsigned long PERIOD = 1000; // ms\nunsigned long last = 0;\nunsigned long ticks = 0;",
+    loop: "if (millis() - last >= PERIOD) {\n  last = millis();\n  ticks++;\n  {OUT} = ticks;\n}",
+  },
+  {
+    key: "blink",
+    group: "TIMING",
+    label: "Blink / two-state machine (millis)",
+    short: "Blink",
+    help: "Sends 1 and 0 in turn: on for onMs, off for offMs. A starting point for a state machine.",
+    vars: "enum State { OFF, ON };\nState state = OFF;\nunsigned long since = 0;\nunsigned long onMs = 500, offMs = 1500;",
+    loop:
+      "unsigned long t = millis() - since;\nif (state == OFF && t >= offMs) { state = ON; since = millis(); {OUT} = 1; }\nelse if (state == ON && t >= onMs) { state = OFF; since = millis(); {OUT} = 0; }",
+  },
+  // ── MQTT (through Radio in / Radio out nodes) ──
+  {
+    key: "mqttJson",
+    group: "MQTT",
+    label: "MQTT: publish a JSON message",
+    short: "MQTT JSON",
+    help: 'Wire the output to a Radio out (MQTT) node: its topic decides where {"value":…,"uptime":…} goes.',
+    message: '{OUT} = Json().add("value", {IN}).add("uptime", (long)(millis() / 1000));',
+  },
+  {
+    key: "mqttReport",
+    group: "MQTT",
+    label: "MQTT: report all inputs every 10 s",
+    short: "MQTT report",
+    help: "Every 10 seconds sends one JSON message with the latest value of every connected input. Wire the output to a Radio out (MQTT) node.",
+    vars: "const unsigned long EVERY = 10000; // ms\nunsigned long last = 0;",
+    loop: "if (millis() - last >= EVERY) {\n  last = millis();\n  {OUT} = Json(){ADDINS};\n}",
+  },
+  {
+    key: "mqttCommand",
+    group: "MQTT",
+    label: "MQTT: commands in (on / off / set)",
+    short: "MQTT command",
+    help: 'Wire a Radio in (MQTT) node into it. Understands on, off, or JSON such as {"cmd":"set","level":42}.',
+    message:
+      '// value is the MQTT payload: on, off, or {"cmd":"set","level":42}.\nString cmd = jsonHas(value, "cmd") ? jsonText(value, "cmd") : value;\ncmd.trim();\ncmd.toLowerCase();\nif (cmd == "on") {OUT} = 1;\nelse if (cmd == "off") {OUT} = 0;\nelse if (cmd == "set") {OUT} = jsonNumber(value, "level");',
+  },
+  // ── I2C between chips (through Radio in / Radio out nodes, protocol I2C) ──
+  {
+    key: "i2cSend",
+    group: "I2C",
+    label: "I2C: send two values to another chip",
+    short: "I2C send",
+    help: 'Packs the inputs as text "21.50,48.00". Wire the output to a Radio out node with protocol I2C; the other chip reads it with a Radio in (I2C) and "I2C: read the packet".',
+    message: '{OUT} = String((float){IN}, 2) + "," + String((float){IN2}, 2);',
+  },
+  {
+    key: "i2cParse",
+    group: "I2C",
+    label: "I2C: read a packet from another chip",
+    short: "I2C read",
+    help: 'Wire a Radio in (I2C) node into it: splits "21.50,48.00" and writes the first value to output 1 and the second to output 2.',
+    message:
+      '// value is the text a Radio in (I2C) node received, e.g. "21.50,48.00".\nint comma = value.indexOf(\',\');\nfloat first = value.substring(0, comma).toFloat();\nfloat second = comma < 0 ? 0 : value.substring(comma + 1).toFloat();\n{OUT} = first;\n{OUT2} = second;',
+  },
+];
+const TEMPLATE_GROUPS = { MATH: "Math", SIGNALS: "Signals", TIMING: "Timing", MQTT: "MQTT", I2C: "I2C (chip to chip)" };
+
+// The template's code for node n, with the names of the nodes wired to it.
+function fillCodeTemplate(t, n) {
+  const unique = (list) => [...new Map(list.map((m) => [m.id, m])).values()];
+  const ins = n ? unique(upstreamOf(n)) : [];
+  const outs = n
+    ? unique(
+        flow.edges
+          .filter((e) => e.from === n.id)
+          .map((e) => flow.nodes.find((m) => m.id === e.to))
+          .filter(Boolean),
+      )
+    : [];
+  // An input as a number: its variable, or the incoming text converted.
+  const input = (k) => (ins[k] || ins[0])?.name || "value.toFloat()";
+  const fill = (code) =>
+    String(code || "")
+      .replaceAll("{IN2}", input(1))
+      .replaceAll("{IN}", input(0))
+      .replaceAll(
+        "{ADDINS}",
+        ins.length
+          ? ins.map((m) => `.add("${m.name}", ${m.name})`).join("")
+          : '.add("uptime", (long)(millis() / 1000))',
+      )
+      .replace(/\{OUT(2?)\} = ([^;]+);/g, (_, two, expr) => {
+        const o = outs[two ? 1 : 0];
+        if (o) return `${o.name} = ${expr};`;
+        if (!outs.length) return `send(${expr});`;
+        return `/* wire a second output to use: */ send(${expr});`;
+      });
+  // What is wired, at the top of the variables (types and names declared for you).
+  const head = [
+    `// ${t.label}. ${t.help}`,
+    ...ins.map((m) => `// in:  ${varTypeOf(m)} ${m.name}  ← ${m.label}`),
+    ...outs.map((m) => `// out: ${m.name}  → ${m.label}`),
+  ].join("\n");
+  return {
+    vars: head + (t.vars ? "\n" + fill(t.vars) : ""),
+    setup: fill(t.setup),
+    message: fill(t.message),
+    loop: fill(t.loop),
+  };
+}
+// The template chooser in a C/C++ node's Properties and code editor.
+function codeTemplatePicker(n, after) {
+  const label = el("label", "", "Template");
+  const select = el("select");
+  const first = el("option", "", "Choose a template to fill in the code…");
+  first.value = "";
+  select.append(first);
+  const wires = el("option", "", "From the wires (inputs → outputs)");
+  wires.value = "wires";
+  select.append(wires);
+  for (const [group, title] of Object.entries(TEMPLATE_GROUPS)) {
+    const g = el("optgroup");
+    g.label = title;
+    for (const t of CODE_TEMPLATES.filter((t) => t.group === group)) {
+      const o = el("option", "", t.label);
+      o.value = t.key;
+      o.title = t.help;
+      g.append(o);
+    }
+    select.append(g);
+  }
+  select.onchange = () => {
+    const key = select.value;
+    select.value = "";
+    if (!key) return;
+    if (!codeUntouched(n) && !confirm("Replace this node's code with the template?")) return;
+    remember("C/C++ template");
+    const t = CODE_TEMPLATES.find((x) => x.key === key);
+    Object.assign(n.config, t ? fillCodeTemplate(t, n) : codeTemplate(n));
+    if (t && n.label === catalog.arduino.label) n.label = t.short;
+    changed();
+    render();
+    after();
+  };
+  label.append(select);
+  return label;
+}
+// FUNCTIONS in the node library: C/C++ nodes with a template already filled in.
+function functionPalette() {
+  const box = $("palette");
+  const c = catalog.arduino;
+  if (!c) return; // the catalog is not loaded yet (buildPalette runs again then)
+  box.append(el("div", "group-label", "FUNCTIONS (C/C++)"));
+  for (const t of CODE_TEMPLATES) {
+    const b = el("button", "palette-node function-node");
+    b.dataset.type = "arduino";
+    b.style.cssText = `--color:${c.color};--tint:${c.tint}`;
+    b.title = `${t.label}: ${t.help}`;
+    b.append(el("span", "node-icon", c.icon), el("b", "", t.short), el("span", "", "+"));
+    b.onclick = () => {
+      remember(`add ${t.short}`);
+      const n = {
+        id: newNodeId(),
+        ...(flow.tabs ? { tab: currentTab } : {}),
+        type: "arduino",
+        label: t.short,
+        ...freeSpot(),
+        config: {},
+      };
+      Object.assign(n.config, fillCodeTemplate(t, null));
+      n.name = autoName(n);
+      flow.nodes.push(n);
+      selected = n.id;
+      selectedLink = null;
+      changed();
+      render();
+      showNode();
+    };
+    box.append(b);
+  }
+}

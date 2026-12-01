@@ -3,20 +3,24 @@
   "flow": {
     "name": "Bluetooth link (two boards)",
     "nodes": [
-      { "id": "button", "type": "gpio-watch", "label": "BOOT button (GPIO 0)", "x": 45, "y": 40, "config": { "pin": 0, "pull": "pullup", "debounce": 30 } },
-      { "id": "send", "type": "ble-out", "label": "Send to other board", "x": 285, "y": 40, "config": { "link": "pair1" } },
-      { "id": "sent", "type": "debug", "label": "Sent", "x": 285, "y": 150, "config": {} },
-      { "id": "receive", "type": "ble-in", "label": "From other board", "x": 45, "y": 280, "config": { "link": "pair1" } },
-      { "id": "invert", "type": "scale", "label": "Pressed (0) → LED on (1)", "x": 285, "y": 280, "config": { "inMin": 0, "inMax": 1, "outMin": 1, "outMax": 0, "decimals": 0, "clamp": "yes" } },
-      { "id": "led", "type": "digital-write", "label": "LED (GPIO 2)", "x": 525, "y": 280, "config": { "pin": 2 } },
-      { "id": "got", "type": "debug", "label": "Received", "x": 285, "y": 390, "config": {} }
+      {"id":"button","type":"pin-in","label":"BOOT button (GPIO 0)","x":45,"y":40,"name":"GPIO0","config":{"kind":"button","signal":"level","pin":0,"mode":"change","startup":"change"}},
+      {"id":"send","type":"ble-out","label":"Send to other board","x":285,"y":40,"config":{"link":"pair1"}},
+      {"id":"sent","type":"debug","label":"Sent","x":285,"y":150,"config":{}},
+      {"id":"receive","type":"ble-in","label":"From other board","x":45,"y":280,"config":{"link":"pair1"}},
+      {"id":"invert","type":"scale","label":"Pressed (0) → LED on (1)","x":285,"y":280,"config":{"inMin":0,"inMax":1,"outMin":1,"outMax":0,"decimals":0,"clamp":"yes"}},
+      {"id":"led","type":"pin-out","label":"LED (GPIO 2)","x":525,"y":280,"name":"OUT2","config":{"kind":"led","signal":"on","pin":2,"mode":"level"}},
+      {"id":"got","type":"debug","label":"Received","x":285,"y":390,"config":{}}
     ],
     "edges": [
-      { "from": "button", "to": "send" },
-      { "from": "button", "to": "sent" },
-      { "from": "receive", "to": "invert" },
-      { "from": "invert", "to": "led" },
-      { "from": "receive", "to": "got" }
+      {"from":"button","to":"send"},
+      {"from":"button","to":"sent"},
+      {"from":"receive","to":"invert"},
+      {"from":"invert","to":"led"},
+      {"from":"receive","to":"got"}
+    ],
+    "parts": [
+      {"id":"part1","type":"button","name":"BOOT button (GPIO 0)","pins":{"pin":0},"config":{"pull":"pullup","debounce":30}},
+      {"id":"part2","type":"led","name":"LED (GPIO 2)","pins":{"pin":2},"config":{"active":"high"}}
     ]
   },
   "tests": []

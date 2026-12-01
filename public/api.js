@@ -19,7 +19,7 @@ async function api(url, body, method, fetcher = fetch) {
     });
   } catch {
     throw Error(
-      `Cannot reach the server for ${verb} ${path}. Check that npm start is running and open http://127.0.0.1:3000.`,
+      `Cannot reach the server for ${verb} ${path}. Check that npm start is running and open http://127.0.0.1:3500.`,
     );
   }
   const type = response.headers.get("content-type") || "";

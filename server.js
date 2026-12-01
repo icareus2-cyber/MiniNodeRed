@@ -2,6 +2,13 @@ const express = require("express");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+// Windows: the tools this server starts need System32 (the ESP32 core's build runs
+// cmd), and some PCs' PATH lacks it ("exec: cmd: executable file not found").
+if (process.platform === "win32") {
+  const sys32 = path.join(process.env.SystemRoot || "C:\\Windows", "System32");
+  const dirs = (process.env.PATH || "").split(";").map((d) => d.replace(/[\\/]+$/, "").toLowerCase());
+  if (!dirs.includes(sys32.toLowerCase())) process.env.PATH = `${sys32};${process.env.PATH || ""}`;
+}
 const {
   validate,
   analyze,
@@ -9,12 +16,15 @@ const {
   brokerReason,
   LIMITS,
   expandCustom,
+  upgrade,
+  upgradeForSave,
 } = require("./lib/flow");
 const ota = require("./lib/ota");
 const brokerfw = require("./lib/brokerfw");
 const chipcheck = require("./lib/chipcheck");
 const { mqttCommand } = require("./lib/terminal");
 const { catalog, RESERVED } = require("./lib/nodes");
+const { partCatalog } = require("./lib/parts");
 const {
   boards,
   parseSize,
@@ -22,18 +32,23 @@ const {
   uploadFailure,
 } = require("./lib/boards");
 const { openStore } = require("./lib/store");
-const { setupAuth } = require("./lib/auth");
+const { setupAuth, proxied, loopback } = require("./lib/auth");
 const webfw = require("./lib/webfw");
 const { matches } = require("./lib/runtime");
 const { SimGroup } = require("./lib/simgroup");
 const { validateTest, runTest } = require("./lib/testrunner");
 const { verifyBoard, brokerLoopback } = require("./lib/verify");
+const { checkResources, resourceLines } = require("./lib/resources");
 const { diagnoseRemote } = require("./lib/diagnose");
 const { LocalSerialMonitor } = require("./lib/serial");
 const png = require("./lib/png");
 const { BuildProgress, noise } = require("./lib/progress");
 const amebafw = require("./lib/amebafw");
 const picofw = require("./lib/picofw");
+const linuxDeploy = require("./lib/linuxdeploy");
+const remoteInstaller = require("./lib/remoteinstaller");
+const mfManager = require("./lib/mfmanager");
+const { remoteInstallerLink } = require("./public/remoteinstaller");
 const app = express();
 const dbPath = process.env.DB_PATH || "data/microflow.sqlite";
 if (dbPath !== ":memory:")
@@ -120,6 +135,7 @@ let busy = null; // "compile" | "upload" while Arduino CLI runs
 app.get("/api/catalog", (req, res) =>
   res.json({
     nodes: catalog(),
+    parts: partCatalog(), // peripheral part types (lib/parts.js)
     boards: publicBoards(),
     limits: LIMITS,
     reserved: [...RESERVED], // names a node's variable name may not take
@@ -216,14 +232,24 @@ const canWrite = (req, flowId) => {
       { status: 403 },
     );
 };
+// A saved flow as the IDE opens it: one saved before the peripheral split comes
+// with its hardware nodes converted (the next save stores that). A flow that
+// no longer passes today's checks opens as it was, so it can still be fixed.
+function opened(flow) {
+  try {
+    return upgrade(structuredClone(flow));
+  } catch {
+    return flow;
+  }
+}
 app.get("/api/flows", (req, res) => res.json(store.listFlows(req.user)));
 app.get(
   "/api/flows/:id",
-  route((req) => found(store.getFlow(req.params.id, req.user), "Flow")),
+  route((req) => opened(found(store.getFlow(req.params.id, req.user), "Flow"))),
 );
 app.post(
   "/api/flows",
-  route((req) => store.saveFlow(validate(req.body), req.user)),
+  route((req) => store.saveFlow(upgradeForSave(req.body), req.user)),
 );
 // Shared examples (admin): every user sees the flow and can save a copy of it.
 app.post(
@@ -276,30 +302,48 @@ app.get(
 // ── Example flows (examples/*.json: { description, flow, tests }) ──
 const EXAMPLES = path.join(__dirname, "examples");
 const readExample = (name) => {
-  if (!/^[a-z0-9-]{1,64}$/.test(name)) throw notFound("Example");
+  if (!/^[a-z0-9-]{1,64}$/.test(name) || name === "numbers") throw notFound("Example"); // numbers.json: the list's numbers
   const file = path.join(EXAMPLES, name + ".json");
   if (!fs.existsSync(file)) throw notFound("Example");
   return JSON.parse(fs.readFileSync(file, "utf8"));
 };
 function exampleProblem(flow, board) {
   if (!boards[board] || flow.chips?.length) return null;
+  // Made for a Linux board (Luckfox), or for a microcontroller: the other kind does
+  // not run it (the pins have the same numbers, but not the same meaning).
+  const madeFor = boards[flow.board];
+  const linux = (b) => b?.family === "linux";
+  if (madeFor && linux(madeFor) !== linux(boards[board]))
+    return `Made for ${madeFor.label}.`;
   try {
     return analyze(validate(structuredClone(flow)), board).errors[0] || null;
   } catch (e) {
     return e.message;
   }
 }
+// Each example's fixed number (examples/numbers.json: name → number; board designs as
+// "parts/<name>"), shown as #N in the list so people can name an example in a word.
+// A new example takes the next free number there (test/examples.test.js checks).
+const exampleNumbers = () => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(EXAMPLES, "numbers.json"), "utf8"));
+  } catch {
+    return {};
+  }
+};
 app.get(
   "/api/examples",
-  route((req) =>
-    fs
+  route((req) => {
+    const numbers = exampleNumbers();
+    return fs
       .readdirSync(EXAMPLES)
-      .filter((f) => f.endsWith(".json"))
+      .filter((f) => f.endsWith(".json") && f !== "numbers.json")
       .map((f) => {
         const name = f.slice(0, -5);
         const e = readExample(name);
         return {
           name,
+          number: numbers[name] ?? null,
           title: e.flow.name,
           description: e.description,
           tests: e.tests.length,
@@ -307,8 +351,28 @@ app.get(
           // projects choose a board per chip, so they are not checked).
           problem: exampleProblem(e.flow, req.query.board),
         };
-      }),
-  ),
+      })
+      .sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9));
+  }),
+);
+// Peripheral examples (examples/parts/*.json: { title, description, parts }):
+// board designs, only parts. The IDE adds them to the board on screen, each on
+// its pin when that pin is free and suits the board, else on a free one.
+const PART_EXAMPLES = path.join(EXAMPLES, "parts");
+app.get(
+  "/api/part-examples",
+  route(() => {
+    const numbers = exampleNumbers();
+    return fs
+      .readdirSync(PART_EXAMPLES)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => {
+        const e = JSON.parse(fs.readFileSync(path.join(PART_EXAMPLES, f), "utf8"));
+        const name = f.slice(0, -5);
+        return { name, number: numbers["parts/" + name] ?? null, title: e.title, description: e.description, parts: e.parts };
+      })
+      .sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9));
+  }),
 );
 // One example as it is (guests keep it in their browser instead of saving it).
 app.get(
@@ -320,7 +384,7 @@ app.post(
   "/api/examples/:name",
   route((req) => {
     const example = readExample(req.params.name);
-    const flow = store.saveFlow(validate(structuredClone(example.flow)), req.user);
+    const flow = store.saveFlow(upgradeForSave(structuredClone(example.flow)), req.user);
     for (const test of example.tests)
       store.saveTest(flow.id, validateTest(test));
     return flow;
@@ -550,8 +614,11 @@ app.post(
       throw Object.assign(Error("Not the address of a Camera picture."), {
         status: 400,
       });
+    // A PNG, or a JPEG from a camera set to Colour JPEG (saved as .jpg).
     const head = png.info(picture);
-    if (!head) throw Error("The picture is not a PNG file.");
+    const jpeg = !head && png.jpegInfo(picture);
+    if (!head && !jpeg) throw Error("The picture is not a PNG or JPEG file.");
+    const ext = head ? ".png" : ".jpg";
     fs.mkdirSync(CAPTURES, { recursive: true });
     const base = `${String(req.body?.label || "camera")
       .replace(/[^A-Za-z0-9_-]+/g, "_")
@@ -559,20 +626,41 @@ app.post(
         0,
         40,
       )}-${new Date().toISOString().replace(/[:T]/g, "-").replace(/\..+/, "")}`;
-    let name = base + ".png";
+    let name = base + ext;
     for (let k = 2; fs.existsSync(path.join(CAPTURES, name)); k++)
-      name = `${base}-${k}.png`;
+      name = `${base}-${k}${ext}`;
     fs.writeFileSync(path.join(CAPTURES, name), picture);
-    return { name, bytes: picture.length, ...head, folder: CAPTURES };
+    return { name, bytes: picture.length, ...(head || jpeg), folder: CAPTURES };
+  }),
+);
+// A picture the board sent over USB serial (JPEG, put together and checked by the
+// IDE, public/usbpics.js): saved beside the others in captures/.
+app.post(
+  "/api/camera/usb",
+  express.raw({ type: "image/jpeg", limit: "8mb" }),
+  route((req) => {
+    const picture = req.body;
+    if (!Buffer.isBuffer(picture) || picture.length < 4 || picture[0] !== 0xff || picture[1] !== 0xd8)
+      throw Object.assign(Error("The picture is not a JPEG file."), { status: 400 });
+    fs.mkdirSync(CAPTURES, { recursive: true });
+    const base = `${String(req.query.label || "camera")
+      .replace(/[^A-Za-z0-9_-]+/g, "_")
+      .slice(0, 40)}-${new Date().toISOString().replace(/[:T]/g, "-").replace(/\..+/, "")}`;
+    let name = base + ".jpg";
+    for (let k = 2; fs.existsSync(path.join(CAPTURES, name)); k++)
+      name = `${base}-${k}.jpg`;
+    fs.writeFileSync(path.join(CAPTURES, name), picture);
+    const size = (key) => Math.max(0, Math.min(10000, Number(req.query[key]) || 0));
+    return { name, bytes: picture.length, width: size("width"), height: size("height"), folder: CAPTURES };
   }),
 );
 // A saved picture.
 app.get("/api/camera/file/:name", (req, res) => {
   const name = req.params.name;
   const file = path.join(CAPTURES, name);
-  if (!/^[A-Za-z0-9_-]+\.png$/.test(name) || !fs.existsSync(file))
+  if (!/^[A-Za-z0-9_-]+\.(png|jpg)$/.test(name) || !fs.existsSync(file))
     return res.status(404).type("text").send("no such picture");
-  res.type("png").sendFile(file);
+  res.type(name.endsWith(".jpg") ? "jpeg" : "png").sendFile(file);
 });
 app.post(
   "/api/runtime/start",
@@ -605,14 +693,33 @@ const simBody = express.text({ type: () => true, limit: "16kb" });
 const simJson = (res, code, text) => {
   res.status(code).type("application/json").send(text);
 };
-// The board's own page, served for the simulator (it uses relative URLs).
-app.get(
-  "/sim/",
-  route((req, res) => {
+// The board's own page and Web page nodes, served for the simulator under /sim
+// (they use relative URLs, so api/… and camera/… land on the routes below).
+app.get(/^\/sim(\/[A-Za-z0-9_.\/-]*)?$/, (req, res, next) => {
+  const path = req.path.slice(4) || "/";
+  if (/^\/(api|terminal|camera)(\/|$)/.test(path)) return next();
+  try {
     runtime.webAll(); // throws unless a host simulation runs
-    res.type("html").send(webfw.page(webfw.ins(runtime.flow.nodes)));
-  }),
-);
+  } catch (e) {
+    return next(e);
+  }
+  // /sim without the slash: relative URLs need /sim/.
+  if (req.path === "/sim") return res.redirect(302, "/sim/");
+  const nodes = runtime.flow.nodes;
+  const own = webfw.pages(nodes).find((n) => n.config.path === path);
+  if (own)
+    return res.type("html").set("Cache-Control", "no-store").send(own.config.html);
+  if (path === webfw.builtinPath(nodes))
+    return res.type("html").send(webfw.page(webfw.ins(nodes)));
+  res.status(404).type("text").send("No Web page node at " + path);
+});
+// A Camera node's latest picture, at the same address as on the board.
+app.get("/sim/camera/:file", (req, res) => {
+  // (.jpg as on the board; the simulator's picture is a PNG, which browsers show either way)
+  const picture = runtime.stills.get(req.params.file.replace(/\.(png|jpg)$/, ""));
+  if (!picture) return res.status(404).type("text").send("no picture yet");
+  res.set("Cache-Control", "no-store").type("png").send(picture);
+});
 app.get(
   ["/sim/api", "/sim/api/"],
   route((req, res) => simJson(res, 200, runtime.webAll())),
@@ -778,15 +885,17 @@ app.post(
 );
 app.post(
   "/api/validate",
-  route((req) => validate(req.body)),
+  route((req) => upgrade(req.body)),
 );
 app.post(
   "/api/analyze",
   route((req) => analyze(req.body.flow, req.body.board)),
 );
 const CLI_TIMEOUT = Number(process.env.ARDUINO_CLI_TIMEOUT) || 300000;
-// ARDUINO_CLI wins; otherwise use the copy bundled with Arduino IDE 2 if present,
-// falling back to arduino-cli on PATH.
+// ARDUINO_CLI wins; otherwise use the copy bundled with Arduino IDE 2, or the
+// standalone Arduino CLI's install folder (winget / its MSI: found even when this
+// terminal started before the install added it to PATH), falling back to
+// arduino-cli on PATH.
 function findCli() {
   if (process.env.ARDUINO_CLI) return process.env.ARDUINO_CLI;
   const bundled = "resources/app/lib/backend/resources/arduino-cli";
@@ -799,7 +908,10 @@ function findCli() {
             path.join(process.env.LOCALAPPDATA, "Programs"),
         ]
           .filter(Boolean)
-          .map((dir) => path.join(dir, "Arduino IDE", bundled + ".exe"))
+          .flatMap((dir) => [
+            path.join(dir, "Arduino IDE", bundled + ".exe"),
+            path.join(dir, "Arduino CLI", "arduino-cli.exe"),
+          ])
       : process.platform === "darwin"
         ? [
             "/Applications/Arduino IDE.app/Contents/Resources/app/lib/backend/resources/arduino-cli",
@@ -817,10 +929,11 @@ function deviceIdClash(settings) {
   if (!other || other === settings.board) return null;
   return `Device ID ${settings.deviceId} already belongs to another board (${boards[other]?.label || other}, last seen ${new Date(seen.last_seen).toLocaleString()}). Two boards with one ID disconnect each other on the broker: leave Device ID blank for an automatic, unique ID, or choose a new one.`;
 }
-// Every failed USB upload reminds the user that another program may hold the port.
+// Every failed USB upload reminds the user that the port may still be held (usually
+// by the USB driver after Microflow's own earlier connection: unplug and replug).
 function withPortHint(message, port) {
-  if (/in use by another program/.test(message)) return message;
-  return `${message}\n\nReminder: ${port} may be in use by another program (Arduino IDE Serial Monitor, PuTTY, a browser tab using Web Serial, or another Microflow window). Close it and try again.`;
+  if (/ is in use/.test(message)) return message;
+  return `${message}\n\nReminder: if ${port} seems busy, it is usually Microflow's own earlier connection still held by the USB driver: unplug the board, plug it back in, and try again. If not, close any other program using ${port} (Arduino IDE Serial Monitor, PuTTY, another Microflow window).`;
 }
 // Arduino CLI's data folder (where the board cores and their tools are).
 let arduinoData;
@@ -864,7 +977,7 @@ async function uploadPreflight(port, boardId) {
     throw Object.assign(e, { stage: "board" }); // the upload window explains it
   }
   if (r.chip)
-    emit("build", `Found an ${r.chip} on ${port}: it matches ${board.label}.\n`);
+    emit("build", `Found an ${r.memory || r.chip} on ${port}: it matches ${board.label}.\n`);
   for (const note of r.notes) emit("build", `⚠ ${note}\n`);
   return r;
 }
@@ -892,7 +1005,7 @@ async function checkPort(path) {
     return {
       path,
       state: "busy",
-      message: `${path} is in use by another program right now (${error.message.replace(/^Opening [^:]+: /, "")}). Close Arduino IDE's Serial Monitor, PuTTY, or a browser tab connected with Web Serial, then upload again.`,
+      message: `${chipcheck.portBusy(path)} (${error.message.replace(/^Opening [^:]+: /, "")})`,
     };
   await new Promise((resolve) => probe.close(() => resolve()));
   return {
@@ -1043,6 +1156,18 @@ app.get("/api/version", (req, res) => {
   const disk = codeHash();
   res.json({ loaded: CODE_LOADED, disk, stale: disk !== CODE_LOADED, restart: RESTART_NEEDED });
 });
+// Never flash the placeholder host: the board would silently fail to reach MQTT.
+function checkBrokerHost(flow, settings) {
+  const reason = brokerReason(flow, settings);
+  if (!reason || String(settings.host || "").trim()) return;
+  const lan = lanAddress();
+  throw Object.assign(
+    Error(
+      `Firmware broker host is empty. The upload method does not matter (USB too): ${reason}, so once the firmware runs, the board connects to an MQTT broker, and that address is built into the firmware. Enter the Firmware broker host in the Device panel: test.mosquitto.org (public test broker) or ${lan ? `${lan} (this PC)` : "this PC's LAN IP"} if a broker runs here.${/^Debug|^Remote/.test(reason) ? " For firmware without MQTT, choose Release and untick Remote update." : ""}`,
+    ),
+    { stage: "settings", lan },
+  );
+}
 async function compile(flow, rawSettings, progress, guest = false) {
   if (codeHash() !== CODE_LOADED)
     throw Object.assign(Error(RESTART_NEEDED), { status: 409 });
@@ -1051,29 +1176,42 @@ async function compile(flow, rawSettings, progress, guest = false) {
   const settings = guest
     ? { ...rawSettings, ota: false, otaKeys: undefined }
     : { ...rawSettings, otaKeys: ota.projectKeys(store) };
-  // Never flash the placeholder host: the board would silently fail to reach MQTT.
-  const reason = brokerReason(flow, settings);
-  if (reason && !String(settings.host || "").trim()) {
-    const lan = lanAddress();
-    throw Object.assign(
-      Error(
-        `Firmware broker host is empty. The upload method does not matter (USB too): ${reason}, so once the firmware runs, the board connects to an MQTT broker, and that address is built into the firmware. Enter the Firmware broker host in the Device panel: test.mosquitto.org (public test broker) or ${lan ? `${lan} (this PC)` : "this PC's LAN IP"} if a broker runs here.${/^Debug|^Remote/.test(reason) ? " For firmware without MQTT, choose Release and untick Remote update." : ""}`,
-      ),
-      { stage: "settings", lan },
-    );
-  }
+  checkBrokerHost(flow, settings);
   const fw = build(flow, settings);
   await ensureCore(fw.fqbn);
   await ensureLibraries(fw.libraries);
-  return {
-    ...fw,
-    ...(await compileSketch(settings.board, "microflow", fw, progress)),
-  };
+  try {
+    return {
+      ...fw,
+      ...(await compileSketch(settings.board, "microflow", fw, progress)),
+    };
+  } catch (e) {
+    // Dev mode (lib/devfw.js) adds about 17 KB. When the program does not fit with it
+    // (a full 1.25 MB slot on 8 MB boards), build it once more without dev mode.
+    if (!fw.features.dev || !/text section exceeds|Sketch too big|\(1\d\d%\) of program storage/i.test(e.message)) throw e;
+    emit("build", "The program does not fit with dev mode (about 17 KB). Building again without it: the dev commands will not be on this board. A board with 16 MB flash (N16R8) has room for both.\n");
+    const lean = build(flow, { ...settings, devMode: false });
+    return {
+      ...lean,
+      devDropped: true,
+      ...(await compileSketch(settings.board, "microflow", lean, progress)),
+    };
+  }
 }
 // Board packages Microflow installs itself on first use: Realtek's core for the BW16
 // (RTL8720DN) and Earle Philhower's core for the Raspberry Pi Pico boards. The ESP8266 /
 // ESP32 cores are installed with Arduino IDE / CLI as before.
 const EXTRA_CORES = [
+  {
+    core: "esp32:esp32",
+    url: "https://espressif.github.io/arduino-esp32/package_esp32_index.json",
+    note: "Espressif's ESP32 Arduino core (first time only: a few hundred MB, several minutes)",
+  },
+  {
+    core: "esp8266:esp8266",
+    url: "https://arduino.esp8266.com/stable/package_esp8266com_index.json",
+    note: "the ESP8266 Arduino core (first time only: about 150 MB, a few minutes)",
+  },
   {
     core: amebafw.CORE,
     url: amebafw.INDEX_URL,
@@ -1408,10 +1546,14 @@ app.post(
       );
       progress.finish(true);
       if (!req.guest) record(req, "compile", fw, true, null, fw.size);
+      // What it needs from the chip (as checked before an upload).
+      const resources = checkResources(fw, validate(req.body.flow), req.body.settings || {});
+      emit("build", `Resources:\n${resourceLines(resources).map((l) => "  " + l).join("\n")}\n`);
       return {
         ok: true,
         build: fw.build,
         size: fw.size,
+        resources,
         warnings: fw.warnings,
         // download: the image to flash yourself (always for guests, who cannot upload).
         firmware:
@@ -1425,6 +1567,122 @@ app.post(
     }
   }),
 );
+// Linux board (Luckfox) setup, once, with its password: SSH key, Node.js, runtime
+// service (lib/linuxdeploy.js). The password is used for this request only.
+app.post(
+  "/api/linux/setup",
+  exclusive("setup", async (req) => {
+    if (req.guest) throw Error("Guests cannot set up boards on this server's network.");
+    const { host, user, password } = req.body || {};
+    emit("build", `Setting up the Linux board ${user || "pico"}@${host} for Microflow…\n`);
+    try {
+      const r = await linuxDeploy.setup({ host, user: user || "pico", password }, (line) => emit("build", line + "\n"));
+      return { ok: r.ok, version: r.version, status: r.status };
+    } catch (e) {
+      emit("build", `✗ Setup stopped: ${e.message}\n`);
+      throw e;
+    }
+  }),
+);
+app.post(
+  "/api/linux/status",
+  route(async (req) => {
+    const { host } = req.body || {};
+    linuxDeploy.checkTarget({ host, user: "pico" });
+    try {
+      return { ok: true, status: await linuxDeploy.status(host) };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  }),
+);
+// ── Remote Installer on this PC (lib/remoteinstaller.js): open / close, its path ──
+// It opens a window on this PC, so only someone using Microflow on this PC (not a
+// guest, not through a proxy) may open or close it; changing its path needs an admin.
+const RI_PATH = "remoteInstaller.path";
+function riLocal(req) {
+  if (req.guest || proxied(req) || !loopback(req))
+    throw Object.assign(
+      Error("Remote Installer opens on the PC that runs Microflow: use Microflow on that PC (http://localhost:3500)."),
+      { status: 403 },
+    );
+}
+const riState = async () => {
+  const saved = store.getSettings()[RI_PATH] || "";
+  const found = remoteInstaller.find(saved);
+  return { path: found.path, kind: found.kind, saved, tried: found.tried, running: await remoteInstaller.running() };
+};
+app.get("/api/remote-installer", route(async (req) => (riLocal(req), riState())));
+app.post(
+  "/api/remote-installer/path",
+  route(async (req) => {
+    riLocal(req);
+    if (!req.openMode && !req.user?.admin)
+      throw Object.assign(Error("Only an admin can change where Remote Installer is."), { status: 403 });
+    const p = String(req.body?.path || "").trim();
+    store.saveSettings({ [RI_PATH]: p ? remoteInstaller.checkPath(p).path : "" }); // empty: back to the default places
+    return riState();
+  }),
+);
+app.post(
+  "/api/remote-installer/open",
+  route(async (req) => {
+    riLocal(req);
+    const state = await riState();
+    if (!state.path)
+      throw Object.assign(Error(`Remote Installer was not found (looked in: ${state.tried.join(", ")}). Set its path.`), { status: 404, notFound: true });
+    // A board to fill in (Luckfox upload dialog): the same link as the browser's.
+    const { host, user } = req.body || {};
+    const link = host ? remoteInstallerLink({ host, user }) : null;
+    const pid = await remoteInstaller.open(state, link);
+    emit("build", `Remote Installer opened (${state.path})${link ? ` with ${host}` : ""}\n`);
+    return { ...state, pid, link };
+  }),
+);
+app.post(
+  "/api/remote-installer/close",
+  route(async (req) => {
+    riLocal(req);
+    const r = await remoteInstaller.close({ force: req.body?.force === true });
+    return { ...r, ...(await riState()) };
+  }),
+);
+// ── Microflow Manager (lib/mfmanager.js): Remote Installer's Microflow-only app ──
+// Its build is found beside Remote Installer's program. Installing, opening and closing
+// work on this PC only (as above); the download is for any signed-in user, to put it
+// on another Windows PC.
+const mfmState = () => mfManager.state(remoteInstaller.find(store.getSettings()[RI_PATH] || ""));
+app.get("/api/microflow-manager", route(async (req) => (riLocal(req), mfmState())));
+for (const [name, act] of Object.entries({
+  install: async () => {
+    const to = await mfManager.install(remoteInstaller.find(store.getSettings()[RI_PATH] || ""));
+    emit("build", `Microflow Manager installed: ${to} (Start menu: Microflow Manager)\n`);
+  },
+  remove: () => mfManager.remove(),
+  open: () => mfManager.open(remoteInstaller.find(store.getSettings()[RI_PATH] || "")),
+}))
+  app.post(
+    `/api/microflow-manager/${name}`,
+    route(async (req) => {
+      riLocal(req);
+      await act();
+      return mfmState();
+    }),
+  );
+app.post(
+  "/api/microflow-manager/close",
+  route(async (req) => {
+    riLocal(req);
+    const r = await mfManager.close({ force: req.body?.force === true });
+    return { ...r, ...(await mfmState()) };
+  }),
+);
+app.get("/api/microflow-manager/download", (req, res) => {
+  if (req.guest) return res.status(403).type("text").send("Sign in to download Microflow Manager.");
+  const src = mfManager.source(remoteInstaller.find(store.getSettings()[RI_PATH] || ""));
+  if (!src.path) return res.status(404).type("text").send("MicroflowManager.exe was not found: build it with build.ps1 in the remote-installer folder.");
+  res.download(src.path, mfManager.EXE);
+});
 // Upload methods: "usb" (serial cable), "mqtt" (through the broker, no open ports,
 // encrypted) and "lan" (ArduinoOTA push on the local network).
 app.post(
@@ -1433,6 +1691,30 @@ app.post(
     const settings = req.body.settings || {};
     const method = req.body.method || "usb";
     const target = req.body.target || {};
+    // A Linux board (Luckfox): the flow itself goes over SSH, nothing is compiled.
+    if (method === "ssh") {
+      if (req.guest) throw Error("Guests cannot upload to boards on this server's network.");
+      if (boards[settings.board]?.family !== "linux") throw Error("SSH upload is for Linux boards (Luckfox).");
+      const flow = validate(req.body.flow);
+      const report = analyze(structuredClone(flow), settings.board);
+      if (report.errors.length)
+        throw Object.assign(Error(`Not uploaded: ${report.errors.join(" ")}`), { stage: "settings" });
+      emit("build", `Sending flow “${flow.name || "flow"}” to ${target.user || "pico"}@${target.host} over SSH…\n`);
+      const r = await linuxDeploy.deploy(
+        {
+          host: target.host,
+          user: target.user || "pico",
+          flow,
+          broker: req.body.broker,
+          deviceId: settings.deviceId || undefined,
+          name: flow.name,
+        },
+        (line) => emit("build", line + "\n"),
+      );
+      const real = Object.entries(r.status.real || {}).map(([p, u]) => `${p} ${u}`);
+      emit("build", `Running on ${target.host} · real pins: ${real.join(", ") || "none"}\n`);
+      return { ok: true, build: "linux-" + r.version, board: settings.board, linux: r.status };
+    }
     if (!["usb", "mqtt", "lan"].includes(method))
       throw Error("Unknown upload method.");
     if (method !== "usb" && ["ameba", "rp2040"].includes(boards[settings.board]?.family))
@@ -1452,10 +1734,19 @@ app.post(
     if (method === "mqtt" && !req.body.broker?.url)
       throw Error("Enter the Broker URL.");
     const flow = validate(req.body.flow);
-    build(flow, settings); // fail fast on validation before touching the board
+    // Fail fast on validation and settings before touching the board.
+    checkBrokerHost(flow, settings);
+    build(flow, settings);
+    // The board version the module needs (Freenove N8R8 / N16R8: its flash size).
+    let boardSwitched = null;
+    let pre = null; // the chip on the port (its real flash and PSRAM), USB uploads
     if (method === "usb") {
       await serialMonitor.disconnect();
-      await uploadPreflight(port, settings.board); // before compiling
+      pre = await uploadPreflight(port, settings.board); // before compiling
+      if (pre?.switchTo) {
+        emit("build", `${pre.switchNote}\n`);
+        settings.board = boardSwitched = pre.switchTo;
+      }
     }
     let fw;
     const where =
@@ -1465,11 +1756,33 @@ app.post(
           ? "mqtt:" + target.deviceId
           : "lan:" + target.ip;
     const progressBar = buildProgress("upload", settings, method);
+    let resources;
     try {
-      fw = await compile(flow, settings, progressBar);
+      // A build that fails (core install, compiler, build folder) never reached the
+      // port: say so (the upload window then does not blame the port).
+      fw = await compile(flow, settings, progressBar).catch((e) => {
+        throw e.stage || e.status ? e : Object.assign(e, { stage: "compile" });
+      });
       try {
         progressBar.appBytes = fs.statSync(fw.bin).size;
       } catch {}
+      // Before anything is sent: does the build fit the chip? (lib/resources.js) Over
+      // USB with the module's real PSRAM, as esptool measured it.
+      resources = checkResources(fw, flow, settings, pre || {});
+      emit(
+        "build",
+        `Resources (checked before uploading):\n${resourceLines(resources).map((l) => "  " + l).join("\n")}\n`,
+      );
+      if (!resources.ok)
+        throw Object.assign(
+          Error(
+            `Not uploaded, the board keeps its program: ${resources.items
+              .filter((i) => i.level === "fail")
+              .map((i) => `${i.name}: ${i.text}`)
+              .join("; ")}`,
+          ),
+          { stage: "resources", resources },
+        );
       if (method === "usb") {
         emit("build", `Uploading to ${port}…\n`);
         let output;
@@ -1602,6 +1915,9 @@ app.post(
         port: method === "usb" ? port : null,
         build: fw.build,
         size: fw.size,
+        resources,
+        // The board version used instead of the Device panel's (its module's flash).
+        board: boardSwitched,
         warnings: fw.warnings,
         features: fw.features,
       };
@@ -1637,12 +1953,13 @@ app.use((err, req, res, next) =>
           lan: err.lan,
           chip: err.chip,
           fits: err.fits,
+          resources: err.resources,
         })
     : res.status(err.status || 400).json({ error: err.message }),
 );
 const stop = () => runtime.stop();
 if (require.main === module) {
-  const port = Number(process.env.PORT) || 3000;
+  const port = Number(process.env.PORT) || 3500;
   app.listen(port, "127.0.0.1", () =>
     console.log(`Microflow → http://127.0.0.1:${port}`),
   );

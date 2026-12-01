@@ -70,9 +70,9 @@ function editor({
     Date,
     flow: {
       nodes: [
-        { id: "btn", type: "gpio-watch", config: { pin: 4, pull: "pullup" } },
-        { id: "raw", type: "digital-read", config: { pin: 5, pull: "none" } },
-        { id: "knob", type: "analog-in", config: { pin: 34 } },
+        { id: "btn", type: "gpio-watch", config: { pin: 4, pull: "pullup", io: "sim" } },
+        { id: "raw", type: "digital-read", config: { pin: 5, pull: "none", io: "sim" } },
+        { id: "knob", type: "analog-in", config: { pin: 34, io: "sim" } },
         { id: "led", type: "digital-write", config: { pin: 2 } },
         { id: "dim", type: "pwm-write", config: { pin: 13 } },
         {
@@ -178,11 +178,11 @@ test("starting emulation clears overrides and lists the flow's input pins", asyn
 test("emulation refuses boards without it and unconnected ports", async () => {
   await assert.rejects(
     editor({ connected: false }).ctx.startEmulation(),
-    /Connect the board's serial port/,
+    /Connect the board first: its serial port, or Connect LAN/,
   );
   await assert.rejects(
     editor({ chip: { emu: undefined } }).ctx.startEmulation(),
-    /no PC input emulation/,
+    /no test channel/,
   );
 });
 test("pins are set and released over serial; triggers use send", async () => {
@@ -252,15 +252,15 @@ test("Start Real Simulation checks the link and the board, then starts", async (
       "✓ Serial port connected",
       "✓ Baud rate",
       "✓ Device answers (handshake)",
-      "✓ Firmware supports PC inputs",
+      "✓ Firmware has the PC test channel",
       "✓ Board runs this flow",
       "✓ Commands reach the board",
-      "✓ PC inputs active",
+      "✓ Running on the board",
     ],
   );
   assert.match(steps[2], /device esp-a · build b1/);
-  assert.match(steps[6], /3 input pins ready/);
-  assert.match(note, /Real simulation running/);
+  assert.match(steps[6], /3 pin nodes set to I\/O Simulated/);
+  assert.match(note, /Running on the board/);
   assert.equal(ctx.emu.active, true);
   assert.equal(ctx.$("runtimeMode").value, "emulate");
   assert.ok(sent.includes("mf?\n") && sent.includes("emu\n"));
@@ -276,8 +276,8 @@ test("Start Real Simulation stops at the first failing check", async () => {
     ],
     [
       { board: { answers: true, emu: undefined, build: "b1" } },
-      "✗ Firmware supports PC inputs",
-      /tick “PC input emulation \(USB\)”/,
+      "✗ Firmware has the PC test channel",
+      /Upload a Debug build/,
     ],
     [
       { board: { answers: true, emu: 1, build: "b1", replies: false } },
@@ -311,12 +311,12 @@ test("emulating: yellow boxes, controls on the boxes, sensors from the PC", asyn
     id: "temp",
     type: "input-device",
     label: "Temp",
-    config: { device: "temp", sensor: "dht22", pin: 15 },
+    config: { device: "temp", sensor: "dht22", pin: 15, io: "sim" },
   });
   await ctx.startEmulation();
   assert.ok(ctx.document.body.classes.has("emulating"));
   assert.ok(calls.some(([c]) => c === "render"), "boxes redrawn with controls");
-  // GPIO input box: PUSH, SWITCH and REAL; Input device: value, PC, REAL.
+  // Simulated GPIO input: PUSH and SWITCH; Simulated input device: value and PC.
   const box = (id) => {
     const e = ctx.el("div", "flow-node");
     ctx.emuControls(ctx.flow.nodes.find((n) => n.id === id), e);
@@ -324,12 +324,12 @@ test("emulating: yellow boxes, controls on the boxes, sensors from the PC", asyn
   };
   assert.deepEqual(
     box("btn").children.map((c) => c.textContent),
-    ["PUSH", undefined, "REAL"],
+    ["PUSH", undefined], // (Simulated: no REAL)
   );
   assert.equal(box("knob").children[0].type, "range");
   assert.deepEqual(
     box("temp").children.slice(1).map((c) => c.textContent),
-    ["PC", "REAL"],
+    ["PC"],
   );
   assert.equal(box("led"), undefined, "outputs have no controls (they show the board)");
   await ctx.emuDevice("temp", "23.4");
@@ -370,6 +370,7 @@ test("firmware: input devices take the PC's value in emulation builds only", () 
   assert.match(emu, /if \(mfEmuOn\[0\]\) node0\(mfEmuVal\[0\]\);/);
   assert.match(emu, /if \(a == "node"\)/);
   assert.match(emu, /emu node <node id> <value\|off>/);
-  const plainBuild = build(flow, s).source;
-  assert.doesNotMatch(plainBuild, /mfEmuOn/);
+  // Every debug build can take the PC's values; release builds never.
+  assert.match(build(flow, s).source, /if \(mfEmuOn\[0\]\)/);
+  assert.doesNotMatch(build(flow, { ...s, profile: "release" }).source, /mfEmuOn/);
 });
