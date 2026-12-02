@@ -1691,11 +1691,34 @@ async function uploadArea(compact = false) {
       return;
     }
     const request = { ...base, settings: settings(), method, broker: broker() };
-    // Connected in the Test window: that pane's COM port, when the Device panel has none.
-    if (method === "usb" && !request.settings.serialPort && typeof testWinCom === "function")
-      request.settings.serialPort = testWinCom(chipAt) || "";
+    // Connected in the Test window: that pane's COM port, when the Device panel has none
+    // (found from the port it has open, so it is not asked for again). This chip then
+    // remembers it in the Device panel.
+    let preLent = null;
+    if (method === "usb" && !request.settings.serialPort && typeof testWinComForUpload === "function") {
+      const found = await testWinComForUpload(chipAt);
+      preLent = found.lent;
+      if (found.com) {
+        request.settings.serialPort = found.com;
+        if (currentChipId() === chipAt) {
+          $("serialPort").value = found.com;
+          if (typeof storeChipSettings === "function") storeChipSettings();
+          saveSettings();
+        }
+      } else if (preLent) {
+        testWinAfterUpload(chipAt, preLent); // not found: the pane gets its port back
+        preLent = null;
+      }
+    }
     if (method === "usb" && !request.settings.serialPort)
-      throw Object.assign(Error("Enter the board’s serial port first."), { portMissing: true });
+      throw Object.assign(
+        Error(
+          typeof testWinOpen === "function" && testWin.panes.some((p) => p.chip.id === chipAt && p.mon.port)
+            ? "This chip's pane is connected, but Microflow cannot tell which COM port it is (another board alike is plugged in). Choose it once in the Device panel (Serial port): this chip remembers it."
+            : "Enter the board’s serial port first.",
+        ),
+        { portMissing: true },
+      );
     if (method === "mqtt") request.target = { deviceId: idInput.value.trim() };
     if (method === "lan")
       request.target = {
@@ -1719,7 +1742,7 @@ async function uploadArea(compact = false) {
     try {
       if (method === "usb" && browserSerial.port)
         await browserSerial.disconnect();
-      if (method === "usb" && typeof testWinTakePort === "function") lent = await testWinTakePort(chipAt);
+      if (method === "usb" && typeof testWinTakePort === "function") lent = preLent || (await testWinTakePort(chipAt));
       failure.hidden = true;
       let r;
       try {

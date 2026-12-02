@@ -159,3 +159,81 @@ test("two-chip MQTT loopback: both chips build; on the PC each gets its own ping
     sims.stop();
   }
 });
+
+// #53: ESP-NOW remote control — BOOT on one board steps the other's RGB LED colour.
+const remote = require("../examples/esp32s3-two-chip-espnow-remote.json");
+test("ESP-NOW remote: both chips build without MQTT on channel 1; on the PC a BOOT press reaches the other chip and its colour comes back", async () => {
+  const p = validate(structuredClone(remote.flow));
+  assert.equal(p.mqtt, false);
+  assert.deepEqual(p.chips.map((c) => [c.board, c.deviceId]), [["esp32s3", "s3r-1"], ["esp32s3", "s3r-2"]]);
+  for (const n of p.nodes.filter((n) => n.type === "mqtt-in" || n.type === "mqtt-out"))
+    assert.deepEqual([n.config.protocol, n.config.channel], ["espnow", 1], n.id);
+  for (const c of p.chips) {
+    const flow = partOf(p, c.id);
+    assert.deepEqual(analyze(structuredClone(flow), c.board).errors, [], c.name);
+    const fw = build(flow, { board: c.board, mqtt: false, deviceId: c.deviceId, profile: "debug" });
+    assert.equal(fw.features.net, false, "no broker");
+    assert.match(fw.source, /esp_wifi_set_channel\(1, WIFI_SECOND_CHAN_NONE\)/);
+    const k = c.id.slice(1);
+    // Listens on its own topics, sends on the other chip's.
+    assert.match(fw.source, new RegExp(`remote/to${k}/press`));
+    assert.match(fw.source, new RegExp(`remote/to${3 - k}/press`));
+    assert.ok(fw.libraries.includes("Adafruit NeoPixel"), "the onboard RGB LED");
+  }
+  const events = [];
+  const sims = new SimGroup((kind, message, extra = {}) => events.push({ kind, message, ...extra }));
+  sims.start({ mode: "host", chip: "c1", chips: p.chips.map((c) => ({ chip: c.id, name: c.name, deviceId: c.deviceId, flow: partOf(p, c.id) })) });
+  try {
+    await wait(50);
+    sims.setPin(0, 0, "c1"); // BOOT pressed on chip 1 (pull-up: pressed reads 0)
+    await wait(150);
+    assert.ok(events.some((e) => e.kind === "debug" && /Chip 2 · Remote · My LED/.test(e.message)), events.map((e) => e.message).join("\n"));
+    assert.ok(events.some((e) => e.kind === "debug" && /Chip 1 · Remote · Other board's LED/.test(e.message)));
+    // Nothing pressed on chip 2: chip 1's LED is not stepped.
+    assert.ok(!events.some((e) => e.kind === "debug" && /Chip 1 · Remote · My LED/.test(e.message)));
+    assert.ok(!events.some((e) => e.kind === "warning" && /listens to/.test(e.message)), "every ESP-NOW in hears an out");
+  } finally {
+    sims.stop();
+  }
+});
+
+// #54: a JSON message out by ESP-NOW, back by ESP-NOW and by MQTT, compared on chip 1.
+const jsonlab = require("../examples/esp32s3-two-chip-espnow-mqtt-json.json");
+test("JSON over ESP-NOW, returned by ESP-NOW and MQTT: both chips build; on the PC both returns reach chip 1's comparison", async () => {
+  const p = validate(structuredClone(jsonlab.flow));
+  assert.deepEqual(p.chips.map((c) => [c.board, c.deviceId]), [["esp32s3", "s3j-sender"], ["esp32s3", "s3j-relay"]]);
+  const proto = (id) => p.nodes.find((n) => n.id === id).config.protocol;
+  assert.deepEqual(["msgOut", "inMsg", "viaNow", "nowBack"].map(proto), ["espnow", "espnow", "espnow", "espnow"]);
+  assert.deepEqual(["viaMqtt", "mqttBack", "statsOut"].map(proto), ["mqtt", "mqtt", "mqtt"]);
+  for (const c of p.chips) {
+    const flow = partOf(p, c.id);
+    assert.deepEqual(analyze(structuredClone(flow), c.board).errors, [], c.name);
+    const fw = build(flow, { board: c.board, ssid: "net", password: "pw", host: "192.168.1.10", deviceId: c.deviceId, profile: "debug" });
+    assert.equal(fw.features.net, true, "MQTT for the return path");
+    assert.match(fw.source, /esp_now_init/);
+    assert.match(fw.source, /ESP-NOW uses the router's channel/, "both chips on the router's channel");
+  }
+  // Chip 1's two nodes share the copies of what was sent (declared once).
+  const one = build(partOf(p, "c1"), { board: "esp32s3", ssid: "n", host: "h", deviceId: "s3j-sender" }).source;
+  assert.match(one, /namespace mfShared \{[\s\S]*String sentBody\[16\];[\s\S]*?\n\}/);
+  assert.equal((one.match(/^String sentBody\[16\];$/gm) || []).length, 1);
+  // The largest reply fits an ESP-NOW message (246 bytes with its topic).
+  const body = JSON.stringify({ seq: 99999, t: 4294967295, reading: { temp_c: -24.9, humidity_pct: 45.1, uptime_s: 4294967 }, samples: [4095, 4095, 4095, 4095] });
+  const back = `{"msg":{"body":${body},"sum":65535},"relay":{"rx_ms":4294967295,"count":99999,"sum_ok":false}}`;
+  assert.ok(back.length <= 246 - "jsonlab/to1/now".length, `${back.length} bytes`);
+  const events = [];
+  const sims = new SimGroup((kind, message, extra = {}) => events.push({ kind, message, ...extra }));
+  sims.start({ mode: "host", chip: "c1", chips: p.chips.map((c) => ({ chip: c.id, name: c.name, deviceId: c.deviceId, flow: partOf(p, c.id) })) });
+  try {
+    await wait(50);
+    sims.inject("tick");
+    await wait(250);
+    // In the simulator the C/C++ passes values through: chip 2 hears it and both
+    // returns reach chip 1's comparison (one "Each return" per path).
+    assert.ok(events.some((e) => e.kind === "debug" && /Chip 2 · Relay · Received/.test(e.message)), events.map((e) => e.message).join("\n"));
+    assert.equal(events.filter((e) => e.kind === "debug" && /Chip 1 · Sender · Each return/.test(e.message)).length, 2);
+    assert.ok(!events.some((e) => e.kind === "warning" && /listens to/.test(e.message)), "every Radio in hears a Radio out");
+  } finally {
+    sims.stop();
+  }
+});

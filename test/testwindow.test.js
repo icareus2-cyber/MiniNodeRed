@@ -169,7 +169,7 @@ test("↥ Upload opens the Upload & Test window: chips side by side, program det
   assert.match(area, /if \(!compact\) autoCloseUpload\(area\)/);
   // The pane's own chip and the flow as it is at the click; its Test pane lends the port.
   assert.match(area, /if \(currentChipId\(\) !== chipAt\) showChip\(chipAt\);\n      base\.flow = structuredClone\(chipFlow\(chipAt\)\);/);
-  assert.match(area, /lent = await testWinTakePort\(chipAt\)/);
+  assert.match(area, /lent = preLent \|\| \(await testWinTakePort\(chipAt\)\)/);
   // Each upload section shows its own failures.
   assert.match(area, /const showFailure = \(showUploadFailure = /);
   // The chip's upload status in its pane header: uploading, completed or failed;
@@ -216,5 +216,134 @@ test("↥ Upload all chips: each chip's own upload in turn, then back to the chi
   assert.match(all, /testWin\.status\.get\(pane\.chip\.id\)\?\.kind/);
   // Never starts another section for the chip being uploaded (testWinUploads would).
   assert.doesNotMatch(all, /testWinUploads\(\)/);
-  assert.match(all, /if \(currentChipId\(\) !== start\) \{\n\s+showChip\(start\);/);
+  assert.match(all, /if \(currentChipId\(\) !== start\) showChip\(start\);/);
+  assert.match(all, /twBuilding = null;/); // stops a section still being built
+});
+
+test("every chip's pane gets its own upload section (green ↥ Upload), built one chip at a time", () => {
+  const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
+  const fn = /async function testWinUploads\(\) \{[\s\S]*?\n\}\n/.exec(js)[0];
+  // No pane is left with only a "bring this chip on screen" button.
+  assert.doesNotMatch(js, /function twUploadButton/);
+  // Each chip on screen while its section is built (the Device panel is its), the
+  // chip that was on screen last, and back to it at the end.
+  assert.match(fn, /\.\.\.testWin\.panes\.filter\(\(p\) => p\.chip\.id !== start\), \.\.\.testWin\.panes\.filter\(\(p\) => p\.chip\.id === start\)/);
+  assert.ok(fn.indexOf("showChip(pane.chip.id)") < fn.indexOf("await uploadArea(true)"));
+  assert.match(fn, /if \(currentChipId\(\) !== start\) showChip\(start\);/);
+  // A newer run takes over; a pane being uploaded keeps its progress; the last result stays.
+  assert.match(fn, /if \(run !== twBuilding\) return;/);
+  assert.match(fn, /\$\("upload"\)\.disabled\) continue;/);
+  assert.match(fn, /querySelector\("\.result-head"\)\?\.cloneNode\(true\)/);
+});
+
+test("while one upload runs, the other panes' ↥ Upload (and Upload all) are greyed out until it ends", () => {
+  const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
+  const fn = /function twSyncUploadButtons\(\) \{[\s\S]*?\n\}\n/.exec(js)[0];
+  // Follows the toolbar's Upload button, which every upload path disables while it runs.
+  assert.match(js, /new MutationObserver\(twSyncUploadButtons\)\.observe\(document\.getElementById\("upload"\), \{ attributes: true, attributeFilter: \["disabled"\] \}\)/);
+  assert.match(fn, /\.tw-upload button\.primary, \.tw-upload-all button\.primary/);
+  // Only the buttons it greyed out come back (not one disabled for another reason).
+  assert.match(fn, /if \(busy && !b\.disabled\) \{[\s\S]*b\.dataset\.waiting = "1";/);
+  assert.match(fn, /else if \(!busy && b\.dataset\.waiting\) \{[\s\S]*b\.disabled = false;/);
+  // A section built while an upload runs is greyed out too.
+  assert.match(/async function testWinUploads\(\) \{[\s\S]*?\n\}\n/.exec(js)[0], /twSyncUploadButtons\(\);/);
+});
+
+test("an upload finds the pane's COM port once: the alike port that its pane just let go", async () => {
+  // Two CH343 DevKits, both panes connected (both busy): not told apart while open.
+  const ch343 = { usbVendorId: 0x1a86, usbProductId: 0x55d3 };
+  const list = [
+    { path: "COM19", vendorId: "1A86", productId: "55D3" },
+    { path: "COM23", vendorId: "1A86", productId: "55D3" },
+  ];
+  assert.equal((await resolveCom(ch343, list, new Set(), async () => true)).com, null);
+  // Chip 2's pane let its port go for the upload: COM23 is free, COM19 still open.
+  const open = new Set(["COM19"]);
+  assert.equal((await resolveCom(ch343, list, new Set(), async (p) => !open.has(p))).com, "COM23");
+  // Neither open (the other pane not connected): still not told apart.
+  assert.equal((await resolveCom(ch343, list, new Set(), async () => true)).com, null);
+
+  const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
+  const fn = /async function testWinComForUpload\(chipId\) \{[\s\S]*?\n\}\n/.exec(js)[0];
+  assert.match(fn, /if \(port\.comName\) return \{ com: port\.comName, lent: null \};/);
+  assert.ok(fn.indexOf("await testWinTakePort(chipId)") < fn.indexOf("resolveCom("));
+  assert.match(fn, /async \(path\) => !\(await twPortBusy\(path\)\)/);
+  const panels = fs.readFileSync(path.join(__dirname, "../public/panels.js"), "utf8").replace(/\r\n/g, "\n");
+  // Found: used for this upload and remembered for the chip; the port already lent is reused.
+  assert.match(panels, /const found = await testWinComForUpload\(chipAt\);/);
+  assert.match(panels, /\$\("serialPort"\)\.value = found\.com;/);
+  assert.match(panels, /lent = preLent \|\| \(await testWinTakePort\(chipAt\)\)/);
+  // Not found: the pane gets its port back, and the message says why.
+  assert.match(panels, /testWinAfterUpload\(chipAt, preLent\); \/\/ not found/);
+  assert.match(panels, /cannot tell which COM port it is/);
+});
+
+test("a pane's Connect button says what it is connected to, and is greyed out when the Device panel has the port", () => {
+  const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
+  const fn = /pane\.showConnect = \(\) => \{[\s\S]*?\n  \};\n/.exec(js)[0];
+  assert.match(fn, /connect\.textContent = `Connected\$\{port\.comName \? " " \+ port\.comName : ""\}`;/);
+  assert.match(fn, /connect\.textContent = `Connected \$\{localSerialPath\} \(Device panel\)`;/);
+  assert.match(fn, /connect\.disabled = !!held;/);
+  // Only this chip's own port counts, and only Local serial (the server) holds it.
+  assert.match(fn, /localSerialPath === chipPort\.trim\(\)/);
+  assert.match(fn, /\$\("serialTransport"\)\?\.value !== "browser"/);
+  // No plain "Disconnect" any more; the COM label updates it once the number is known.
+  assert.doesNotMatch(js, /connect\.textContent = on \? "Disconnect"/);
+  assert.match(js, /pane\.showCom = \(\) => \{[\s\S]*?pane\.showConnect\(\);/);
+  const app = fs.readFileSync(path.join(__dirname, "../public/app.js"), "utf8");
+  assert.match(app, /for \(const p of testWin\.panes\) p\.showConnect\?\.\(\);/);
+});
+
+test("▶ Run: ■ Stop is enabled at once, a stuck earlier run gives way within 3 s, and a send cannot hang", () => {
+  const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
+  const take = /async function twTakeOverRun\(\) \{[\s\S]*?\n\}\n/.exec(js)[0];
+  assert.match(take, /old\.stop = true;/);
+  assert.match(take, /while \(testWin\.run === old && Date\.now\(\) - t0 < 3000\) await twSleep\(50\);/);
+  assert.match(take, /if \(testWin\.run === old\) testWin\.run = null;/);
+  // Both the scripts' ▶ Run and the quick tests: Stop before waiting, each run clears only itself.
+  for (const [name, re] of [
+    ["script", /run\.onclick = twAttempt\(async \(\) => \{[\s\S]*?\n  \}\);\n/],
+    ["quick", /const go = async \(test\) => \{[\s\S]*?\n  \};\n/],
+  ]) {
+    const fn = re.exec(js)[0];
+    assert.ok(fn.indexOf("stop.disabled = false;") < fn.indexOf("await twTakeOverRun()"), name);
+    assert.match(fn, /if \(testWin\.run === (state|run)\) testWin\.run = null;/, name);
+    assert.doesNotMatch(fn, /while \(testWin\.run\) await/, name);
+  }
+  assert.doesNotMatch(js, /stop\.onclick = \(\) => testWin\.run && /);
+  // A command the port never takes fails after 3 s instead of holding up the queue.
+  const send = /pane\.send = \(command\) => \{[\s\S]*?\n  \};\n/.exec(js)[0];
+  assert.match(send, /await Promise\.race\(\[\s+pane\.mon\.send\(command/);
+  assert.match(send, /the board did not take the command within 3 s"\)\), 3000\)/);
+});
+
+test("a run stuck on a silent board gives way to the next ▶ Run", async () => {
+  const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
+  const src = /async function twTakeOverRun\(\) \{[\s\S]*?\n\}\n/.exec(js)[0];
+  const testWin = { run: { stop: false } }; // never ends by itself
+  const twSleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const twTakeOverRun = new Function("testWin", "twSleep", `${src}; return twTakeOverRun;`)(testWin, twSleep);
+  const old = testWin.run;
+  const t0 = Date.now();
+  await twTakeOverRun();
+  assert.equal(old.stop, true);
+  assert.equal(testWin.run, null);
+  assert.ok(Date.now() - t0 < 3500);
+  // One that stops when asked: taken over at once.
+  const quick = { stop: false };
+  testWin.run = quick;
+  setTimeout(() => quick.stop && (testWin.run = null), 60);
+  const t1 = Date.now();
+  await twTakeOverRun();
+  assert.ok(Date.now() - t1 < 500);
+});
+
+test("the GPIO wire quick test says it needs a wire when it fails", () => {
+  const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.match(js, /hint: \/\^Wire test\/\.test\(p\.name\)\n\s+\? "needs a wire: chip 1 GPIO 4 to chip 2 GPIO 4, and GND to GND \(Debug builds\)"/);
+  assert.match(js, /const why = \(failed\[0\] \|\| "failed"\) \+ \(test\.hint \? ` · \$\{test\.hint\}` : ""\);/);
+  // The preset itself still explains the wiring in its first lines.
+  const two = testPresets({ chips: [{ id: "c1" }, { id: "c2" }], tabs: [{ id: "t1", chip: "c1" }, { id: "t2", chip: "c2" }], nodes: [], edges: [] });
+  const wire = two.find((p) => /^Wire test/.test(p.name));
+  assert.match(wire.text, /^# Connect chip 1 GPIO 4 to chip 2 GPIO 4, and GND to GND\./);
 });

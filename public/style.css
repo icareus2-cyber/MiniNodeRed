@@ -4718,7 +4718,12 @@ body.test-window .test-log {
   color: #1e6b40;
   border: 1px solid #1e8e4e55;
 }
-
+/* A pane's Connect button while connected: "Connected COM19" (click disconnects). */
+button.tw-connected {
+  background: #e3f3ea;
+  color: #1e6b40;
+  border-color: #1e8e4e88;
+}
 
 .tw-upstate {
   font-size: 12px;

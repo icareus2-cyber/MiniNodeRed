@@ -79,3 +79,27 @@ test("with a camera, its pins are the camera's; without one, they are free", () 
   assert.deepEqual(withPin(40, false).filter((e) => /camera/.test(e)), [], "free without a camera");
   assert.deepEqual(withPin(16, true).filter((e) => /camera/.test(e)), [], "GPIO 16 is not a camera pin");
 });
+
+// #55: the same camera page for the Freenove ESP32-S3 WROOM CAM over WiFi.
+test("#55 is #17 for the Freenove S3 CAM over WiFi: same nodes and wires, RGB LED on GPIO 48", () => {
+  const { validate: check, analyze: fits, build: make } = require("../lib/flow");
+  const eth = require("../examples/esp32s3-eth-camera.json").flow;
+  const wifi = require("../examples/freenove-s3-wifi-camera.json").flow;
+  assert.equal(wifi.board, "freenove-s3cam-n16r8");
+  assert.equal(wifi.mqtt, false);
+  assert.deepEqual(wifi.edges, eth.edges);
+  // Only the page's names and the LED pin differ.
+  for (const n of wifi.nodes) {
+    const o = eth.nodes.find((x) => x.id === n.id);
+    assert.ok(o, n.id);
+    if (n.id === "led") assert.equal(n.config.pin, 48);
+    else if (n.type === "web-page") assert.match(n.config.html, /<h1>Freenove ESP32-S3 camera · WiFi<\/h1>[\s\S]*<h2>RGB LED \(GPIO 48\)<\/h2>/);
+    else assert.deepEqual(n, o, n.id);
+  }
+  const flow = check(structuredClone(wifi));
+  assert.deepEqual(fits(structuredClone(flow), flow.board).errors, []);
+  const fw = make(flow, { board: flow.board, ssid: "net", password: "pw", mqtt: false });
+  assert.equal(fw.features.eth, false);
+  assert.match(fw.source, /WiFi\.begin\(MF_SSID, MF_PASS\);/);
+  assert.match(fw.fqbn, /PSRAM=opi/);
+});

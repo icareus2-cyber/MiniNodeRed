@@ -1,0 +1,79 @@
+{
+  "description": "Two ESP32-S3 DevKits test the same JSON message over two paths and compare them. Chip 1 · Sender builds a JSON message every second (a JSON variable: sequence number, its time, a nested reading with made-up temperature and humidity and its uptime, and an array of samples, plus a checksum) and sends it to chip 2 by ESP-NOW (jsonlab/to2/msg). Chip 2 · Relay checks the checksum and sends the message back unchanged, with what it saw, two ways at once: directly by ESP-NOW (jsonlab/to1/now) and through the broker by MQTT (jsonlab/to1/mqtt). Chip 1 compares each return with the copy it kept (Debug \"Each return\": path, round trip, intact = the very same JSON came back) and every 5 s both paths side by side (Debug \"Comparison\", also published on jsonlab/stats for the PC): how many came back, intact or broken, lost %, round trip avg/min/max, and which path is faster and by how much. Expect ESP-NOW in a few ms and MQTT in tens of ms (a broker on your LAN) to hundreds (a public one). The RGB LEDs (GPIO 48, DevKitC-1 v1.0; v1.1 boards use GPIO 38) flash: chip 1 green for an ESP-NOW return, blue for an MQTT return, red when a message came back changed; chip 2 blue for each message received, red for a bad checksum. Both chips join your WiFi for MQTT, so ESP-NOW uses the router's channel (both chips on the same router). An ESP-NOW message holds about 230 bytes here: a longer one would be cut and show as broken. Set up: enter the WiFi and the Firmware broker host in the Device panel; each chip has its own Device ID (s3j-sender, s3j-relay) and serial port; upload both (↥ Upload all chips in the Upload & Test window). Try it first with ▶ Simulate (both chips and a broker on this PC; the C/C++ runs on the boards only, so there values pass through unchanged).",
+  "flow": {
+    "name": "Two ESP32-S3 DevKits · JSON over ESP-NOW, returned by ESP-NOW and MQTT",
+    "chips": [
+      {"id":"c1","name":"Chip 1 · Sender","board":"esp32s3","deviceId":"s3j-sender","serialPort":""},
+      {"id":"c2","name":"Chip 2 · Relay","board":"esp32s3","deviceId":"s3j-relay","serialPort":""}
+    ],
+    "tabs": [
+      {"id":"t1","name":"Sender","chip":"c1"},
+      {"id":"t2","name":"Relay","chip":"c2"}
+    ],
+    "nodes": [
+      {"id":"tick","type":"inject","label":"Every second","tab":"t1","x":45,"y":40,"config":{"payload":"tick","interval":1000}},
+      {"id":"build","type":"arduino","label":"Build JSON message","tab":"t1","x":260,"y":40,"config":{"vars":"/* Builds one JSON message per tick, and keeps a copy of the last 16 (shared with\n   \"Compare the two returns\", by sequence number). */\nshared unsigned long sentSeqs[16];\nshared unsigned long sentAt[16];\nshared String sentBody[16];\nshared unsigned long sentCount;\nunsigned long seq = 0;\nunsigned long checksum(const String& s) {  /* 16-bit hash of the text */\n  unsigned long h = 0;\n  for (unsigned int i = 0; i < s.length(); i++) h = (h * 31 + (uint8_t)s[i]) & 0xFFFF;\n  return h;\n}","setup":"","message":"seq++;\n/* A nested object and an array, as real sensor data might be. */\n/* Made-up readings (slow waves around 22 °C and 55 %): wire sensor nodes in for real ones. */\nJson reading = Json().add(\"temp_c\", 22.0 + 3.0 * sin(millis() / 20000.0), 1).add(\"humidity_pct\", 55.0 + 10.0 * cos(millis() / 30000.0), 1).add(\"uptime_s\", millis() / 1000);\nString samples = \"[\";\nfor (int i = 0; i < 4; i++) {\n  if (i) samples += \",\";\n  samples += String(random(0, 4096));\n}\nsamples += \"]\";\nString body = Json().add(\"seq\", seq).add(\"t\", millis()).add(\"reading\", reading).addJson(\"samples\", samples).text();\nint k = seq % 16;\nsentSeqs[k] = seq;\nsentAt[k] = millis();\nsentBody[k] = body;\nsentCount = seq;\n/* What goes out: the body and its checksum (chip 2 checks it on arrival). */\nMSG = Json().addJson(\"body\", body).add(\"sum\", checksum(body));\nSENT = body;","loop":""}},
+      {"id":"msgOut","type":"mqtt-out","label":"ESP-NOW out: jsonlab/to2/msg","tab":"t1","x":520,"y":20,"name":"MSG","config":{"protocol":"espnow","topic":"jsonlab/to2/msg","channel":1}},
+      {"id":"sent","type":"debug","label":"Sent","tab":"t1","x":520,"y":100,"name":"SENT","config":{}},
+      {"id":"nowBack","type":"mqtt-in","label":"ESP-NOW in: jsonlab/to1/now","tab":"t1","x":45,"y":200,"name":"NOWBACK","config":{"protocol":"espnow","topic":"jsonlab/to1/now","channel":1}},
+      {"id":"mqttBack","type":"mqtt-in","label":"MQTT in: jsonlab/to1/mqtt","tab":"t1","x":45,"y":300,"name":"MQTTBACK","config":{"protocol":"mqtt","topic":"jsonlab/to1/mqtt"}},
+      {"id":"compare","type":"arduino","label":"Compare the two returns","tab":"t1","x":280,"y":250,"config":{"vars":"/* Each message comes back twice: by ESP-NOW and by MQTT. Per path: how many came\n   back, how many intact (the very JSON that was sent, and chip 2's checksum check\n   passed), how many too late (older than the last 16), and the round trip. */\nshared unsigned long sentSeqs[16];\nshared unsigned long sentAt[16];\nshared String sentBody[16];\nshared unsigned long sentCount;\nstruct Path { unsigned long got, intact, broken, late, rttSum, rttMin, rttMax, lastAt; };\nPath nowP = { 0, 0, 0, 0, 0, 999999, 0, 0 };\nPath mqttP = { 0, 0, 0, 0, 0, 999999, 0, 0 };\nunsigned long reportAt = 0, ledAt = 0;\nbool ledOn = false;\nJson pathJson(const Path& p, unsigned long sent) {\n  long expected = (long)sent - 2;  /* the last two may still be on their way */\n  double loss = expected > 0 ? 100.0 * (expected - (long)p.got) / expected : 0;\n  if (loss < 0) loss = 0;\n  Json rtt = Json().add(\"avg\", p.got ? (double)p.rttSum / p.got : 0.0, 1).add(\"min\", p.got ? p.rttMin : 0UL).add(\"max\", p.rttMax);\n  return Json().add(\"got\", p.got).add(\"intact\", p.intact).add(\"broken\", p.broken).add(\"late\", p.late).add(\"loss_pct\", loss, 1).add(\"rtt_ms\", rtt);\n}","setup":"","message":"bool viaNow = from == \"NOWBACK\";\nString back = viaNow ? NOWBACK : MQTTBACK;\nPath& p = viaNow ? nowP : mqttP;\nString body = jsonText(back, \"msg.body\");\nunsigned long seq = (unsigned long)jsonNumber(body, \"seq\");\nint k = seq % 16;\nif (seq == 0 || sentSeqs[k] != seq) {  /* not one of the last 16 sent */\n  p.late++;\n  return;\n}\nunsigned long rtt = millis() - sentAt[k];\nbool intact = body == sentBody[k];  /* character for character */\nbool relayOk = jsonBool(back, \"relay.sum_ok\");\np.got++;\np.lastAt = millis();\nif (intact && relayOk) p.intact++;\nelse p.broken++;\np.rttSum += rtt;\nif (rtt < p.rttMin) p.rttMin = rtt;\nif (rtt > p.rttMax) p.rttMax = rtt;\nEACH = Json().add(\"path\", viaNow ? \"esp-now\" : \"mqtt\").add(\"seq\", seq).add(\"rtt_ms\", rtt).add(\"intact\", intact).add(\"sum_ok_at_chip2\", relayOk);\nRGB1 = !(intact && relayOk) ? \"red\" : viaNow ? \"green\" : \"blue\";  /* a short flash */\nledAt = millis();\nledOn = true;","loop":"if (ledOn && millis() - ledAt >= 60) { ledOn = false; RGB1 = \"off\"; }\n/* Every 5 s: both paths side by side, and which one is faster. */\nif (millis() - reportAt >= 5000 && sentCount > 2) {\n  reportAt = millis();\n  double nowAvg = nowP.got ? (double)nowP.rttSum / nowP.got : 0;\n  double mqttAvg = mqttP.got ? (double)mqttP.rttSum / mqttP.got : 0;\n  Json all = Json().add(\"sent\", sentCount).add(\"espnow\", pathJson(nowP, sentCount)).add(\"mqtt\", pathJson(mqttP, sentCount));\n  if (nowP.got && mqttP.got) all.add(\"faster\", nowAvg <= mqttAvg ? \"esp-now\" : \"mqtt\").add(\"by_ms\", fabs(mqttAvg - nowAvg), 1);\n  String silent = \"\";\n  if (millis() - nowP.lastAt > 3000) silent += \"esp-now \";\n  if (millis() - mqttP.lastAt > 3000) silent += \"mqtt\";\n  silent.trim();\n  if (silent.length()) all.add(\"silent\", silent);  /* nothing back on it for 3 s */\n  SUMMARY = all;\n  STATS = all;\n}"}},
+      {"id":"each","type":"debug","label":"Each return","tab":"t1","x":540,"y":180,"name":"EACH","config":{}},
+      {"id":"summary","type":"debug","label":"Comparison","tab":"t1","x":540,"y":260,"name":"SUMMARY","config":{}},
+      {"id":"statsOut","type":"mqtt-out","label":"MQTT out: jsonlab/stats","tab":"t1","x":540,"y":340,"name":"STATS","config":{"protocol":"mqtt","topic":"jsonlab/stats","retain":"no"}},
+      {"id":"rgb1","type":"pin-out","label":"RGB LED (GPIO 48)","tab":"t1","x":540,"y":420,"name":"RGB1","config":{"kind":"rgbled","signal":"color","pin":48}},
+      {"id":"inMsg","type":"mqtt-in","label":"ESP-NOW in: jsonlab/to2/msg","tab":"t2","x":45,"y":60,"name":"INMSG","config":{"protocol":"espnow","topic":"jsonlab/to2/msg","channel":1}},
+      {"id":"relay","type":"arduino","label":"Check and return both ways","tab":"t2","x":280,"y":60,"config":{"vars":"/* Checks each message from chip 1 (its checksum) and sends it back both ways,\n   unchanged, with what this board saw. */\nunsigned long good = 0, bad = 0, ledAt = 0;\nbool ledOn = false;\nunsigned long checksum(const String& s) {  /* 16-bit hash of the text */\n  unsigned long h = 0;\n  for (unsigned int i = 0; i < s.length(); i++) h = (h * 31 + (uint8_t)s[i]) & 0xFFFF;\n  return h;\n}","setup":"","message":"String body = jsonText(INMSG, \"body\");\nbool ok = body.length() && checksum(body) == (unsigned long)jsonNumber(INMSG, \"sum\");\nif (ok) good++;\nelse bad++;\nJson seen = Json().add(\"rx_ms\", millis()).add(\"count\", good + bad).add(\"sum_ok\", ok);\n/* The message as it arrived (not rebuilt), so chip 1 can compare it with what it sent. */\nString back = Json().addJson(\"msg\", INMSG).add(\"relay\", seen).text();\nVIA_NOW = back;\nVIA_MQTT = back;\nCHECK = Json().add(\"seq\", (unsigned long)jsonNumber(body, \"seq\")).add(\"sum_ok\", ok).add(\"good\", good).add(\"bad\", bad);\nRGB2 = ok ? \"blue\" : \"red\";\nledAt = millis();\nledOn = true;","loop":"if (ledOn && millis() - ledAt >= 60) { ledOn = false; RGB2 = \"off\"; }"}},
+      {"id":"viaNow","type":"mqtt-out","label":"ESP-NOW out: jsonlab/to1/now","tab":"t2","x":540,"y":0,"name":"VIA_NOW","config":{"protocol":"espnow","topic":"jsonlab/to1/now","channel":1}},
+      {"id":"viaMqtt","type":"mqtt-out","label":"MQTT out: jsonlab/to1/mqtt","tab":"t2","x":540,"y":80,"name":"VIA_MQTT","config":{"protocol":"mqtt","topic":"jsonlab/to1/mqtt","retain":"no"}},
+      {"id":"check","type":"debug","label":"Received","tab":"t2","x":540,"y":160,"name":"CHECK","config":{}},
+      {"id":"rgb2","type":"pin-out","label":"RGB LED (GPIO 48)","tab":"t2","x":540,"y":240,"name":"RGB2","config":{"kind":"rgbled","signal":"color","pin":48}}
+    ],
+    "edges": [
+      {"from":"tick","to":"build"},
+      {"from":"build","to":"msgOut"},
+      {"from":"build","to":"sent"},
+      {"from":"nowBack","to":"compare"},
+      {"from":"mqttBack","to":"compare"},
+      {"from":"compare","to":"each"},
+      {"from":"compare","to":"summary"},
+      {"from":"compare","to":"statsOut"},
+      {"from":"compare","to":"rgb1"},
+      {"from":"inMsg","to":"relay"},
+      {"from":"relay","to":"viaNow"},
+      {"from":"relay","to":"viaMqtt"},
+      {"from":"relay","to":"check"},
+      {"from":"relay","to":"rgb2"}
+    ],
+    "parts": [
+      {"id":"rgb1part","type":"rgbled","name":"Onboard RGB LED (GPIO 48)","chip":"c1","pins":{"pin":48},"config":{"count":1,"order":"GRB","brightness":30}},
+      {"id":"rgb2part","type":"rgbled","name":"Onboard RGB LED (GPIO 48)","chip":"c2","pins":{"pin":48},"config":{"count":1,"order":"GRB","brightness":30}}
+    ]
+  },
+  "tests": [
+    {
+      "name": "1 Chip 2 returns each message by MQTT (jsonlab/to1/mqtt)",
+      "steps": [
+        {
+          "op": "expect",
+          "topic": "jsonlab/to1/mqtt",
+          "match": "any",
+          "value": "",
+          "timeout": 4000
+        }
+      ]
+    },
+    {
+      "name": "2 Chip 1 publishes the comparison (jsonlab/stats)",
+      "steps": [
+        {
+          "op": "expect",
+          "topic": "jsonlab/stats",
+          "match": "any",
+          "value": "",
+          "timeout": 7000
+        }
+      ]
+    }
+  ]
+}

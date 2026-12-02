@@ -50,5 +50,8 @@
   "esp32s3-two-chip-espnow-test": 49,
   "esp32s3-two-chip-all-radios-test": 50,
   "mqtt-loopback": 51,
-  "esp32s3-two-chip-mqtt-loopback": 52
+  "esp32s3-two-chip-mqtt-loopback": 52,
+  "esp32s3-two-chip-espnow-remote": 53,
+  "esp32s3-two-chip-espnow-mqtt-json": 54,
+  "freenove-s3-wifi-camera": 55
 }

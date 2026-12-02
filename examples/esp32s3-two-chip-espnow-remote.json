@@ -1,0 +1,74 @@
+{
+  "description": "ESP-NOW remote control between two ESP32-S3 DevKits, with nothing to wire: press BOOT on one board and the other board's RGB LED goes to its next colour (red, green, blue, off); that board then tells the first which colour it shows (Debug \"Other board's LED\"). Both boards are the same, so either one is the remote. Each board also sends a heartbeat every second: while it hears the other one, Debug \"Link\" says link up and the LED shows its colour; after 3 s without a heartbeat it says link lost and the LED blinks yellow until the other board is back, a quick way to check the range (roughly 100 m outdoors, less through walls). The boards talk directly by radio on ESP-NOW channel 1: no WiFi router, no broker (WiFi and MQTT are off). Each message is sent to every ESP-NOW board in range and the topics pick who it is for (chip 1 listens on remote/to1/…, chip 2 on remote/to2/…). The onboard RGB LED is on GPIO 48 (DevKitC-1 v1.0); v1.1 boards use GPIO 38: change the part's pin. Set up: each chip has its own Device ID (s3r-1, s3r-2) and serial port (choose the chip in the chip bar, then its port in the Device panel); upload each chip (↥ Upload all chips in the Upload & Test window does both). Try it first with ▶ Simulate: both chips run on this PC; click BOOT on one chip's node (the C/C++ runs on the boards only, so there values pass through unchanged). Compare with #49, which measures the ESP-NOW round trip.",
+  "flow": {
+    "name": "Two ESP32-S3 DevKits · ESP-NOW remote button and LED",
+    "mqtt": false,
+    "chips": [
+      {"id":"c1","name":"Chip 1 · Remote","board":"esp32s3","deviceId":"s3r-1","serialPort":""},
+      {"id":"c2","name":"Chip 2 · Remote","board":"esp32s3","deviceId":"s3r-2","serialPort":""}
+    ],
+    "tabs": [
+      {"id":"t1","name":"Chip 1","chip":"c1"},
+      {"id":"t2","name":"Chip 2","chip":"c2"}
+    ],
+    "nodes": [
+      {"id":"boot1","type":"pin-in","label":"BOOT button (GPIO 0)","tab":"t1","x":45,"y":40,"name":"BOOT1","config":{"kind":"button","signal":"level","pin":0,"mode":"change","startup":"change"}},
+      {"id":"pressed1","type":"compare","label":"= 0 (pressed)","tab":"t1","x":260,"y":40,"config":{"op":"eq","value":"0"}},
+      {"id":"pressOut1","type":"mqtt-out","label":"ESP-NOW out: remote/to2/press","tab":"t1","x":470,"y":40,"config":{"protocol":"espnow","topic":"remote/to2/press","channel":1}},
+      {"id":"beat1","type":"inject","label":"Heartbeat every second","tab":"t1","x":45,"y":150,"config":{"payload":"beat","interval":1000}},
+      {"id":"beatOut1","type":"mqtt-out","label":"ESP-NOW out: remote/to2/beat","tab":"t1","x":470,"y":150,"config":{"protocol":"espnow","topic":"remote/to2/beat","channel":1}},
+      {"id":"pressIn1","type":"mqtt-in","label":"ESP-NOW in: remote/to1/press","tab":"t1","x":45,"y":290,"name":"PRESS1","config":{"protocol":"espnow","topic":"remote/to1/press","channel":1}},
+      {"id":"beatIn1","type":"mqtt-in","label":"ESP-NOW in: remote/to1/beat","tab":"t1","x":45,"y":380,"name":"BEAT1","config":{"protocol":"espnow","topic":"remote/to1/beat","channel":1}},
+      {"id":"led1","type":"arduino","label":"RGB LED: colour and link","tab":"t1","x":300,"y":330,"config":{"vars":"/* This board's RGB LED: the colour the other board chose, or blinking yellow while\n   the other board is not heard (no heartbeat for 3 s). */\nconst char* const COLORS[] = { \"red\", \"green\", \"blue\", \"off\" };\nint color = 3;  /* off */\nunsigned long lastBeat = 0, blinkAt = 0;\nbool linked = false, blinkOn = false;","setup":"","message":"if (from == \"PRESS1\") {\n  /* BOOT pressed on the other board: the next colour, and tell it which. */\n  color = (color + 1) % 4;\n  RGB1 = COLORS[color];\n  REPORT1 = COLORS[color];\n  MINE1 = String(\"LED now \") + COLORS[color];\n} else if (from == \"BEAT1\") {\n  lastBeat = millis();\n  if (!linked) {\n    linked = true;\n    LINK1 = \"link up: the other board is heard\";\n    RGB1 = COLORS[color];  /* back to its colour */\n  }\n}","loop":"if (linked && millis() - lastBeat > 3000) {\n  linked = false;\n  LINK1 = \"link lost: no heartbeat for 3 s (other board off, out of range, or on another ESP-NOW channel)\";\n}\n/* Not linked: blink yellow (twice a second) until a heartbeat comes. */\nif (!linked && millis() - blinkAt >= 500) {\n  blinkAt = millis();\n  blinkOn = !blinkOn;\n  RGB1 = blinkOn ? \"yellow\" : \"off\";\n}"}},
+      {"id":"rgb1","type":"pin-out","label":"RGB LED (GPIO 48)","tab":"t1","x":560,"y":270,"name":"RGB1","config":{"kind":"rgbled","signal":"color","pin":48}},
+      {"id":"report1","type":"mqtt-out","label":"ESP-NOW out: remote/to2/color","tab":"t1","x":560,"y":340,"name":"REPORT1","config":{"protocol":"espnow","topic":"remote/to2/color","channel":1}},
+      {"id":"mine1","type":"debug","label":"My LED","tab":"t1","x":560,"y":410,"name":"MINE1","config":{}},
+      {"id":"link1","type":"debug","label":"Link","tab":"t1","x":560,"y":480,"name":"LINK1","config":{}},
+      {"id":"colorIn1","type":"mqtt-in","label":"ESP-NOW in: remote/to1/color","tab":"t1","x":45,"y":520,"config":{"protocol":"espnow","topic":"remote/to1/color","channel":1}},
+      {"id":"theirs1","type":"debug","label":"Other board's LED","tab":"t1","x":300,"y":520,"config":{}},
+      {"id":"boot2","type":"pin-in","label":"BOOT button (GPIO 0)","tab":"t2","x":45,"y":40,"name":"BOOT2","config":{"kind":"button","signal":"level","pin":0,"mode":"change","startup":"change"}},
+      {"id":"pressed2","type":"compare","label":"= 0 (pressed)","tab":"t2","x":260,"y":40,"config":{"op":"eq","value":"0"}},
+      {"id":"pressOut2","type":"mqtt-out","label":"ESP-NOW out: remote/to1/press","tab":"t2","x":470,"y":40,"config":{"protocol":"espnow","topic":"remote/to1/press","channel":1}},
+      {"id":"beat2","type":"inject","label":"Heartbeat every second","tab":"t2","x":45,"y":150,"config":{"payload":"beat","interval":1000}},
+      {"id":"beatOut2","type":"mqtt-out","label":"ESP-NOW out: remote/to1/beat","tab":"t2","x":470,"y":150,"config":{"protocol":"espnow","topic":"remote/to1/beat","channel":1}},
+      {"id":"pressIn2","type":"mqtt-in","label":"ESP-NOW in: remote/to2/press","tab":"t2","x":45,"y":290,"name":"PRESS2","config":{"protocol":"espnow","topic":"remote/to2/press","channel":1}},
+      {"id":"beatIn2","type":"mqtt-in","label":"ESP-NOW in: remote/to2/beat","tab":"t2","x":45,"y":380,"name":"BEAT2","config":{"protocol":"espnow","topic":"remote/to2/beat","channel":1}},
+      {"id":"led2","type":"arduino","label":"RGB LED: colour and link","tab":"t2","x":300,"y":330,"config":{"vars":"/* This board's RGB LED: the colour the other board chose, or blinking yellow while\n   the other board is not heard (no heartbeat for 3 s). */\nconst char* const COLORS[] = { \"red\", \"green\", \"blue\", \"off\" };\nint color = 3;  /* off */\nunsigned long lastBeat = 0, blinkAt = 0;\nbool linked = false, blinkOn = false;","setup":"","message":"if (from == \"PRESS2\") {\n  /* BOOT pressed on the other board: the next colour, and tell it which. */\n  color = (color + 1) % 4;\n  RGB2 = COLORS[color];\n  REPORT2 = COLORS[color];\n  MINE2 = String(\"LED now \") + COLORS[color];\n} else if (from == \"BEAT2\") {\n  lastBeat = millis();\n  if (!linked) {\n    linked = true;\n    LINK2 = \"link up: the other board is heard\";\n    RGB2 = COLORS[color];  /* back to its colour */\n  }\n}","loop":"if (linked && millis() - lastBeat > 3000) {\n  linked = false;\n  LINK2 = \"link lost: no heartbeat for 3 s (other board off, out of range, or on another ESP-NOW channel)\";\n}\n/* Not linked: blink yellow (twice a second) until a heartbeat comes. */\nif (!linked && millis() - blinkAt >= 500) {\n  blinkAt = millis();\n  blinkOn = !blinkOn;\n  RGB2 = blinkOn ? \"yellow\" : \"off\";\n}"}},
+      {"id":"rgb2","type":"pin-out","label":"RGB LED (GPIO 48)","tab":"t2","x":560,"y":270,"name":"RGB2","config":{"kind":"rgbled","signal":"color","pin":48}},
+      {"id":"report2","type":"mqtt-out","label":"ESP-NOW out: remote/to1/color","tab":"t2","x":560,"y":340,"name":"REPORT2","config":{"protocol":"espnow","topic":"remote/to1/color","channel":1}},
+      {"id":"mine2","type":"debug","label":"My LED","tab":"t2","x":560,"y":410,"name":"MINE2","config":{}},
+      {"id":"link2","type":"debug","label":"Link","tab":"t2","x":560,"y":480,"name":"LINK2","config":{}},
+      {"id":"colorIn2","type":"mqtt-in","label":"ESP-NOW in: remote/to2/color","tab":"t2","x":45,"y":520,"config":{"protocol":"espnow","topic":"remote/to2/color","channel":1}},
+      {"id":"theirs2","type":"debug","label":"Other board's LED","tab":"t2","x":300,"y":520,"config":{}}
+    ],
+    "edges": [
+      {"from":"boot1","to":"pressed1"},
+      {"from":"pressed1","to":"pressOut1"},
+      {"from":"beat1","to":"beatOut1"},
+      {"from":"pressIn1","to":"led1"},
+      {"from":"beatIn1","to":"led1"},
+      {"from":"led1","to":"rgb1"},
+      {"from":"led1","to":"report1"},
+      {"from":"led1","to":"mine1"},
+      {"from":"led1","to":"link1"},
+      {"from":"colorIn1","to":"theirs1"},
+      {"from":"boot2","to":"pressed2"},
+      {"from":"pressed2","to":"pressOut2"},
+      {"from":"beat2","to":"beatOut2"},
+      {"from":"pressIn2","to":"led2"},
+      {"from":"beatIn2","to":"led2"},
+      {"from":"led2","to":"rgb2"},
+      {"from":"led2","to":"report2"},
+      {"from":"led2","to":"mine2"},
+      {"from":"led2","to":"link2"},
+      {"from":"colorIn2","to":"theirs2"}
+    ],
+    "parts": [
+      {"id":"btn1","type":"button","name":"BOOT button (GPIO 0)","chip":"c1","pins":{"pin":0},"config":{"pull":"pullup","debounce":30}},
+      {"id":"rgbled1","type":"rgbled","name":"Onboard RGB LED (GPIO 48)","chip":"c1","pins":{"pin":48},"config":{"count":1,"order":"GRB","brightness":30}},
+      {"id":"btn2","type":"button","name":"BOOT button (GPIO 0)","chip":"c2","pins":{"pin":0},"config":{"pull":"pullup","debounce":30}},
+      {"id":"rgbled2","type":"rgbled","name":"Onboard RGB LED (GPIO 48)","chip":"c2","pins":{"pin":48},"config":{"count":1,"order":"GRB","brightness":30}}
+    ]
+  },
+  "tests": []
+}

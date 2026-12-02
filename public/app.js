@@ -1909,6 +1909,7 @@ const PALETTE_PRESETS = {
     },
   ],
 };
+const PALETTE_RADIO = ["mqtt-in", "mqtt-out", "ble-in", "ble-out"]; // the RADIO group, in this order
 function buildPalette() {
   let group = "";
   $("palette").replaceChildren();
@@ -1918,12 +1919,18 @@ function buildPalette() {
     Object.values(catalog).filter((c) => !c.legacy).length +
       Object.values(PALETTE_PRESETS).flat().length,
   ).padStart(2, "0");
-  const entries = Object.entries(catalog).flatMap(([type, c]) =>
+  const offered = Object.entries(catalog).flatMap(([type, c]) =>
     // Legacy types are not offered (only an entry of PALETTE_PRESETS, if any).
     c.legacy
       ? (PALETTE_PRESETS[type] || []).map((p) => [type, { ...c, ...p }, p.config])
       : [[type, c, {}]],
   );
+  // RADIO: Radio in, Radio out, then Bluetooth (BLE in, BLE out), together where the
+  // first of them is (the catalog has them among the inputs and the outputs).
+  const radio = PALETTE_RADIO.map((t) => offered.find(([type]) => type === t)).filter(Boolean);
+  const at = offered.findIndex(([type]) => PALETTE_RADIO.includes(type));
+  const entries = offered.filter(([type]) => !PALETTE_RADIO.includes(type));
+  if (at >= 0) entries.splice(at, 0, ...radio);
   for (const [type, c, preset] of entries) {
     if (type === "custom") continue; // the library's entries instead (custom.js)
     if (c.group !== group) {
@@ -4252,6 +4259,18 @@ async function openedFlow() {
       setBoard(want);
       boardNote = `Device set to ${shortBoard(want)}, the board this flow was saved with.`;
     } else if (!want) boardNote = await fitBoard();
+    // A flow saved for a board without Ethernet (e.g. #55, the Freenove camera over
+    // WiFi) while the LAN connection is still Ethernet (left from an Ethernet board's
+    // flow such as #17): the board would wait for a W5500 module and never join WiFi.
+    const b = boards.find((x) => x.id === $("board").value);
+    if (want && !b?.eth && $("lanLink").value === "ethernet") {
+      $("lanLink").value = "wifi";
+      lanLinkState();
+      saveSettings();
+      const note = `LAN connection set to WiFi: ${shortBoard(b?.id) || "this board"} has no Ethernet. For a W5500 module wired on, choose Ethernet again in the Device panel.`;
+      boardNote = boardNote ? `${boardNote} ${note}` : note;
+    }
+    lanBoard = $("board").value;
   }
   // "Use MQTT" follows the flow: unticked for a flow saved without MQTT, else ticked.
   const mqtt = flow.mqtt !== false;
@@ -4276,9 +4295,17 @@ async function openedFlow() {
   render();
 }
 // After the board changed: a board with Ethernet on it (Waveshare ESP32-S3-ETH) uses the
-// cable as its LAN (WiFi can still be chosen); Ethernet pins follow the board.
+// cable as its LAN (WiFi can still be chosen); Ethernet pins follow the board. Leaving
+// such a board goes back to WiFi: that Ethernet was the board's, and another board
+// would otherwise wait for a W5500 module it does not have (no WiFi at all). Ethernet
+// chosen by hand on a board without it (a W5500 module wired on) is kept.
+let lanBoard = null; // the board the LAN connection was last set for
 function boardLan() {
-  if (boards.find((x) => x.id === $("board").value)?.eth) $("lanLink").value = "ethernet";
+  const now = boards.find((x) => x.id === $("board").value);
+  const before = boards.find((x) => x.id === lanBoard);
+  if (now?.eth) $("lanLink").value = "ethernet";
+  else if (before?.eth && $("lanLink").value === "ethernet") $("lanLink").value = "wifi";
+  lanBoard = now?.id || null;
   if ($("lanLink").value === "ethernet") fillEthPins(true);
   lanLinkState();
 }
@@ -5433,6 +5460,8 @@ function serialHello(connected) {
 }
 function updateSerialUI(connected, message) {
   serialHello(connected);
+  // The Test window's Connect buttons: a chip's port open here is not free there.
+  if (typeof testWin !== "undefined") for (const p of testWin.panes) p.showConnect?.();
   if (connected && typeof clearPortMissing === "function") clearPortMissing(); // panels.js
   setTimeout(serialBadge);
   setTimeout(chipMonitor); // panels.js; show/hide the chip status card

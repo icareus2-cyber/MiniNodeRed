@@ -491,3 +491,21 @@ test(
     );
   },
 );
+
+test("the camera clock is 10 MHz when the board's LAN is WiFi (20 MHz disturbs it), else 20 MHz", () => {
+  const { validate, build } = require("../lib/flow");
+  const { boards } = require("../lib/boards");
+  const { cameraClock } = require("../lib/camerafw");
+  const clocks = (file, s) =>
+    [...build(validate(structuredClone(require(`../examples/${file}`).flow)), s).source.matchAll(/c\.xclk_freq_hz = (\d+);/g)].map((m) => Number(m[1]));
+  // #55: Freenove S3 CAM over WiFi.
+  const wifi = clocks("freenove-s3-wifi-camera.json", { board: "freenove-s3cam-n16r8", ssid: "n", password: "p", mqtt: false });
+  assert.ok(wifi.length && wifi.every((c) => c === 10000000), String(wifi));
+  // #17: Waveshare ESP32-S3-ETH over Ethernet (the W5500, not the radio).
+  const eth = clocks("esp32s3-eth-camera.json", { board: "esp32s3-eth", mqtt: false, link: "ethernet", eth: boards["esp32s3-eth"].eth });
+  assert.ok(eth.length && eth.every((c) => c === 20000000), String(eth));
+  // The rule itself.
+  assert.equal(cameraClock({ online: true, eth: false }), 10000000);
+  assert.equal(cameraClock({ online: true, eth: true }), 20000000);
+  assert.equal(cameraClock({ online: false }), 20000000);
+});

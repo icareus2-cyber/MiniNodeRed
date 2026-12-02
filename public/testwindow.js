@@ -414,9 +414,29 @@ function testWinHolds(port) {
   return testWin.panes.some((p) => p.mon.port && p.mon.port === port);
 }
 // The COM port of the chip's pane when it is connected and known ("" otherwise).
-function testWinCom(chipId) {
+// For a USB upload on this PC, which needs the port's name: { com, lent }. Known since
+// the pane connected (twFindCom), else found now: the pane lets its port go (lent) and,
+// of the ports alike (same USB IDs), it is the one that just became free (another
+// pane keeps its own open). Two alike boards connected at once could not be told apart
+// before; now the port is asked for only once.
+async function testWinComForUpload(chipId) {
   const pane = testWin.panes.find((p) => p.chip.id === chipId);
-  return pane?.mon.port?.comName || "";
+  const port = pane?.mon.port;
+  if (!port) return { com: "", lent: null };
+  if (port.comName) return { com: port.comName, lent: null };
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return { com: "", lent: null };
+  const lent = await testWinTakePort(chipId);
+  try {
+    await twSleep(150); // the driver lets the port go
+    const listed = await fetch("/api/serial/ports", { cache: "no-store", headers: { Accept: "application/json" } });
+    const list = listed.ok ? await listed.json() : [];
+    const taken = new Set(testWin.panes.filter((p) => p !== pane && p.mon.port?.comName).map((p) => p.mon.port.comName));
+    const found = await resolveCom(port.getInfo?.(), list, taken, async (path) => !(await twPortBusy(path)));
+    if (found.com) port.comName = found.com;
+    return { com: found.com || "", lent };
+  } catch {
+    return { com: "", lent };
+  }
 }
 // Upload from the browser: the chip's pane gives up its port for the upload.
 async function testWinTakePort(chipId) {
@@ -485,6 +505,15 @@ async function twPickPort() {
 // Microflow runs on this computer (the server's ports are this browser's), and not for
 // guests (the server answers them nothing). Kept on the port, which stays the same
 // object across uploads.
+// Is this COM port open (by a pane, or another program)? Asked of Microflow's server.
+async function twPortBusy(path) {
+  const r = await fetch("/api/serial/check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ path }),
+  }).catch(() => null);
+  return r?.ok ? (await r.json()).state === "busy" : false;
+}
 async function twFindCom(pane) {
   const port = pane.mon.port;
   if (!port || port.comName) return pane.showCom();
@@ -496,15 +525,7 @@ async function twFindCom(pane) {
     const list = listed.ok ? await listed.json() : null;
     if (!Array.isArray(list)) return;
     const taken = new Set(testWin.panes.filter((p) => p !== pane && p.mon.port?.comName).map((p) => p.mon.port.comName));
-    const busy = async (path) => {
-      const r = await fetch("/api/serial/check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ path }),
-      }).catch(() => null);
-      return r?.ok ? (await r.json()).state === "busy" : false;
-    };
-    const found = await resolveCom(port.getInfo?.(), list, taken, busy);
+    const found = await resolveCom(port.getInfo?.(), list, taken, twPortBusy);
     if (found.com) port.comName = found.com;
     else port.comMaybe = found.maybe;
   } catch {
@@ -542,9 +563,37 @@ function testPane(chip, index) {
     upState.title = s.detail || s.text;
   };
   pane.showStatus();
+  // The Connect button says what it is connected to ("Connected COM19"). When this
+  // chip's port is open in Microflow's serial monitor (Device panel, Local serial), the
+  // pane cannot open it too: the button says so, greyed out.
+  pane.showConnect = () => {
+    const port = pane.mon.port;
+    const chipPort =
+      (flow.chips?.length ? flow.chips.find((c) => c.id === pane.chip.id)?.serialPort : $("serialPort")?.value) || "";
+    const held =
+      !port &&
+      typeof localSerialConnected !== "undefined" &&
+      localSerialConnected &&
+      $("serialTransport")?.value !== "browser" &&
+      localSerialPath &&
+      localSerialPath === chipPort.trim();
+    connect.classList.toggle("tw-connected", !!port || !!held);
+    connect.disabled = !!held;
+    if (port) {
+      connect.textContent = `Connected${port.comName ? " " + port.comName : ""}`;
+      connect.title = `Connected to ${port.comName || "its port"}: click to disconnect`;
+    } else if (held) {
+      connect.textContent = `Connected ${localSerialPath} (Device panel)`;
+      connect.title = `Microflow's serial monitor (Device panel) has ${localSerialPath} open: its messages show in the console there. Disconnect it there to use this pane.`;
+    } else {
+      connect.textContent = "Connect";
+      connect.title = "Open this chip's USB port here (its messages, commands and tests)";
+    }
+  };
   pane.showCom = () => {
     const port = pane.mon.port;
     com.hidden = !port;
+    pane.showConnect();
     if (!port) return;
     const info = port.getInfo?.() || {};
     const bridge =
@@ -575,8 +624,7 @@ function testPane(chip, index) {
       dot.classList.toggle("on", on);
       if (on && typeof clearPortMissing === "function") clearPortMissing(); // panels.js
       state.textContent = on ? message.replace(/^Web Serial /, "") : pane.uploading ? "uploading…" : message.replace(/^Web Serial /, "");
-      connect.textContent = on ? "Disconnect" : "Connect";
-      pane.showCom?.();
+      pane.showCom?.(); // and the Connect button: "Connected COM19" or Connect
       input.disabled = send.disabled = reset.disabled = !on;
       for (const b of quick.querySelectorAll("button")) b.disabled = !on;
     },
@@ -628,7 +676,13 @@ function testPane(chip, index) {
     const job = queue.then(async () => {
       pane.cursor = pane.seen.length; // replies from now on count for the tests
       pane.say(`› ${command}\n`);
-      await pane.mon.send(command + "\n");
+      // A write the port never completes (the board resetting, the port lent to an
+      // upload) must not hold up every later command and test.
+      let timer;
+      await Promise.race([
+        pane.mon.send(command + "\n"),
+        new Promise((_, reject) => (timer = twLater(() => reject(Error("the board did not take the command within 3 s")), 3000))),
+      ]).finally(() => twView().clearTimeout(timer));
     });
     queue = job.catch(() => {});
     return job;
@@ -796,39 +850,59 @@ if (typeof window !== "undefined")
 // The upload sections: the chip on screen gets its section (method, ↥ Upload, result;
 // Program details folded); the others a button that brings that chip on screen first
 // (its board, port and Device ID are then in the Device panel) and shows its section.
-// A chip not on screen: its ↥ Upload button (which brings it on screen first), and its
-// last result (✓ uploaded / ✗ failed) stays in view.
-function twUploadButton(pane) {
-  const board = flow.chips?.find((c) => c.id === pane.chip.id)?.board;
-  const go = el("button", "", `↥ Upload ${pane.chip.name}…`);
-  go.title = "Shows this chip in the editor and prepares its upload";
-  go.onclick = () => {
-    if ($("upload").disabled) return twNotice("Another upload is running: wait for it to finish.");
-    showChip(pane.chip.id);
-    testWinUploads();
-  };
-  const last = pane.upload.querySelector(".result-head")?.cloneNode(true);
-  const row = el("div", "upload-row");
-  row.append(el("span", "muted", board && typeof shortBoard === "function" ? shortBoard(board) : ""), go);
-  pane.upload.replaceChildren(row, ...(last ? [last] : []));
-}
-function testWinUploads() {
-  if (typeof uploadArea !== "function") return;
-  const current = currentChipId();
-  for (const pane of testWin.panes) {
-    pane.box.classList.toggle("current", pane.chip.id === current);
-    if (pane.chip.id !== current) {
-      twUploadButton(pane);
-      continue;
+// Every pane gets its chip's own upload section (method, green ↥ Upload, result;
+// Program details folded). A section is built from the Device panel (board, port,
+// Device ID), so the chips are shown one at a time while theirs is built, the chip
+// that was on screen last (the editor ends on it). ↥ Upload in a pane brings its chip
+// on screen again and uploads with its settings at that moment (panels.js).
+let twBuilding = null; // the latest run: an older one stops
+// One upload at a time (the server allows one): while one runs, every other ↥ Upload
+// in the window is greyed out, and comes back when it ends. Follows the toolbar's
+// Upload button, which every upload path disables while it runs (panels.js, webflash.js).
+function twSyncUploadButtons() {
+  if (typeof testWin === "undefined" || !testWin.body) return;
+  const busy = !!$("upload")?.disabled;
+  for (const b of testWin.body.querySelectorAll(".tw-upload button.primary, .tw-upload-all button.primary")) {
+    if (busy && !b.disabled) {
+      b.disabled = true;
+      b.dataset.waiting = "1";
+      b.dataset.title = b.title;
+      b.title = "Another upload is running: this one can start when it has finished";
+    } else if (!busy && b.dataset.waiting) {
+      b.disabled = false;
+      b.title = b.dataset.title || "";
+      delete b.dataset.waiting;
+      delete b.dataset.title;
     }
+  }
+}
+if (typeof document !== "undefined" && typeof MutationObserver !== "undefined" && document.getElementById("upload"))
+  new MutationObserver(twSyncUploadButtons).observe(document.getElementById("upload"), { attributes: true, attributeFilter: ["disabled"] });
+async function testWinUploads() {
+  if (typeof uploadArea !== "function") return;
+  const run = (twBuilding = {});
+  const start = currentChipId();
+  for (const p of testWin.panes) p.box.classList.toggle("current", p.chip.id === start);
+  const order = [...testWin.panes.filter((p) => p.chip.id !== start), ...testWin.panes.filter((p) => p.chip.id === start)];
+  for (const pane of order) {
+    if (run !== twBuilding) return;
     // Being uploaded: keep its progress and result.
     if (pane.upload.querySelector(".upload-row button:disabled, .ota-progress:not([hidden])") && $("upload").disabled) continue;
+    const last = pane.upload.querySelector(".result-head")?.cloneNode(true); // ✓ uploaded / ✗ failed
     pane.upload.replaceChildren(el("p", "muted", "Preparing the upload…"));
-    uploadArea(true).then(
-      (area) => pane.upload.replaceChildren(area),
-      (e) => pane.upload.replaceChildren(el("p", "result-head fail", "✗ " + e.message)),
-    );
+    if (currentChipId() !== pane.chip.id) showChip(pane.chip.id);
+    let area;
+    try {
+      area = await uploadArea(true);
+    } catch (e) {
+      area = el("p", "result-head fail", "✗ " + e.message);
+    }
+    if (run !== twBuilding) return; // a newer run (or Upload all) owns the panes now
+    if (last) (area.querySelector?.(".upload-result") || area).append?.(last);
+    pane.upload.replaceChildren(area);
+    twSyncUploadButtons(); // built while another upload runs: greyed out too
   }
+  if (currentChipId() !== start) showChip(start);
 }
 // One pane per chip (kept while the chips stay the same), then the tests.
 function testWinBuild() {
@@ -876,12 +950,12 @@ async function testWinUploadAll(go, state) {
   const panes = [...testWin.panes];
   const done = [];
   go.disabled = true;
+  twBuilding = null; // a section still being built: its run stops
   try {
     for (const [i, pane] of panes.entries()) {
       const name = pane.chip.name || `chip ${i + 1}`;
       state.textContent = `${i + 1} / ${panes.length} · ${name}: uploading…`;
       showChip(pane.chip.id); // its board, port and Device ID in the Device panel
-      for (const p of testWin.panes) if (p !== pane) twUploadButton(p); // and their last result
       pane.upload.replaceChildren(el("p", "muted", "Preparing the upload…"));
       let area;
       try {
@@ -893,6 +967,7 @@ async function testWinUploadAll(go, state) {
         continue;
       }
       pane.upload.replaceChildren(area);
+      twSyncUploadButtons();
       if (!area.upload) {
         done.push(`${name}: upload it from its pane`); // a Linux board (SSH dialog)
         continue;
@@ -905,12 +980,8 @@ async function testWinUploadAll(go, state) {
   } finally {
     go.disabled = false;
     state.textContent = done.join(" · ");
-    // Back to the chip that was on screen (its pane keeps the section it was uploaded
-    // with, and its result); the others show their ↥ button and result.
-    if (currentChipId() !== start) {
-      showChip(start);
-      for (const p of testWin.panes) if (p.chip.id !== start) twUploadButton(p);
-    }
+    // Back to the chip that was on screen; every pane keeps its section and result.
+    if (currentChipId() !== start) showChip(start);
   }
 }
 // One button per test: on all chips (or the chosen one), once, or again every few
@@ -982,7 +1053,8 @@ function quickTestsBox(presets) {
       const failed = [];
       const r = await runTestScript(steps, twIo(state), (s, st, detail) => st === "fail" && failed.push(`${s.text}: ${detail}`));
       const where = testWin.panes.length === 1 ? testWin.panes[0].chip.name : "all chips";
-      show(test.label, where, r.fail ? "fail" : "pass", r.fail ? failed[0] || "failed" : `${r.pass} check${r.pass === 1 ? "" : "s"} passed`);
+      const why = (failed[0] || "failed") + (test.hint ? ` · ${test.hint}` : "");
+      show(test.label, where, r.fail ? "fail" : "pass", r.fail ? why : `${r.pass} check${r.pass === 1 ? "" : "s"} passed`);
       return;
     }
     for (const p of panesFor()) {
@@ -997,11 +1069,11 @@ function quickTestsBox(presets) {
     }
   };
   const go = async (test) => {
-    if (testWin.run) testWin.run.stop = true; // another test or script: stop it first
-    while (testWin.run) await twSleep(50);
     const run = { stop: false };
+    stop.disabled = false; // at once: ■ Stop works while the previous run ends
+    stop.onclick = () => (run.stop = true);
+    await twTakeOverRun(); // another test or script: stop it first
     testWin.run = run;
-    stop.disabled = false;
     for (const b of buttons.children) b.classList.toggle("running", b.dataset.id === test.id);
     try {
       let n = 0;
@@ -1015,13 +1087,12 @@ function quickTestsBox(presets) {
       } while (!run.stop && repeat.checked);
       stateText(run.stop ? `${test.label}: stopped after ${n} round${n === 1 ? "" : "s"}` : `${test.label}: done${n > 1 ? ` (${n} rounds)` : ""}`);
     } finally {
-      testWin.run = null;
+      if (testWin.run === run) testWin.run = null; // a newer run keeps its own
       stop.disabled = true;
       for (const b of buttons.children) b.classList.remove("running");
     }
   };
   const stateText = (t) => (state.textContent = t);
-  stop.onclick = () => testWin.run && (testWin.run.stop = true);
   const cross = presets
     .filter((p) => /Messages between|Debug values|Wire test/.test(p.name))
     .map((p) => ({
@@ -1029,6 +1100,11 @@ function quickTestsBox(presets) {
       label: /^Messages/.test(p.name) ? "Chips talk" : /^Wire test/.test(p.name) ? "GPIO wire" : "Debug values",
       title: p.name,
       script: p.text,
+      // The wire test needs a real wire: a failure says so (the script's comments
+      // are only in the tooltip).
+      hint: /^Wire test/.test(p.name)
+        ? "needs a wire: chip 1 GPIO 4 to chip 2 GPIO 4, and GND to GND (Debug builds)"
+        : "",
     }));
   // The flow's own test commands (e.g. "test"): one button each.
   const own = presets
@@ -1081,6 +1157,16 @@ function twIo(state) {
     stopped: () => state.stop,
   };
 }
+// Before a test or script starts: the one running is asked to stop, and given 3 s at
+// most (a run stuck on a board that does not answer must not block every later one).
+async function twTakeOverRun() {
+  const old = testWin.run;
+  if (!old) return;
+  old.stop = true;
+  const t0 = Date.now();
+  while (testWin.run === old && Date.now() - t0 < 3000) await twSleep(50);
+  if (testWin.run === old) testWin.run = null;
+}
 function testScriptsBox() {
   const box = el("section", "test-scripts");
   const head = el("div", "test-pane-head");
@@ -1114,12 +1200,12 @@ function testScriptsBox() {
   run.onclick = twAttempt(async () => {
     const steps = parseTestScript(text.value, testWin.panes.length);
     if (!steps.length) throw Error("The script has no steps.");
-    if (testWin.run) testWin.run.stop = true; // a quick test: stop it first
-    while (testWin.run) await twSleep(50);
     const state = { stop: false };
-    testWin.run = state;
     run.disabled = true;
-    stop.disabled = false;
+    stop.disabled = false; // at once: ■ Stop works while the previous run ends
+    stop.onclick = () => (state.stop = true);
+    await twTakeOverRun(); // a quick test (or an earlier script): stop it first
+    testWin.run = state;
     results.replaceChildren();
     const rows = new Map();
     for (const s of steps) {
@@ -1142,10 +1228,9 @@ function testScriptsBox() {
     } finally {
       run.disabled = false;
       stop.disabled = true;
-      testWin.run = null;
+      if (testWin.run === state) testWin.run = null; // a newer run keeps its own
     }
   });
-  stop.onclick = () => testWin.run && (testWin.run.stop = true);
   box.append(quickTestsBox(presets), head, text, help, results);
   return box;
 }
