@@ -96,7 +96,7 @@ async function checkWithCompiler(n) {
   const own = coders.map((m) => structuredClone(m));
   coders.forEach((m, k) => (m.label = `mfcheck_${k}`));
   try {
-    await api("compile", { flow: sent, settings: settings() });
+    await api("compile", { flow: sent, settings: settings(), check: true });
     done({ problems: [], others: [] });
   } catch (e) {
     const found = compilerErrors(e.message, n, own);

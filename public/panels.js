@@ -1398,6 +1398,25 @@ async function uploadArea(compact = false) {
   const s = base.settings;
   const devices = brokerNeed ? await api("devices").catch(() => []) : [];
   const chooser = brokerNeed ? brokerChooser(brokerNeed, lan, devices) : null;
+  // Only a debug build or remote update needs the broker (no MQTT nodes): one click
+  // builds without MQTT instead (Device panel: Use MQTT unticked), Debug and the USB
+  // test terminal kept.
+  if (chooser && !/^this flow uses MQTT/.test(brokerNeed) && !$("mqttOn").disabled) {
+    const off = button("Upload without MQTT (USB only)", attempt(async () => {
+      $("mqttOn").checked = false;
+      $("mqttOn").dispatchEvent(new Event("change"));
+      toast("Use MQTT is unticked in the Device panel: no broker needed. Tick it again for telemetry over WiFi, MQTT tests or remote update.");
+      if (compact) return testWinUploads();
+      $("modal").close();
+      await uploadArea(false);
+    }));
+    off.title =
+      "Unticks Use MQTT in the Device panel: the board needs no broker. Debug and the test terminal keep working over USB; no telemetry over WiFi, MQTT tests or remote update.";
+    chooser.box.append(
+      el("p", "muted", "Uploading over USB only? The board does not need a broker without MQTT:"),
+      off,
+    );
+  }
   area.append(
     el(
       "p",

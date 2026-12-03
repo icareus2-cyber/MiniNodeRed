@@ -1182,7 +1182,9 @@ function checkBrokerHost(flow, settings) {
     { stage: "settings", lan },
   );
 }
-async function compile(flow, rawSettings, progress, guest = false) {
+// check: only to find errors (the C/C++ node's ⚙ Check with compiler): nothing is
+// uploaded, so an empty broker host does not matter (the build uses a placeholder).
+async function compile(flow, rawSettings, progress, guest = false, check = false) {
   if (codeHash() !== CODE_LOADED)
     throw Object.assign(Error(RESTART_NEEDED), { status: 409 });
   // Real OTA keys are added only here (never in previews or responses). A guest's
@@ -1190,7 +1192,7 @@ async function compile(flow, rawSettings, progress, guest = false) {
   const settings = guest
     ? { ...rawSettings, ota: false, otaKeys: undefined }
     : { ...rawSettings, otaKeys: ota.projectKeys(store) };
-  checkBrokerHost(flow, settings);
+  if (!check) checkBrokerHost(flow, settings);
   const fw = build(flow, settings);
   await ensureCore(fw.fqbn);
   await ensureLibraries(fw.libraries);
@@ -1557,6 +1559,7 @@ app.post(
         req.body.settings || {},
         progress,
         !!req.guest,
+        !!req.body.check && !req.body.download,
       );
       progress.finish(true);
       if (!req.guest) record(req, "compile", fw, true, null, fw.size);
