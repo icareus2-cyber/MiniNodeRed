@@ -32,7 +32,7 @@ const {
   uploadFailure,
 } = require("./lib/boards");
 const { openStore } = require("./lib/store");
-const { setupAuth, proxied, loopback } = require("./lib/auth");
+const { setupAuth, proxied, loopback, localHost } = require("./lib/auth");
 const webfw = require("./lib/webfw");
 const { matches } = require("./lib/runtime");
 const { SimGroup } = require("./lib/simgroup");
@@ -48,6 +48,7 @@ const picofw = require("./lib/picofw");
 const linuxDeploy = require("./lib/linuxdeploy");
 const remoteInstaller = require("./lib/remoteinstaller");
 const mfManager = require("./lib/mfmanager");
+const simPage = require("./lib/simpage");
 const { remoteInstallerLink } = require("./public/remoteinstaller");
 const app = express();
 const dbPath = process.env.DB_PATH || "data/microflow.sqlite";
@@ -57,6 +58,13 @@ const store = openStore(dbPath);
 const db = store.db;
 // /sim/api takes raw JSON of any kind (numbers too), like the board does.
 const json = express.json({ limit: "256kb" });
+app.use((req, res, next) => {
+  if (proxied(req) || localHost(req)) return next();
+  res.status(403).type("text").send(
+    "Microflow does not answer to this host name. Open http://127.0.0.1, or allow the name with MICROFLOW_HOSTS (see README).",
+  );
+});
+app.use(simPage.open); // simulated pages, kept apart from the IDE (lib/simpage.js)
 app.use((req, res, next) =>
   req.path.startsWith("/sim/") ? next() : json(req, res, next),
 );
@@ -66,6 +74,7 @@ app.use((req, res, next) => {
   const hosts = [req.headers.host, req.headers["x-forwarded-host"]].filter(Boolean);
   if (
     origin &&
+    !req.simPage &&
     !hosts.some((h) => origin === `http://${h}` || origin === `https://${h}`)
   )
     return res
@@ -703,8 +712,9 @@ app.get(/^\/sim(\/[A-Za-z0-9_.\/-]*)?$/, (req, res, next) => {
   } catch (e) {
     return next(e);
   }
-  // /sim without the slash: relative URLs need /sim/.
-  if (req.path === "/sim") return res.redirect(302, "/sim/");
+  // Shown at its secret address, where it runs apart from the IDE (lib/simpage.js).
+  if (!req.simPage) return res.redirect(302, simPage.address(path));
+  simPage.isolate(res);
   const nodes = runtime.flow.nodes;
   const own = webfw.pages(nodes).find((n) => n.config.path === path);
   if (own)

@@ -41,11 +41,11 @@ npm run user -- disable bob | enable bob
 npm run user -- list
 ```
 
-The first account is always an admin and receives the flows, deployments and settings made before accounts. Once an account exists, every page and API needs a login (`/login.html`). There is no sign-up: the admin adds users in **badge → Users…** (add, set password, make admin, disable, delete — deleting a user deletes their flows).
+The first account is always an admin and receives the flows, deployments and settings made before accounts. Once an account exists, visitors log in (`/login.html`) or continue as a guest, who can design, compile and download firmware but use nothing else on the server. There is no sign-up: the admin adds users in **badge → Users…** (add, set password, make admin, disable, delete — deleting a user deletes their flows).
 
 - **Own flows.** Each user sees and saves only their own flows, tests, deployments and settings (Ask AI keys, broker settings).
 - **Shared examples.** An admin clicks **Share** in Saved flows to show a flow to everyone. Others can open it read-only; **Save** makes their own copy and leaves the example unchanged.
-- **Security.** Passwords are stored as salted scrypt hashes. The login cookie is HttpOnly and SameSite, and Secure behind HTTPS; the database keeps only a hash of the session token. Sessions last 14 days. Five wrong passwords lock that name (from that address) for a minute. Serve a deployed copy over HTTPS (e.g. Caddy), never plain HTTP.
+- **Security.** Passwords are stored as salted scrypt hashes. The login cookie is HttpOnly and SameSite, and Secure behind HTTPS; the database keeps only a hash of the session token. Sessions last 14 days. Five wrong passwords lock that name (from that address) for a minute. Asked directly, the server answers only to `localhost`, `127.0.0.1` and the names in the environment variable `MICROFLOW_HOSTS` (comma separated), so a website cannot reach it through a name of its own; through a reverse proxy any name works (the proxy must add `X-Forwarded-For`, as Caddy does). Web pages in a flow run apart from the editor in the simulator (`/sim`): they reach the simulated board's API, not Microflow's, and have no `localStorage` or cookies there. C/C++ code cannot read the server's files: `#include`, `#embed`, assembly, `##` and compiler attributes are refused. Serve a deployed copy over HTTPS (e.g. Caddy), never plain HTTP.
 - **Still shared by all users** of one server: the PC simulator, the console event stream, the serial port and USB devices, and the OTA keys. Accounts keep flows apart; they do not give each user a separate simulator.
 
 ## Build a flow
