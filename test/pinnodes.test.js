@@ -198,8 +198,8 @@ test("one Input pin node per signal, one Output pin node per output part", () =>
 test("active-LOW parts invert the pin; LED brightness and pulses", () => {
   const f = newFlow();
   f.parts[3].config = { active: "low" };
-  assert.match(sketch(f), /digitalWrite\(2, \(value == "0" \|\| value == "false"\) \? HIGH : LOW\)/);
-  assert.match(sketch(newFlow()), /digitalWrite\(2, \(value == "0" \|\| value == "false"\) \? LOW : HIGH\)/);
+  assert.match(sketch(f), /digitalWrite\(2, mfOff\(value\) \? HIGH : LOW\)/);
+  assert.match(sketch(newFlow()), /digitalWrite\(2, mfOff\(value\) \? LOW : HIGH\)/);
   const pwm = newFlow();
   pwm.nodes[4].config.signal = "brightness";
   pwm.parts[3].config = { active: "low" };

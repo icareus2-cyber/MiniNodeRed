@@ -91,10 +91,12 @@ test("on the PC (every link): MQTT, ESP-NOW and Local MQTT pongs come back; a br
     assert.ok(!events.some((e) => e.kind === "mqtt" && /mftest\/ping/.test(e.message)), "no ping before test");
     sims.command("test");
     await wait(200);
-    // In the simulator C/C++ passes values through: Links shows the start (from Ping)
-    // and each pong; nothing loops back out (Ping and Links are separate nodes).
-    const lines = events.filter((e) => e.kind === "debug" && /Chip 1 · Pinger · Links/.test(e.message));
-    assert.equal(lines.length, 4, events.map((e) => e.message).join("\n")); // I2C runs on the boards only
+    // The C/C++ code runs: one line for all links, 3 s after the ping.
+    const shown = () => events.filter((e) => e.kind === "debug" && /Chip 1 · Pinger · Links/.test(e.message)).map((e) => e.payload);
+    for (let k = 0; k < 50 && !shown().some((x) => /MQTT/.test(x)); k++) await wait(100);
+    const lines = shown().filter((x) => /MQTT/.test(x));
+    assert.equal(lines.length, 1, shown().join(" / "));
+    assert.match(lines[0], /^MQTT [0-9]+ ms [|] ESP-NOW [0-9]+ ms [|] I2C NO REPLY [|] Local MQTT [0-9]+ ms$/); // I2C runs on the boards only
     const pings = events.filter((e) => e.kind === "mqtt" && /→ mftest\/ping$/.test(e.message));
     assert.equal(pings.length, 1, "one ping per test");
     assert.ok(events.some((e) => e.kind === "mqtt" && /s3x-echo\.local:1883 mftest\/local\/ping \(that chip's Local MQTT broker\)/.test(e.message)));

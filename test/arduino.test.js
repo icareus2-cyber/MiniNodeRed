@@ -27,12 +27,12 @@ test("catalog offers the C/C++ node with code fields only", () => {
   assert.equal(c.label, "C/C++");
   assert.deepEqual(
     c.fields.map((f) => f.key),
-    ["vars", "setup", "message", "loop"],
+    ["vars", "setup", "message", "loop", "error"],
   );
   assert.equal(c.group, "CODE");
   assert.deepEqual(
     c.fields.filter((f) => f.type === "code").map((f) => f.key),
-    ["vars", "setup", "message", "loop"],
+    ["vars", "setup", "message", "loop", "error"],
   );
   assert.equal(c.pin, null); // no pins
 });
@@ -52,6 +52,7 @@ test("defaults fill missing fields, code may be emptied, old pins are dropped", 
     edges: [],
   }).nodes;
   assert.deepEqual(Object.keys(old.config).sort(), [
+    "error",
     "loop",
     "message",
     "setup",

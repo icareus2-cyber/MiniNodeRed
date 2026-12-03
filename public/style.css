@@ -1648,6 +1648,24 @@ textarea.code:focus {
   color: var(--ink);
   pointer-events: none;
 }
+/* Line numbers of C/C++ code; they scroll with it. */
+.code-wrap > pre.code-lines {
+  position: absolute;
+  z-index: 2;
+  top: 1px;
+  left: 1px;
+  margin: 0;
+  padding: 0 6px 0 0;
+  overflow: hidden;
+  border-right: 1px solid var(--line);
+  border-radius: 4px 0 0 4px;
+  background: #eef3ee;
+  color: #6b7c73;
+  text-align: right;
+  white-space: pre;
+  pointer-events: none;
+  user-select: none;
+}
 .code-view .code-comment {
   color: #2e8b3e;
 }
@@ -3885,6 +3903,10 @@ body.help-mode #flowName {
 .code-close {
   padding: 8px 12px 12px;
   border-top: 1px solid #e3b4ae;
+}
+.node-popup-cancel {
+  font-size: 12px;
+  padding: 3px 10px;
 }
 .node-popup-x {
   border: 0;

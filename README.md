@@ -67,7 +67,7 @@ Each save that changes the flow keeps a revision (the latest 50). **History** li
 | Group    | Node                | Behaviour                                                                                                                                                                                                                                                                                                                                                              |
 | -------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Pins     | Input pin            | Reads a signal of a part in **Peripheral devices** (the part wired to the pin decides what it gives). **Button / switch** or **GPIO input**: `0`/`1`, sent when the debounced level changes or every interval (**Send**); *At start-up* can also send the level once, so an Output pin follows the input from power-on. The part's Input mode: internal pull-up (button to GND, pressed = 0), internal pull-down (button to 3.3 V, pressed = 1; ESP32 and BW16) or floating. **Potentiometer / analog sensor**: the ADC at an interval (ESP8266 A0 = GPIO 17, 0–1023; ESP32 ADC1 pins, 0–4095); **Resolution**: the board's own, or 8 (0–255), 10 (0–1023) or 12 bits (0–4095), and the simulator's slider follows it. **Sensors** (temperature, voltage, gyroscope): see [Sensors and motors](#sensors-and-motors). **I/O** can be *Simulated*: the value comes from the PC. |
-|          | Output pin           | Writes a value to a part in **Peripheral devices**. **LED**, **Relay**, **Buzzer** or **GPIO output**: off for `0`/`false`, on for anything else, or a one-shot pulse for each message (**Write**): active for the width, then back; sends `1` at the start and `0` at the end; can take the width from a numeric payload; retrigger restarts or is ignored; non-blocking. Signal **brightness**: PWM duty 0–255 (clamped). **Servo**, **stepper** and **I2C display**: see [Sensors and motors](#sensors-and-motors). **I/O** can be *Simulated*: the pin is not driven. |
+|          | Output pin           | Writes a value to a part in **Peripheral devices**. **LED**, **Relay**, **Buzzer** or **GPIO output**: off for `0`/`false`/`off`/`no` (capitals do not matter), on for anything else (`1`, `on` …), or a one-shot pulse for each message (**Write**): active for the width, then back; sends `1` at the start and `0` at the end; can take the width from a numeric payload; retrigger restarts or is ignored; non-blocking. Signal **brightness**: PWM duty 0–255 (clamped). **Servo**, **stepper** and **I2C display**: see [Sensors and motors](#sensors-and-motors). **I/O** can be *Simulated*: the pin is not driven. |
 | Input    | Inject              | Repeats at an interval. With interval 0 it fires only when triggered, in Debug builds: ▶, the serial port (`inject INJ2`, or `inject INJ2 hello` for another payload) or the MQTT topic `microflow/<device>/inject/<node id>`. A non-empty MQTT payload overrides the configured payload. A new Inject starts with payload `12345ABCDE` and interval 0.                                                                                                                                                                                            |
 |          | Radio in            | Receives from other boards. **Protocol** in Properties: **MQTT** (subscribe; `+`/`#` wildcards), **ESP-NOW** (ESP32 boards nearby, no router; the topic filters messages), **I2C** (controller polls a peripheral's address / peripheral receives the controller's writes).                                                                                            |
 |          | Terminal            | Like Inject, but typed: `<command> <data>` in any terminal (USB serial, the test terminal, the board page) sends `<data>` into the flow. Works on every board.                                                                                                                                                                                                         |
@@ -112,7 +112,7 @@ The former **Examples** list in Saved flows is gone (the help examples replace i
 
 ### Threshold, Compare and Logic: use C/C++
 
-The **Threshold**, **Compare** and **Logic** nodes are no longer in the node library for microcontroller boards: a **C/C++** node does the same. FUNCTIONS (C/C++) in the library has ready-made ones: Threshold, Compare, AND / OR / XOR, SR latch, Toggle, On-delay, Off-delay and Pulse. Flows and examples that contain the three nodes keep working. For **Linux boards** (Luckfox), which cannot run C/C++ nodes, the library still offers them. Note that ▶ Simulate on the PC does not run C/C++ code either (see [Simulation](#cc-node-your-own-code)).
+The **Threshold**, **Compare** and **Logic** nodes are no longer in the node library for microcontroller boards: a **C/C++** node does the same. FUNCTIONS (C/C++) in the library has ready-made ones: Threshold, Compare, AND / OR / XOR, SR latch, Toggle, On-delay, Off-delay and Pulse. Flows and examples that contain the three nodes keep working. For **Linux boards** (Luckfox), which cannot run C/C++ nodes, the library still offers them. ▶ Simulate runs these C/C++ nodes too (see [Simulation](#cc-node-your-own-code)).
 
 ### Logic node: gates, flip-flops and timers
 
@@ -224,7 +224,7 @@ The drivers, pins, I2C bus and checks are the same as those of the parts in Peri
 
 ### C/C++ node: your own code
 
-The **C/C++** node (CODE group) runs C/C++ you write, inside the flow, for what the other nodes cannot express: calculations, decisions, counting, formatting. To keep programs simple, **it does not touch hardware**: pins, analog, PWM, Serial, WiFi and the radios belong to the other nodes (Input pin, Output pin, Debug, Radio in/out, …), whose values you wire in and out. Special functions for more will be added later. Its Properties have four code boxes (**Open code editor** shows them in a large window):
+The **C/C++** node (CODE group) runs C/C++ you write, inside the flow, for what the other nodes cannot express: calculations, decisions, counting, formatting. To keep programs simple, **it does not touch hardware**: pins, analog, PWM, Serial, WiFi and the radios belong to the other nodes (Input pin, Output pin, Debug, Radio in/out, …), whose values you wire in and out. Special functions for more will be added later. Its Properties have five code boxes (**Open code editor** shows them in a large window):
 
 | Box                     | Runs                                 | Notes                                                                                   |
 | ----------------------- | ------------------------------------ | --------------------------------------------------------------------------------------- |
@@ -232,6 +232,41 @@ The **C/C++** node (CODE group) runs C/C++ you write, inside the flow, for what 
 | setup()                 | once at boot                         | Start values, e.g. `count = 0;`.                                                        |
 | On message              | for every value arriving on the wire | The payload is the String `value` (`value.toInt()`, `value.toFloat()`, `value == "1"`). |
 | loop()                  | repeatedly, between the other nodes  | Lets the node act by itself: time things with `millis()`, send a count.                 |
+| On error                | after `error("text")`, or a silent input | `errorText` says what is wrong; report it with `message(…)`. See below.               |
+
+The code pop-up shows them as one page: a new node starts with `Json json;` defined at the top (in `loop()`, start each message with `json = Json();`, because `add()` only adds), then `loop()` always, `setup()`, `onMessage()` and `onError()` when they have code. Type `void setup() { … }` to add one. Lines are numbered, as in the messages of the syntax check and the compiler.
+
+**Errors and reports.** `message("text")` prints a line to the terminal (USB serial; a Debug build with telemetry also sends it to the console over MQTT). `error("TooHot")` anywhere in the code runs `onError()`. It also runs by itself when a wired input is silent, if the variables say how long that may be:
+
+```cpp
+unsigned long signalTimeout = 5000;   // ms; 0 = off
+
+void onMessage()
+{
+  if (ADC34 > 4000) error("TooHigh");
+  else LED = 1;
+}
+void onError()
+{
+  message(errorText + " " + from);    // "NoSignalDetected ADC34" or "TooHigh ADC34"
+  LED = 0;
+}
+```
+
+A silent input is reported once (`errorText` is `"NoSignalDetected"`, `from` names it), and again only after it has sent something and stopped. Without `signalTimeout` silence is not watched. Inputs that send only on a change (a button) are silent normally: watch inputs that send regularly. `error()` inside `onError()` does nothing. Template: **Signal lost** under FUNCTIONS.
+
+**Problems of the board** run `onError()` too, in every C/C++ node that has code in it, with an empty `from`:
+
+| `errorText`           | When                                                                                                   |
+| --------------------- | ------------------------------------------------------------------------------------------------------ |
+| `WiFiLost`            | no WiFi (or Ethernet) for 15 s, also at the start; in flows that use the network (MQTT, Web, Local MQTT, Hotspot) |
+| `MqttLost`            | the network is there, but no MQTT broker for 15 s; in flows with MQTT nodes. Also in ▶ Simulate with a broker     |
+| `LowMemory`           | less than 20 kB free (ESP8266: 6 kB, Pico and Realtek: 16 kB)                                            |
+| `RestartedAfterCrash` | once after a start caused by a crash or a watchdog (ESP32 and ESP8266)                                 |
+
+Each is reported once, and again only after it was well in between. To react to one of them only: `if (errorText == "MqttLost") LED = 0;`. A crash itself cannot be caught: check an index or a divisor before using it. One very long text (a `Json` that is never emptied) can fail before the memory counts as low.
+
+**FUNCTIONS (C/C++)** in the node library are C/C++ nodes with their code filled in (A − B, Threshold, Moving average, …). The code uses the names of the nodes you wire in and out and follows the wires until you edit it; text inputs are converted to numbers. One that needs two inputs takes `0` for the second until it is wired.
 
 **Inputs are variables.** Every node shows a variable name at the start of the line under its label: a unique default such as `BTN4` (an Input pin on a button on GPIO 4), `ADC34`, `SW1` or `INJ2`. Click it on the box, or edit **Variable name** in Properties, to rename it (letters, digits and `_`, starting with a letter; C++ words such as `int` or `millis` are refused). A default name follows the pin when you change it; a name you chose stays. In a C/C++ node, each node wired into it is a **typed** variable of that name holding its latest value, and `from` names the input that just sent `value`. So one C/C++ node can combine several inputs:
 
@@ -280,6 +315,8 @@ Paths use dots and indexes: `"a"`, `"a.b"`, `"list[0]"` or `"list.0"`; `""` is t
 
 The template **JSON message every second** (Template list in Properties, or **JSON every 1 s** under FUNCTIONS in the node library) sends text, numbers, arrays and the connected inputs as one JSON message each second; change `PERIOD` for another interval.
 
+The template **JSON → value** does the opposite: it takes one field out of a JSON message (`field` in its code, `"sum"` at first) and sends only its value, e.g. `{"sum":true}` → `true`, for an LED, relay or number input that cannot read JSON.
+
 **Scoping.** Every C/C++ node gets a C++ namespace of its own, so its variables and functions are private: two C/C++ nodes can both have a `count`. Values enter only as `value` and the input variables, and leave only through `send`.
 
 **No hardware access.** Code that uses hardware is refused when you save or build, with the line and the node to use instead:
@@ -295,9 +332,14 @@ The template **JSON message every second** (Template list in Properties, or **JS
 
 Comments and text in quotes are not checked, and names that merely start alike (`adc_value`, `digitalWriter`) are fine. Nodes cannot take these names as variable names either. Flows saved with the former **Pins** box load as before, without it: code that used those pins is then refused, so wire Input pin / Output pin nodes in its place.
 
-**Checks.** Microflow also rejects unbalanced brackets, `#include` and `#line`, and warns about `delay()` (it stops WiFi, MQTT and every other node; use `millis()`) and endless loops. Closing a C/C++ node's code (✕ or Esc) runs a syntax check (missing `;`, brackets, `delay()`, hardware access…): with problems it lists them and offers **Keep editing** or **Close anyway**. **⚙ Check with compiler**, under the code, compiles the chip's flow for the selected board with the real Arduino compiler (nothing is uploaded) and lists the errors with their lines; the first time for a board takes minutes, later checks less. Compiler errors name the node and box, e.g. `AND gate: on message:4:1: error: 'sendd' was not declared`.
+**Checks.** Microflow also rejects unbalanced brackets, `#include` and `#line`, and warns about `delay()` (it stops WiFi, MQTT and every other node; use `millis()`) and endless loops. Closing a C/C++ node's code (✕ or Esc) runs a syntax check (missing `;`, brackets, `delay()`, hardware access…): with problems it lists them and offers **Keep editing** or **Close anyway**. **Cancel**, beside ✕, closes the window and puts the code back as it was when it opened (Undo brings the cancelled code back). **⚙ Check with compiler**, under the code, compiles the chip's flow for the selected board with the real Arduino compiler (nothing is uploaded) and lists the errors with their lines; the first time for a board takes minutes, later checks less. Compiler errors name the node and box, e.g. `AND gate: on message:4:1: error: 'sendd' was not declared`.
 
-**Simulation.** C++ cannot run on the PC: in ▶ Simulate the node passes values through unchanged (if its code calls `send`) and the console says so once. Test the code on a board: a debug build shows what it sends in the console and on the flowchart.
+**Simulation.** ▶ Simulate runs the code on this PC (`lib/cppsim.js` reads and runs it; no compiler is needed): `setup()`, `loop()` and On message, with C++ number types (`7 / 2` is 3, an `int` wraps at 32 bits), `String`, `char` arrays with `snprintf`, `Json` and the JSON helpers, arrays, structs with fields, enums, references, functions, `static` and `shared` variables, `#define` of a value, and the usual Arduino functions (`millis`, `map`, `constrain`, `random`, math, …). All templates under FUNCTIONS and all examples run, except the camera code of `freenove-s3-camera`.
+
+- **Not in the simulation:** pointers (other than `const char*`), templates and `std::`, lambdas, functions inside a struct, `#if`, `CameraBmp` and the camera sensor. A node with such code passes values through unchanged, and the console says why, with the line; on the board it runs normally.
+- **Errors while running** (division by zero, an index outside an array, a loop that never ends) are shown in the console with their line, and that node stops until the next start.
+- **`delay()`** keeps only its own node waiting (values that arrive wait their turn); on the board it stops everything. `loop()` runs about every 10 to 15 ms, less often than on a board, and one that sends the same value in every pass is shown 4 times a second.
+- It is not the compiler: types are checked less strictly, and speed and memory are the PC's. Use **⚙ Check with compiler** before uploading.
 
 Example **C/C++ AND gate** (file `arduino-and-gate`): two Input pin nodes read buttons on GPIO 4 and 5 and are wired into a C/C++ node, where they are `bool BTN_A` and `bool BTN_B`; it sends `1` while both are pressed, else `0`, to the LED, and a second C/C++ node counts how often that happened with its own `count`. Below, Switch A and Switch B (`SW_A`, `SW_B`) are wired into one C/C++ node that ANDs them.
 

@@ -1,14 +1,16 @@
 // C/C++ templates and ready-made function nodes, in plain Arduino C++.
 //
-// Each template fills a C/C++ node's sections (vars, setup, message, loop). The
-// names of the nodes wired to it are filled in:
-//   {IN} {IN2}    the 1st / 2nd connected input (a typed variable holding its
-//                 latest value); without inputs, the incoming value as a number
+// Each template fills a C/C++ node's sections (vars, setup, message, loop, error). The
+// names of the nodes wired to it are filled in, and follow the wires until the code
+// is edited (followTemplate):
+//   {IN} {IN2}    the 1st / 2nd connected input as a number (text is converted);
+//                 without inputs, the incoming value; without a 2nd input, 0
+//   {RAW}         the 1st connected input as it is (text stays text)
 //   {OUT} = x;    writes the 1st connected output (FLAP = x;); without outputs it
-//                 becomes send(x); ({OUT2} = the 2nd output)
+//                 becomes send(x); ({OUT2} = the 2nd output, a comment without one)
 //   {ADDINS}      .add("NAME", NAME) for every connected input (JSON reports)
 // The node's inputs and outputs are declared for you (see the comment at the top
-// of each template), and the pins are set up by the Input pin / Output pin nodes, so
+// of each template), and the pins are set up by the parts they belong to, so
 // there is no pinMode() and no Wire / MQTT client code: MQTT and I2C go through
 // Radio in / Radio out nodes, which do the transport.
 const CODE_TEMPLATES = [
@@ -104,6 +106,16 @@ const CODE_TEMPLATES = [
     vars: "bool was = false;\nunsigned long count = 0;",
     message: "bool now = {IN};\nif (now && !was) {\n  count++;\n  {OUT} = count;\n}\nwas = now;",
   },
+  {
+    key: "signalLost",
+    group: "SIGNALS",
+    label: "Signal lost (onError, report to the terminal)",
+    short: "Signal lost",
+    help: "Passes the value on; when an input sends nothing for 5 s, prints NoSignalDetected in the terminal and sends 0. For inputs that send regularly (a button sends only when pressed).",
+    vars: "unsigned long signalTimeout = 5000; // ms without a value = NoSignalDetected",
+    message: "{OUT} = {IN};",
+    error: 'message(errorText + " " + from); // to the terminal\nif (errorText == "NoSignalDetected") {OUT} = 0;',
+  },
   // ── Logic (instead of the Threshold, Compare and Logic nodes) ──
   {
     key: "threshold",
@@ -112,7 +124,7 @@ const CODE_TEMPLATES = [
     short: "Threshold",
     help: "Sends 1 when the input is at or above the level, else 0, for every value.",
     vars: "float level = 25.0; // on from this value",
-    message: "{OUT} = {IN} >= level;\n// To pass the value itself on instead:  if (x >= level) send(x);",
+    message: "{OUT} = {IN} >= level;\n// To pass the value itself on instead:  if ({IN} >= level) send({IN});",
   },
   {
     key: "compare",
@@ -196,9 +208,9 @@ const CODE_TEMPLATES = [
     short: "JSON every 1 s",
     help: "Once a second sends one JSON message with text, numbers, true / false, an int array, a text array and the latest value of every connected input. With millis() instead of delay(), so the board keeps running.",
     vars:
-      'const unsigned long PERIOD = 1000; // ms between messages\nunsigned long last = 0;\n\nString device = "board1";           // text\nint count = 0;                      // whole number\nfloat level = 21.5;                 // decimal number\nbool active = true;                 // true / false\nint readings[] = {10, 20, 30};      // int array\nString tags[] = {"lab", "floor 1"}; // text array',
+      'const unsigned long PERIOD = 1000; // ms between messages\nunsigned long last = 0;\n\nString device = "board1";           // text\nint count = 0;                      // whole number\nfloat level = 21.5;                 // decimal number\nbool active = true;                 // true / false\nint readings[] = {10, 20, 30};      // int array\nString tags[] = {"lab", "floor 1"}; // text array\nJson json;                          // the JSON variable',
     loop:
-      'if (millis() - last >= PERIOD) {\n  last = millis();\n  count++;\n  Json json;\n  json.add("device", device);\n  json.add("count", count);\n  json.add("level", level, 1); // 1 decimal place\n  json.add("active", active);\n  json.add("readings", readings);\n  json.add("tags", tags);\n  json{ADDINS}; // the connected inputs\n  {OUT} = json;\n}',
+      'if (millis() - last >= PERIOD) {\n  last = millis();\n  count++;\n  json = Json(); // empty it: add() only adds\n  json.add("device", device);\n  json.add("count", count);\n  json.add("level", level, 1); // 1 decimal place\n  json.add("active", active);\n  json.add("readings", readings);\n  json.add("tags", tags);\n  json{ADDINS}; // the connected inputs\n  {OUT} = json;\n}',
   },
   {
     key: "blink",
@@ -210,6 +222,16 @@ const CODE_TEMPLATES = [
     loop:
       "unsigned long t = millis() - since;\nif (state == OFF && t >= offMs) { state = ON; since = millis(); {OUT} = 1; }\nelse if (state == ON && t >= onMs) { state = OFF; since = millis(); {OUT} = 0; }",
   },
+  // ── JSON ──
+  {
+    key: "jsonValue",
+    group: "JSON",
+    label: "JSON → value (pick out one field)",
+    short: "JSON → value",
+    help: 'Takes one field out of a JSON message and sends only its value: {"sum":true} → true, {"temp":21.5} → 21.5. Set the field name in the code. Wire it between JSON (MQTT, a C/C++ node) and an LED, relay or number input.',
+    vars: 'const char* field = "sum"; // the field to send; inside another: "sensor.temp", in a list: "list[0]"',
+    message: "if (jsonHas(value, field)) { // without the field: nothing is sent\n  {OUT} = jsonText(value, field);\n}\n// As 1 / 0: jsonBool(value, field)   as a number: jsonNumber(value, field)",
+  },
   // ── MQTT (through Radio in / Radio out nodes) ──
   {
     key: "mqttJson",
@@ -217,7 +239,7 @@ const CODE_TEMPLATES = [
     label: "MQTT: publish a JSON message",
     short: "MQTT JSON",
     help: 'Wire the output to a Radio out (MQTT) node: its topic decides where {"value":…,"uptime":…} goes.',
-    message: '{OUT} = Json().add("value", {IN}).add("uptime", (long)(millis() / 1000));',
+    message: '{OUT} = Json().add("value", {RAW}).add("uptime", (long)(millis() / 1000));',
   },
   {
     key: "mqttReport",
@@ -256,26 +278,29 @@ const CODE_TEMPLATES = [
       '// value is the text a Radio in (I2C) node received, e.g. "21.50,48.00".\nint comma = value.indexOf(\',\');\nfloat first = value.substring(0, comma).toFloat();\nfloat second = comma < 0 ? 0 : value.substring(comma + 1).toFloat();\n{OUT} = first;\n{OUT2} = second;',
   },
 ];
-const TEMPLATE_GROUPS = { MATH: "Math", SIGNALS: "Signals", LOGIC: "Logic", TIMING: "Timing", MQTT: "MQTT", I2C: "I2C (chip to chip)" };
+const TEMPLATE_GROUPS = { MATH: "Math", SIGNALS: "Signals", LOGIC: "Logic", TIMING: "Timing", JSON: "JSON", MQTT: "MQTT", I2C: "I2C (chip to chip)" };
 
+// The nodes wired to n, as the code sees them: { ins: [{ type, name, label }], outs }.
+// One wired both in and out is an input (codeWires in app.js; send() still reaches it).
+const templateNote = (s) => String(s ?? "").replace(/[\r\n\\]+/g, " ").replace(/\?\?/g, "?"); // (a \ would join the next line)
+function templateWires(n) {
+  if (!n) return { ins: [], outs: [] };
+  const { ins, outs } = codeWires(n);
+  const of = (m) => ({ type: varTypeOf(m), name: m.name, label: templateNote(m.label) });
+  return { ins: ins.map(of), outs: outs.map(of) };
+}
 // The template's code for node n, with the names of the nodes wired to it.
-function fillCodeTemplate(t, n) {
-  const unique = (list) => [...new Map(list.map((m) => [m.id, m])).values()];
-  const ins = n ? unique(upstreamOf(n)) : [];
-  const outs = n
-    ? unique(
-        flow.edges
-          .filter((e) => e.from === n.id)
-          .map((e) => flow.nodes.find((m) => m.id === e.to))
-          .filter(Boolean),
-      )
-    : [];
-  // An input as a number: its variable, or the incoming text converted.
-  const input = (k) => (ins[k] || ins[0])?.name || "value.toFloat()";
+const fillCodeTemplate = (t, n) => fillTemplateWires(t, templateWires(n));
+function fillTemplateWires(t, { ins, outs }) {
+  // An input as a number: its variable (converted when it is text), or the incoming value.
+  const number = (m) => (m.type === "String" ? `${m.name}.toFloat()` : m.name);
+  const in1 = ins[0] ? number(ins[0]) : "value.toFloat()";
+  const in2 = ins[1] ? number(ins[1]) : "0 /* wire a second input */";
   const fill = (code) =>
     String(code || "")
-      .replaceAll("{IN2}", input(1))
-      .replaceAll("{IN}", input(0))
+      .replaceAll("{IN2}", in2)
+      .replaceAll("{IN}", in1)
+      .replaceAll("{RAW}", ins[0]?.name || "value.toFloat()")
       .replaceAll(
         "{ADDINS}",
         ins.length
@@ -285,13 +310,12 @@ function fillCodeTemplate(t, n) {
       .replace(/\{OUT(2?)\} = ([^;]+);/g, (_, two, expr) => {
         const o = outs[two ? 1 : 0];
         if (o) return `${o.name} = ${expr};`;
-        if (!outs.length) return `send(${expr});`;
-        return `/* wire a second output to use: */ send(${expr});`;
+        return two ? `(void)${expr}; // wire a second output: it gets ${expr}` : `send(${expr});`;
       });
   // What is wired, at the top of the variables (types and names declared for you).
   const head = [
     `// ${t.label}. ${t.help}`,
-    ...ins.map((m) => `// in:  ${varTypeOf(m)} ${m.name}  ← ${m.label}`),
+    ...ins.map((m) => `// in:  ${m.type} ${m.name}  ← ${m.label}`),
     ...outs.map((m) => `// out: ${m.name}  → ${m.label}`),
   ].join("\n");
   return {
@@ -299,7 +323,32 @@ function fillCodeTemplate(t, n) {
     setup: fill(t.setup),
     message: fill(t.message),
     loop: fill(t.loop),
+    error: fill(t.error),
   };
+}
+// The template node n was filled with, while its code is still exactly that: the
+// comment at the top names the template and the wires it was filled in for.
+function templateOf(n) {
+  const lines = String(n.config.vars || "").split("\n");
+  const t = CODE_TEMPLATES.find((x) => lines[0] === `// ${x.label}. ${x.help}`);
+  if (!t) return null;
+  const wires = { ins: [], outs: [] };
+  for (const line of lines.slice(1)) {
+    const i = /^\/\/ in:  (\w+) (\w+)  ← (.*)$/.exec(line);
+    const o = /^\/\/ out: (\w+)  → (.*)$/.exec(line);
+    if (i) wires.ins.push({ type: i[1], name: i[2], label: i[3] });
+    else if (o) wires.outs.push({ name: o[1], label: o[2] });
+    else break;
+  }
+  const was = fillTemplateWires(t, wires);
+  const same = (key) => String(n.config[key] ?? "").trimEnd() === was[key].trimEnd();
+  return Object.keys(was).every(same) ? t : null;
+}
+// After a wire changed: the template's code for the wires as they are now.
+function followTemplate(n) {
+  const t = templateOf(n);
+  if (t) Object.assign(n.config, fillCodeTemplate(t, n));
+  return !!t;
 }
 // The template chooser in a C/C++ node's Properties and code editor.
 function codeTemplatePicker(n, after) {
@@ -326,7 +375,7 @@ function codeTemplatePicker(n, after) {
     const key = select.value;
     select.value = "";
     if (!key) return;
-    if (!codeUntouched(n) && !confirm("Replace this node's code with the template?")) return;
+    if (!codeUntouched(n) && !templateOf(n) && !confirm("Replace this node's code with the template?")) return;
     remember("C/C++ template");
     const t = CODE_TEMPLATES.find((x) => x.key === key);
     Object.assign(n.config, t ? fillCodeTemplate(t, n) : codeTemplate(n));

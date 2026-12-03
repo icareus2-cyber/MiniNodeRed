@@ -11,7 +11,7 @@
 // node's settings yet: kept here, so closing the pop-up does not lose it. It counts
 // only while the node's code is the one it was typed over.
 const codeDrafts = new Map(); // node id → { text, over }
-const codeOver = (n) => JSON.stringify(["vars", "setup", "message", "loop"].map((k) => n.config[k] ?? ""));
+const codeOver = (n) => JSON.stringify(["vars", "setup", "message", "loop", "error"].map((k) => n.config[k] ?? ""));
 function keepCodeDraft(n, text, saved) {
   if (saved) codeDrafts.delete(n.id);
   else codeDrafts.set(n.id, { text, over: codeOver(n) });
@@ -45,7 +45,7 @@ async function codeProblems(n, text) {
 // uploaded) and lists the compiler's errors in this node's code. The compiler names
 // a node by its label, which several nodes may share: the copy sent has a label of
 // its own for each C/C++ node.
-const CHECK_SECTIONS = { variables: "vars", setup: "setup", "on message": "message", loop: "loop" };
+const CHECK_SECTIONS = { variables: "vars", setup: "setup", "on message": "message", "on error": "error", loop: "loop" };
 const codeCompiled = new Map(); // node id → { over, running, problems, others }
 // The line on the code page (text: as shown, else as it would open) for a line of
 // one section; 0 when it is not found.
@@ -58,7 +58,7 @@ function codePageLine(n, key, line, text) {
     let nth = vars.slice(0, line).filter((l) => l === want).length;
     return lines.findIndex((l) => l === want && --nth === 0) + 1;
   }
-  const name = key === "message" ? "onMessage" : key;
+  const name = key === "message" ? "onMessage" : key === "error" ? "onError" : key;
   const head = new RegExp(`\\b${name}\\s*\\(\\s*\\)\\s*\\{[ \\t]*\\n?`).exec(codeMask(text));
   return head ? text.slice(0, head.index + head[0].length).split("\n").length - 1 + line : 0;
 }
@@ -66,7 +66,7 @@ function codePageLine(n, key, line, text) {
 function compilerErrors(output, n, coders) {
   const problems = new Set(),
     others = new Set();
-  const re = /mfcheck_(\d+): (variables|setup|on message|loop):(\d+):\d+: (?:fatal )?error: ([^\r\n]*)/g;
+  const re = /mfcheck_(\d+): (variables|setup|on message|on error|loop):(\d+):\d+: (?:fatal )?error: ([^\r\n]*)/g;
   const page = document.querySelector(".node-popup textarea.code-page");
   const shown = page && nodePopup?.id === n.id ? page.value : codePageText(n);
   const plain = output.replace(/\x1b\[[0-9;]*m/g, "").replace(/ \(POST \/api\/[^)]*\)$/, "");
@@ -152,6 +152,47 @@ const codeProblemList = (problems) => {
   return list;
 };
 
+// ── Cancel: the code as it was when the window opened ──
+const CODE_KEYS = ["vars", "setup", "message", "loop", "error"];
+function codeSnapshot(n) {
+  return {
+    code: Object.fromEntries(CODE_KEYS.map((k) => [k, n.config[k]])),
+    draft: codeDraft(n),
+    shown: codeOver(n), // the code the window started with
+  };
+}
+// Puts it back; false: the user would rather keep editing. Undo (Ctrl+Z) brings the
+// cancelled code back, but not text that could not be split into its sections.
+function cancelCode(n, before) {
+  const draft = codeDraft(n);
+  if (draft !== null && draft !== before.draft && !confirm("Cancel: what you typed has a missing bracket and cannot be brought back with Undo. Discard it?"))
+    return false;
+  const edited = codeOver(n) !== before.shown;
+  if (edited) remember("cancel C/C++ changes");
+  else undoSettle();
+  for (const k of CODE_KEYS)
+    if (before.code[k] === undefined) delete n.config[k];
+    else n.config[k] = before.code[k];
+  followTemplate(n); // a wire may have changed meanwhile
+  codeDrafts.delete(n.id);
+  if (before.draft !== null) keepCodeDraft(n, before.draft, false);
+  changed();
+  if (!edited) undoRebase(); // only what opening the window filled in: not an edit to undo
+  render();
+  toast(`${n.label}: ${edited ? "changes cancelled (Undo brings them back)" : draft !== before.draft ? "changes cancelled" : "nothing changed"}.`);
+  return true;
+}
+function cancelCodePopup() {
+  const pop = nodePopup;
+  const n = pop && flow.nodes.find((m) => m.id === pop.id);
+  if (!n) return closeNodePopup(true);
+  const box = pop.body.querySelector("textarea.code-page");
+  if (box && box.value !== pop.opened) box.onchange(); // what was typed just now, for Undo
+  if (!cancelCode(n, pop.before)) return;
+  closeNodePopup(true);
+  showNode();
+}
+
 // ✕ or Esc on the pop-up.
 async function closeCodePopup() {
   const pop = nodePopup;
@@ -200,13 +241,13 @@ function codeLeft(pop) {
     );
 }
 // The large code editor was closed.
-async function codeEditorClosed(n) {
+async function codeEditorClosed(n, before) {
   const problems = await codeProblems(n, codePageText(n));
   if (!problems.length || $("modal").open || !flow.nodes.includes(n)) return;
   const area = el("div", "run-check");
   const row = el("div", "step-row");
   row.append(
-    button("Keep editing", () => openCodeEditor(n), "primary"),
+    button("Keep editing", () => openCodeEditor(n, before), "primary"),
     button("Close anyway", () => $("modal").close()),
   );
   area.append(codeProblemList(problems), row);

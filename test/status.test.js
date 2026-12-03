@@ -31,7 +31,7 @@ test("LCD 16×2: one line per shown node, GPIO lines read HIGH / LOW", () => {
   assert.match(r.source, /String mfStatusText\[MF_STATUS_N\] = \{ "GPIO 4 -", "GPIO 13 -" \};/);
   assert.match(
     r.source,
-    /mfStatus\(1, String\("GPIO 13 "\) \+ \(\(value == "0" \|\| value == "false"\) \? "LOW" : "HIGH"\)\);/,
+    /mfStatus\(1, String\("GPIO 13 "\) \+ \(mfOff\(value\) \? "LOW" : "HIGH"\)\);/,
   );
   assert.match(r.source, /void loop\(\) \{[\s\S]*mfStatusDraw\(\);/);
   assert.match(r.source, /while \(t\.length\(\) < 16\) t \+= ' '; mfLcd27\.setCursor\(0, r\);/);
@@ -161,4 +161,13 @@ test("simulator: a value that ends later (Pulse) is reported too", async () => {
   } finally {
     runtime.stop();
   }
+});
+
+test("an on / off output is off for 0, false, off and no, else on", () => {
+  const { isOff } = require("../lib/statusfw");
+  for (const v of ["0", "0.00", "-0", " 0 ", "false", "off", "OFF", "Off", "no"]) assert.equal(isOff(v), true, v);
+  for (const v of ["1", "on", "ON", "true", "yes", "0.5", "-1", "", "offline", "0x", "note"]) assert.equal(isOff(v), false, v);
+  const { types } = require("../lib/nodes");
+  for (const [v, active, level] of [["on", "high", 1], ["off", "high", 0], ["off", "low", 1], ["on", "low", 0]])
+    types["digital-write"].host(v, { config: { pin: 2, active } }, { writePin: (pin, x) => assert.deepEqual([pin, x], [2, level]) });
 });

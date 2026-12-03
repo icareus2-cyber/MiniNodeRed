@@ -689,7 +689,7 @@ function generateProgram() {
     writers.length && count(writers.length, "Output pin"),
     code &&
       (hub
-        ? `wired to ${hub.name}${codeUntouched(hub) ? "" : " (its code is yours: use the new names in it)"}`
+        ? `wired to ${hub.name}${codeUntouched(hub) || templateOf(hub) ? "" : " (its code is yours: use the new names in it)"}`
         : "a C/C++ node with the code template from its wires"),
   ].filter(Boolean);
   toast(`CPU program made from the parts: ${made.join(", ")}. Undo takes it back.`);

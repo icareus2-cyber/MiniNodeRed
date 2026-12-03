@@ -352,7 +352,7 @@ function emuTrace(id, value) {
   if (typeof servoValue === "function") servoValue(id, v); // the servo arm follows
   const shown = box?.querySelector?.(".node-value");
   if (shown) shown.textContent = nodeValues.get(id);
-  const off = v === "0" || v === "false";
+  const off = /^\s*(off|false|no|[-+]?(0+\.?0*|\.0+)(e[-+]?\d+)?)\s*$/i.test(v); // as lib/statusfw.js isOff()
   const c = n.config;
   if (n.type === "digital-write") emuLevels.set(c.pin, off ? 0 : 1);
   else if (n.type === "gpio-watch" || n.type === "digital-read")

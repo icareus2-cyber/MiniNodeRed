@@ -125,7 +125,7 @@ function renameRefs(nodes, before, now) {
       if (f.inputChoice && m.config[f.key] === before)
         ((m.config[f.key] = now), (hit = true));
     if (m.type === "arduino")
-      for (const key of ["vars", "setup", "message", "loop"])
+      for (const key of ["vars", "setup", "message", "loop", "error"])
         if (typeof m.config[key] === "string") {
           const text = m.config[key].replace(word, now);
           if (text !== m.config[key]) ((m.config[key] = text), (hit = true));
@@ -2357,7 +2357,7 @@ function fillNodeProps(area, popup = false) {
       input.rows = f.rows || 6;
       input.spellcheck = !f.mono;
     } else if (f.type === "code") {
-      input = codeBox(target[f.key] ?? f.default ?? "", 14);
+      input = codeBox(target[f.key] ?? f.default ?? "", 14, "cpp");
     } else {
       input = el("input");
       if (f.type === "number") {
@@ -2722,9 +2722,12 @@ function openNodePopup(n) {
     const head = el("div", "node-popup-head");
     const body = el("div", "node-popup-body");
     const close = el("button", "node-popup-x", "✕");
-    close.title = "Close (Esc)";
     close.onclick = () => closeCodePopup(); // codecheck.js: the syntax first
-    head.append(el("span", "node-icon"), el("b"), close);
+    close.title = "Close and keep the changes (Esc)";
+    const cancel = el("button", "node-popup-cancel", "Cancel");
+    cancel.title = "Close and put the code back as it was when this window opened";
+    cancel.onclick = () => cancelCodePopup(); // codecheck.js
+    head.append(el("span", "node-icon"), el("b"), cancel, close);
     box.append(head, body);
     document.body.append(box);
     // Edits here show in the Properties panel when a field is done, and the
@@ -2754,8 +2757,13 @@ function openNodePopup(n) {
   const opening = nodePopup.id !== n.id;
   nodePopup.id = n.id;
   selected = n.id;
+  // For Cancel: before the page is filled in (it may replace starter code).
+  if (opening) nodePopup.before = codeSnapshot(n);
   fillNodePopup(n);
-  if (opening) nodePopup.opened = nodePopup.body.querySelector("textarea.code-page")?.value;
+  if (opening) {
+    nodePopup.opened = nodePopup.body.querySelector("textarea.code-page")?.value;
+    nodePopup.before.shown = codeOver(n);
+  }
   // Beside the node (right of it, or left when there is no room), until moved.
   const node = $("node-" + n.id);
   if (opening && node && !box.dataset.moved) {
@@ -3181,7 +3189,8 @@ function appendLogRow(event) {
   placeLogRow(row); // upper or lower monitor (consolesplit.js)
 }
 new EventSource("/api/events").onmessage = (e) => log(JSON.parse(e.data));
-// Monospaced code box (C/C++ node). Tab indents instead of leaving the box.
+// Monospaced code box. Tab indents instead of leaving the box. lang: "cpp" (with line
+// numbers), "html", or none (a Message box).
 function codeBox(text, maxRows, lang) {
   const box = el("textarea", "code");
   box.value = text;
@@ -3312,11 +3321,33 @@ function commentColours(box, lang) {
   view.setAttribute("aria-hidden", "true");
   wrap.append(view, box);
   box.wrapper = wrap;
+  // Line numbers, left of the text: the ones the checks and the compiler name.
+  const gutter = lang === "cpp" ? el("pre", "code-lines") : null;
+  if (gutter) {
+    gutter.setAttribute("aria-hidden", "true");
+    wrap.append(gutter);
+    new ResizeObserver(() => sync()).observe(box); // (not over its scroll bar)
+  }
+  let numbered = 0;
+  const number = () => {
+    const count = box.value.split("\n").length;
+    if (!gutter || count === numbered) return;
+    numbered = count;
+    gutter.textContent = Array.from({ length: count }, (_, k) => k + 1).join("\n") + "\n";
+    const digits = Math.max(2, String(count).length);
+    gutter.style.width = `calc(${digits}ch + 13px)`;
+    box.style.paddingLeft = view.style.paddingLeft = `calc(${digits}ch + 21px)`;
+  };
   const sync = () => {
+    if (gutter) {
+      gutter.style.height = box.clientHeight + "px";
+      gutter.scrollTop = box.scrollTop;
+    }
     view.scrollTop = box.scrollTop;
     view.scrollLeft = box.scrollLeft;
   };
   const paint = () => {
+    number();
     view.innerHTML =
       (lang === "html" ? markupHtml(box.value) : codeHtml(box.value)) + "\n"; // the last line can be empty
     sync();
@@ -3326,6 +3357,8 @@ function commentColours(box, lang) {
     const s = getComputedStyle(box);
     for (const k of ["font", "lineHeight", "letterSpacing", "tabSize", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "borderRadius"])
       view.style[k] = s[k];
+    if (gutter)
+      for (const k of ["font", "lineHeight", "paddingTop", "paddingBottom"]) gutter.style[k] = s[k];
     wrap.style.marginTop = s.marginTop;
   };
   box.addEventListener("input", paint);
@@ -3369,9 +3402,9 @@ function codeInputs(n) {
 // ── C/C++ template from the wires ──
 // A starting point for a C/C++ node: the inputs as typed variables, the outputs
 // written by name, and each output set from an input (FLAP = TEMP;). Pins are set
-// up by the Input pin / Output pin nodes, so the code needs no pinMode().
+// up by their parts, so the code needs no pinMode().
 const CODE_TEMPLATE_MARK = "// Template from this node's wires";
-const CODE_TEMPLATE_SETUP = "// Runs once at boot.";
+const CODE_TEMPLATE_SETUP = "// Runs once at boot."; // in templates made earlier; now setup() is left out
 function codeTemplate(n) {
   const unique = (list) => [...new Map(list.map((m) => [m.id, m])).values()];
   const ins = unique(upstreamOf(n));
@@ -3383,7 +3416,7 @@ function codeTemplate(n) {
       .map((e) => flow.nodes.find((m) => m.id === e.to))
       .filter((m) => m && !ins.some((x) => x.id === m.id)),
   );
-  const what = (m) => `${m.label} · ${summary(m)}`;
+  const what = (m) => templateNote(`${m.label} · ${summary(m)}`);
   const width = Math.max(0, ...ins.map((m) => `${varTypeOf(m)} ${m.name}`.length), ...outs.map((m) => m.name.length));
   const pad = (s) => s.padEnd(width);
   const vars = [
@@ -3394,15 +3427,15 @@ function codeTemplate(n) {
     ...ins.map((m) => `//   ${pad(`${varTypeOf(m)} ${m.name}`)}  ← ${what(m)}`),
     outs.length
       ? `// Outputs: assigning one sends to that node only, e.g. ${outs[0].name} = 1;`
-      : "// No outputs yet: wire this node to Output pin (or other) nodes to write them by name.",
+      : "// No outputs yet: wire this node to others (an LED's pin box, Debug …) to write them by name.",
     ...outs.map((m) => `//   ${pad(m.name)}  → ${what(m)}`),
-    "// Pins are set up by the Input pin / Output pin nodes: no pinMode() needed.",
+    "// Pins are set up by their parts (Peripheral devices): no pinMode() needed.",
   ].join("\n");
   const message = [
     "// Runs each time an input sends a value; `from` names that input.",
     ...outs.map((o, k) => `${o.name} = ${ins.length ? ins[k % ins.length].name : "value"};`),
   ].join("\n");
-  return { vars, setup: CODE_TEMPLATE_SETUP, message, loop: "" };
+  return { vars, setup: "", message, loop: "", error: "" };
 }
 // Is the code still the default or a template (so a new template may replace it)?
 function codeUntouched(n) {
@@ -3411,7 +3444,8 @@ function codeUntouched(n) {
   const fresh = def.every((f) => (c[f.key] ?? f.default) === f.default);
   const generated =
     String(c.vars || "").startsWith(CODE_TEMPLATE_MARK) &&
-    (c.setup || "") === CODE_TEMPLATE_SETUP &&
+    ["", CODE_TEMPLATE_SETUP].includes(c.setup || "") &&
+    !(c.error || "").trim() &&
     !(c.loop || "").trim() &&
     String(c.message || "")
       .split("\n")
@@ -3421,16 +3455,25 @@ function codeUntouched(n) {
 // After a wire to or from a C/C++ node: refresh its template while untouched.
 function autoCodeTemplate(...nodes) {
   for (const n of nodes)
-    if (n?.type === "arduino" && codeUntouched(n)) Object.assign(n.config, codeTemplate(n));
+    if (n?.type === "arduino" && !followTemplate(n) && codeUntouched(n)) Object.assign(n.config, codeTemplate(n));
+}
+// After wires were removed: the C/C++ nodes at their ends follow (templates only: the
+// starter code stays). before: the wires as they were.
+function wiresRemoved(before) {
+  const kept = new Set(flow.edges);
+  const ends = new Set(before.filter((e) => !kept.has(e)).flatMap((e) => [e.from, e.to]));
+  for (const n of flow.nodes)
+    if (ends.has(n.id) && n.type === "arduino" && !followTemplate(n) && String(n.config.vars || "").startsWith(CODE_TEMPLATE_MARK))
+      autoCodeTemplate(n);
 }
 // More templates and the template chooser: codetemplates.js.
 
 // ── The C/C++ pop-up: the node's code as one program page ──
 // At the top, the wired inputs and outputs, declared from the wires (made again
-// each time, not stored); then the node's own variables, setup(), loop() and, when
-// it has code, onMessage() (the "On message" section). Typing splits the page back
+// each time, not stored); then the node's own variables, loop() and, when they have
+// code, setup(), onMessage() and onError() (its sections; typing one adds it). Typing splits the page back
 // into the sections; a C syntax check below shows only when something is wrong.
-const CODE_FUNCS = { setup: "setup", loop: "loop", onMessage: "message" };
+const CODE_FUNCS = { setup: "setup", loop: "loop", onMessage: "message", onError: "error" };
 function codeWires(n) {
   const unique = (list) => [...new Map(list.map((m) => [m.id, m])).values()];
   const ins = unique(upstreamOf(n));
@@ -3743,11 +3786,15 @@ function codeDeclarations(n) {
 const CODE_JSON_OUT = new Set(["debug", "mqtt-out", "web-out", "web-page", "link-out", "arduino", "usb-out", "pwa"]);
 const codeTakesJson = (m) =>
   CODE_JSON_OUT.has(m.type) || (m.type === "pin-out" && pinNodeSignal(m)?.part.type === "uart");
-// A JSON variable with text, numbers, arrays and the wired inputs, for loop().
+// The JSON variable a fresh page defines (jsonOut when a wired node is called json).
+const codeJsonName = ({ ins, outs }) => ([...ins, ...outs].some((m) => m.name === "json") ? "jsonOut" : "json");
+const codeJsonVar = (name) => `Json ${name};  /* the JSON variable: ${name}.add("name", value); */`;
+const CODE_JSON_VARS = [codeJsonVar("json"), codeJsonVar("jsonOut")];
+// Fills it with text, numbers, arrays and the wired inputs, for loop().
 const codeJsonLines = (ins) => [
   "  //   int readings[] = {10, 20, 30};       /* int array */",
   '  //   String tags[] = {"lab", "floor 1"};  /* text array */',
-  "  //   Json json;                           /* the JSON variable */",
+  "  //   json = Json();                       /* empty it: add() only adds */",
   '  //   json.add("device", "board1");        /* text */',
   '  //   json.add("uptime", millis() / 1000); /* whole number */',
   '  //   json.add("level", 21.5, 1);          /* decimal number, 1 place */',
@@ -3756,7 +3803,7 @@ const codeJsonLines = (ins) => [
   '  //   json.add("tags", tags);',
   ...ins.map((m) => `  //   json.add("${m.name}", ${m.name});`),
 ];
-// Examples inside setup() and loop() for a fresh page, commented out: removing
+// A fresh page: the JSON variable, and examples inside loop() and onError() (and setup() for a camera), commented out: removing
 // the // in front of the lines runs them as they are.
 function codeExamples(n) {
   const { ins, outs } = codeWires(n);
@@ -3769,9 +3816,16 @@ function codeExamples(n) {
   // Camera node: the board has one camera, for one or the other.)
   const sensor = ins.find((m) => m.type === "input-device" && m.config?.device === "camera");
   const motion = sensor && (sensor.config.camOut === "motion" ? sensor.name : sensor.config.camOut === "brightness" ? null : `jsonNumber(${sensor.name}, "motion")`);
-  // Each output once at boot (the camera's shutter is in its sensor block).
-  const firsts = outs.filter((m) => m.type !== "camera").map((m) => `  // ${m.name} = ${codeDevice(m).sample};`);
-  const setup = outs.length ? ["  /* Remove the // in front of a line to run it: */", ...cameraSet, ...firsts] : cameraSet;
+  const setup = cameraSet.length ? ["  /* Remove the // in front of a line to run it: */", ...cameraSet] : [];
+  const error = [
+    '  /* Runs after error("TooHot"); in the code above. To run it also when a wired input is */',
+    '  /* silent, put  unsigned long signalTimeout = 5000;  (ms) above loop(): errorText is then */',
+    '  /* "NoSignalDetected" and from the silent input. The board itself reports "WiFiLost", */',
+    '  /* "MqttLost", "LowMemory" and "RestartedAfterCrash" (from is empty). */',
+    "  /* Remove the // in front of a line to run it: */",
+    '  // message(errorText + " " + from);   /* to the terminal */',
+    ...outs.filter((m) => m.type !== "camera").map((m) => `  // ${m.name} = ${codeTakesJson(m) ? "errorText" : "0"};`),
+  ];
   const source = ins.length ? ins[0].name : "millis() / 1000";
   const loop = [
     "  /* Remove the // in front of these lines to run them once a second: */",
@@ -3797,7 +3851,13 @@ function codeExamples(n) {
     ]),
     "  // }",
   ];
-  return { setup: setup.join("\n"), loop: loop.join("\n") };
+  const json = codeJsonName({ ins, outs });
+  return {
+    vars: codeJsonVar(json),
+    setup: setup.join("\n"),
+    loop: loop.join("\n").replace(/\bjson(?=\.add\(| = Json|;)|(?<=send\()json/g, json),
+    error: error.join("\n"),
+  };
 }
 function codePageText(n) {
   const fields = Object.fromEntries(catalog.arduino.fields.map((f) => [f.key, f.default]));
@@ -3807,8 +3867,11 @@ function codePageText(n) {
   const decl = codeDeclarations(n);
   if (decl.length) parts.push(decl.join("\n"));
   if (get("vars").trim()) parts.push(get("vars"));
-  parts.push(block("setup", get("setup")), block("loop", get("loop")));
+  const setup = get("setup").trim();
+  if (setup && setup !== CODE_TEMPLATE_SETUP) parts.push(block("setup", get("setup")));
+  parts.push(block("loop", get("loop")));
   if (get("message").trim()) parts.push(block("onMessage", get("message")));
+  if (get("error").trim()) parts.push(block("onError", get("error")));
   return parts.join("\n");
 }
 // The text with comments, strings and characters blanked out (same length and
@@ -3850,7 +3913,7 @@ function parseCodePage(text, n) {
     const ch = m[i];
     if ("({[".includes(ch)) {
       if (ch === "{" && !stack.length) {
-        const head = /(?:\bvoid\s+)?\b(setup|loop|onMessage)\s*\(\s*\)\s*$/.exec(m.slice(from, i));
+        const head = /(?:\bvoid\s+)?\b(setup|loop|onMessage|onError)\s*\(\s*\)\s*$/.exec(m.slice(from, i));
         stack.push({ ch, i, func: head && { name: head[1], start: from + head.index, open: i } });
       } else stack.push({ ch, i });
     } else if (pairs[ch]) {
@@ -3866,7 +3929,7 @@ function parseCodePage(text, n) {
     const top = stack.pop();
     return { error: `line ${lineAt(top.i)}: "${top.ch}" is never closed` };
   }
-  const sections = { vars: "", setup: "", loop: "", message: "" };
+  const sections = { vars: "", setup: "", loop: "", message: "", error: "" };
   const seen = new Set();
   let rest = "";
   let at = 0;
@@ -3936,7 +3999,7 @@ function checkCodePage(text, n) {
       if (!ok) problems.push(`line ${no}: "${num[0]}" is not a C number (write ${num[1]})`);
     }
     // setup() / loop() need their return type.
-    const bare = /^(setup|loop|onMessage)\s*\(\s*\)/.exec(line);
+    const bare = /^(setup|loop|onMessage|onError)\s*\(\s*\)/.exec(line);
     if (bare) problems.push(`line ${no}: write void ${bare[1]}() (a function needs its return type)`);
     // Outputs are written with =, they have no functions.
     for (const use of line.matchAll(/\b([A-Za-z_]\w*)\s*(\.|->)\s*([A-Za-z_]\w*)/g))
@@ -3960,19 +4023,19 @@ function checkCodePage(text, n) {
 }
 function codePage(n) {
   // Untouched code (the starter or the wire template): a blank page to write on,
-  // with commented-out examples for the wired outputs in setup() and loop(). An
+  // with commented-out examples for the wired outputs in loop() and onError(). An
   // empty page (blanked before the examples existed) gets them too.
-  const blank = ["vars", "setup", "message", "loop"].every((k) => !String(n.config[k] ?? "").trim());
+  const blank = ["vars", "setup", "message", "loop", "error"].every((k) => !String(n.config[k] ?? "").trim());
   // Examples this page wrote earlier and nobody has run: still only comments (they
   // are made again, e.g. after a wire changes or the examples improve).
-  const body = `${n.config.setup ?? ""}\n${n.config.loop ?? ""}`;
+  const body = `${n.config.setup ?? ""}\n${n.config.loop ?? ""}\n${n.config.error ?? ""}`;
   const onlyExamples =
-    !String(n.config.vars ?? "").trim() &&
+    ["", ...CODE_JSON_VARS].includes(String(n.config.vars ?? "").trim()) &&
     !String(n.config.message ?? "").trim() &&
     /Remove the \/\/ in front of/.test(body) &&
     body.split("\n").every((l) => !l.trim() || /^\s*(\/\/|\/\*.*\*\/\s*$)/.test(l));
   if (codeUntouched(n) || blank || onlyExamples) {
-    const fresh = { vars: "", message: "", ...codeExamples(n) };
+    const fresh = { message: "", ...codeExamples(n) };
     if (Object.keys(fresh).some((k) => (n.config[k] ?? "") !== fresh[k])) {
       undoSettle();
       Object.assign(n.config, fresh);
@@ -3981,7 +4044,7 @@ function codePage(n) {
     }
   }
   const text = codeDraft(n) ?? codePageText(n); // codecheck.js
-  const box = codeBox(text, 30);
+  const box = codeBox(text, 30, "cpp");
   box.classList.add("code-page");
   box.rows = Math.min(30, Math.max(14, text.split("\n").length + 2));
   const check = el("div", "code-check");
@@ -4019,13 +4082,19 @@ function codePage(n) {
   return [box.wrapper, check, compileCheckBar(n)]; // codecheck.js
 }
 // Large editor for a C/C++ node's code sections; edits apply as you type.
-function openCodeEditor(n) {
+// before: the code Cancel puts back (kept while the editor shows itself again).
+function openCodeEditor(n, before = codeSnapshot(n)) {
   const def = catalog[n.type];
   const area = el("div", "code-editor");
-  area.append(codeInputs(n), codeTemplatePicker(n, () => openCodeEditor(n)));
+  const cancel = button("Cancel: put the code back as it was", () => {
+    if (!cancelCode(n, before)) return;
+    area.remove(); // closed without the syntax check
+    $("modal").close();
+  });
+  area.append(cancel, codeInputs(n), codeTemplatePicker(n, () => openCodeEditor(n, before)));
   for (const f of def.fields.filter((f) => f.type === "code")) {
     const label = el("label", "", f.label);
-    const box = codeBox(n.config[f.key] ?? f.default ?? "", 24);
+    const box = codeBox(n.config[f.key] ?? f.default ?? "", 24, "cpp");
     box.oninput = () => {
       n.config[f.key] = box.value;
       changed();
@@ -4040,7 +4109,7 @@ function openCodeEditor(n) {
     "close",
     () => {
       if (selected === n.id) showNode(); // show the edits in the side panel
-      if (area.isConnected) codeEditorClosed(n); // codecheck.js
+      if (area.isConnected) codeEditorClosed(n, before); // codecheck.js
     },
     { once: true },
   );
@@ -4572,8 +4641,10 @@ function deleteSelectedNode() {
         ? `delete ${selectedNodes().length} nodes`
         : `delete ${selectedNodes()[0].label}`,
     );
+  const wires = flow.edges;
   if (selectedLink) {
     flow.edges = flow.edges.filter((edge) => !sameLink(edge, selectedLink));
+    wiresRemoved(wires);
     selectedLink = null;
     changed();
     render();
@@ -4587,6 +4658,7 @@ function deleteSelectedNode() {
   flow.edges = flow.edges.filter(
     (edge) => !ids.has(edge.from) && !ids.has(edge.to),
   );
+  wiresRemoved(wires);
   if (ids.has(pending)) pending = null;
   selected = null;
   changed();

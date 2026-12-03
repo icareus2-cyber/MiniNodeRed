@@ -358,7 +358,14 @@ const HELP_EXAMPLES = {
   },
   "link-out": null,
   arduino: {
-    boxes: [SRC({ payload: "1" }), hb("code", "arduino", 1, 0, {}), DBG(2)],
+    boxes: [SRC({ payload: "1" }), hb("code", "arduino", 1, 0, {
+      // (its own code: the starter code would be blanked when the page opens)
+      vars: "int count = 0; // how many values came in",
+      setup: "",
+      message: "count++;\nsend(count);",
+      loop: "",
+      error: "",
+    }), DBG(2)],
     edges: [
       ["in", "code"],
       ["code", "dbg"],
@@ -367,7 +374,7 @@ const HELP_EXAMPLES = {
       "C/C++ runs your code for each value: this one counts (count++) and sends the count.",
     steps: [
       "Click ▶ on Inject a few times: Debug shows 1, 2, 3…",
-      "Open the code in Properties (✎ wide editor) and change it.",
+      "Click the C/C++ box: its code opens. Change it, e.g. send(count * 10); then start again.",
     ],
   },
   "digital-read": {
