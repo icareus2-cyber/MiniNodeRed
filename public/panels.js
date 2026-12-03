@@ -552,11 +552,13 @@ $("history").onclick = attempt(async () => {
           const doc = await api(
             `flows/${encodeURIComponent(flow.id)}/revisions/${r.id}`,
           );
+          remember("restore a revision");
           flow = { ...doc, id: flow.id };
           $("flowName").value = flow.name;
           selected = selectedLink = pending = null;
           changed();
           render();
+          undoRebase();
           $("modal").close();
           toast("Revision restored. Save to make it current.");
         }),

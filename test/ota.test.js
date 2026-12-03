@@ -3,13 +3,13 @@ const assert = require("node:assert/strict");
 const net = require("node:net");
 const { createHmac, randomBytes } = require("node:crypto");
 const mqtt = require("mqtt");
-const aedes = require("aedes");
+const { Aedes } = require("aedes");
 const ota = require("../lib/ota");
 const { OTA_CHUNK } = require("../lib/otafw");
 const { openStore } = require("../lib/store");
 let broker, tcp, url;
 before(async () => {
-  broker = aedes();
+  broker = await Aedes.createBroker();
   tcp = net.createServer(broker.handle);
   await new Promise((r) => tcp.listen(0, "127.0.0.1", r));
   url = `mqtt://127.0.0.1:${tcp.address().port}`;

@@ -548,6 +548,7 @@ function addPinNode(part, sig) {
   selectedLink = null;
   changed();
   render();
+  clearOfOthers(n);
   showNodesInView([n]);
   showNode();
   showPaletteTab("library");
@@ -601,7 +602,7 @@ function generateProgram() {
   const view = canvasView();
   const step = Math.round(Math.max(170, Math.min(270, (view.width - NODE_BOX.w - 60) / 2)));
   let x0 = hub ? Math.max(30, hub.x - step) : view.left + 30,
-    y0 = here.length ? Math.max(...here.map((n) => n.y)) + 120 : 50;
+    y0 = here.length ? Math.max(...here.map((n) => Math.max(n.y + 120, n.y + nodeArea(n).h + 20))) : 50;
   if (y0 + (rows - 1) * 95 > 750) {
     x0 = hub ? x0 : Math.min(1200 - 2 * step, Math.max(...here.map((n) => n.x)) + 230);
     y0 = hub ? Math.max(20, 750 - (rows - 1) * 95) : 50;

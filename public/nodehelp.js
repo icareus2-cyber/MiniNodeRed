@@ -629,8 +629,9 @@ let helpSaved = null; // { flow, dirty, tab, chip, selected, split, undo, type }
 const helpActive = () => !!helpSaved;
 function openHelp(type) {
   if (!catalog[type]) return;
-  if (helpSaved) closeHelp(false);
+  if (helpSaved) closeHelp(); // your own flow comes back first: it is the one kept below
   storeChipSettings(); // the chip's Device panel edits stay with your flow
+  undoSettle();
   const { example, flow: ex } = helpFlowOf(type);
   helpSaved = {
     flow,
@@ -659,6 +660,7 @@ function openHelp(type) {
         flow = made;
         ensureNames();
         render();
+        undoRebase();
       })
       .catch(() => {});
   selected = selectedLink = pending = null;
@@ -670,6 +672,7 @@ function openHelp(type) {
   $("saveState").textContent = "Help example · not saved";
   document.body.classList.add("help-mode");
   render();
+  undoRebase();
   $("properties").replaceChildren(
     el("p", "muted", "Help example: select a box to see its settings, or try it with ▶."),
   );
@@ -700,6 +703,7 @@ function closeHelp(back = true) {
   $("flowName").value = flow.name || "";
   $("saveState").textContent = s.state;
   render();
+  undoRebase();
   if (s.split) setSplit(true);
   if (selected && flow.nodes.some((n) => n.id === selected)) showNode();
   else

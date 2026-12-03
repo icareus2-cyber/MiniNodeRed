@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const net = require("node:net");
 const { EventEmitter } = require("node:events");
 const mqtt = require("mqtt");
-const aedes = require("aedes");
+const { Aedes } = require("aedes");
 const { verifyBoard } = require("../lib/verify");
 const { FlowRuntime } = require("../lib/runtime");
 const fast = {
@@ -16,7 +16,7 @@ const fast = {
 };
 let broker, tcp, url;
 before(async () => {
-  broker = aedes();
+  broker = await Aedes.createBroker();
   tcp = net.createServer(broker.handle);
   await new Promise((r) => tcp.listen(0, "127.0.0.1", r));
   url = `mqtt://127.0.0.1:${tcp.address().port}`;
@@ -303,7 +303,7 @@ test(
     assert.match(down.steps[0].detail, /No MQTT broker is running on this PC/);
     assert.equal(down.steps[1].ok, null);
     // A broker whose permissions refuse the subscription.
-    const strict = aedes({
+    const strict = await Aedes.createBroker({
       authorizeSubscribe: (client, sub, done) => done(Error("denied")),
     });
     const server = net.createServer(strict.handle);

@@ -57,7 +57,9 @@ if (dbPath !== ":memory:")
 const store = openStore(dbPath);
 const db = store.db;
 // /sim/api takes raw JSON of any kind (numbers too), like the board does.
-const json = express.json({ limit: "256kb" });
+// A project of 8 chips × 64 nodes with code is several MB; a login is small.
+const json = express.json({ limit: "10mb" });
+const smallJson = express.json({ limit: "256kb" });
 app.use((req, res, next) => {
   if (proxied(req) || localHost(req)) return next();
   res.status(403).type("text").send(
@@ -66,7 +68,9 @@ app.use((req, res, next) => {
 });
 app.use(simPage.open); // simulated pages, kept apart from the IDE (lib/simpage.js)
 app.use((req, res, next) =>
-  req.path.startsWith("/sim/") ? next() : json(req, res, next),
+  req.path.startsWith("/sim/")
+    ? next()
+    : (/^\/api\/auth\//i.test(req.path) ? smallJson : json)(req, res, next),
 );
 // Only pages of this server may call its API (http here, https behind a proxy).
 app.use((req, res, next) => {
@@ -1965,7 +1969,12 @@ app.use((err, req, res, next) =>
           fits: err.fits,
           resources: err.resources,
         })
-    : res.status(err.status || 400).json({ error: err.message }),
+    : res.status(err.status || 400).json({
+        error:
+          err.type === "entity.too.large"
+            ? `Too large for Microflow: ${(err.length / 1e6).toFixed(1)} MB, the limit is ${(err.limit / 1e6).toFixed(1)} MB.`
+            : err.message,
+      }),
 );
 const stop = () => runtime.stop();
 if (require.main === module) {

@@ -320,7 +320,7 @@ function customPalette() {
     const b = el("button", "palette-node");
     b.dataset.type = "custom";
     b.style.cssText = `--color:${c.color};--tint:${c.tint}`;
-    b.title = `${entry.help || "Custom node"}\n\n${entry.def.nodes.length} nodes: ${entry.def.nodes.map((m) => m.label).join(", ")}`;
+    b.title = b.dataset.help = `${entry.help || "Custom node"}\n\n${entry.def.nodes.length} nodes: ${entry.def.nodes.map((m) => m.label).join(", ")}`;
     const remove = el("span", "custom-remove", "×");
     remove.title = "Remove from the library (boxes already in flows keep working)";
     remove.onclick = attempt(async (event) => {
@@ -339,6 +339,8 @@ function customPalette() {
       selectedLink = null;
       changed();
       render();
+      clearOfOthers(n);
+      showNodesInView([n]);
       showNode();
     };
     $("palette").append(b);

@@ -348,7 +348,7 @@ function functionPalette() {
     const b = el("button", "palette-node function-node");
     b.dataset.type = "arduino";
     b.style.cssText = `--color:${c.color};--tint:${c.tint}`;
-    b.title = `${t.label}: ${t.help}`;
+    b.title = b.dataset.help = `${t.label}: ${t.help}`; // (updatePalette keeps it)
     b.append(el("span", "node-icon", c.icon), el("b", "", t.short), el("span", "", "+"));
     b.onclick = () => {
       remember(`add ${t.short}`);
@@ -367,6 +367,8 @@ function functionPalette() {
       selectedLink = null;
       changed();
       render();
+      clearOfOthers(n);
+      showNodesInView([n]);
       showNode();
     };
     box.append(b);

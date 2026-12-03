@@ -5,14 +5,14 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const mqtt = require("mqtt");
-const aedes = require("aedes");
+const { Aedes } = require("aedes");
 const Database = require("better-sqlite3");
 const { FlowRuntime } = require("../lib/runtime");
 const { runTest, validateTest } = require("../lib/testrunner");
 const { openStore, migrations } = require("../lib/store");
 let broker, tcp, url;
 before(async () => {
-  broker = aedes();
+  broker = await Aedes.createBroker();
   tcp = net.createServer(broker.handle);
   await new Promise((r) => tcp.listen(0, "127.0.0.1", r));
   url = `mqtt://127.0.0.1:${tcp.address().port}`;

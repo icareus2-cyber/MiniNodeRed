@@ -2,7 +2,7 @@ const { test, after } = require("node:test");
 const assert = require("node:assert/strict");
 const net = require("node:net");
 const mqtt = require("mqtt");
-const aedes = require("aedes");
+const { Aedes } = require("aedes");
 process.env.DB_PATH = ":memory:";
 const { app, db, stop, matches } = require("../server");
 const { validate, generate } = require("../lib/flow");
@@ -84,7 +84,7 @@ test(
       assert.equal(res.status, 200);
       return res.json();
     };
-    const broker = aedes(),
+    const broker = await Aedes.createBroker(),
       tcp = net.createServer(broker.handle);
     await new Promise((r) => tcp.listen(0, "127.0.0.1", r));
     const url = `mqtt://127.0.0.1:${tcp.address().port}`;
@@ -164,7 +164,7 @@ test(
     const server = app.listen(0, "127.0.0.1");
     await new Promise((r) => server.once("listening", r));
     const root = `http://127.0.0.1:${server.address().port}`;
-    const broker = aedes(),
+    const broker = await Aedes.createBroker(),
       tcp = net.createServer(broker.handle);
     await new Promise((r) => tcp.listen(0, "127.0.0.1", r));
     const url = `mqtt://127.0.0.1:${tcp.address().port}`;

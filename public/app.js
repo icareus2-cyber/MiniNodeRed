@@ -854,6 +854,7 @@ function changed() {
     typeof helpActive === "function" && helpActive()
       ? "Help example · not saved"
       : "Unsaved changes";
+  undoEdited(); // undo.js
   boardCheck();
   if (typeof simEdited === "function") simEdited(); // runcheck.js
 }
@@ -1876,14 +1877,22 @@ function showNodesInView(list) {
   if (x0 < v.left || x1 > v.left + v.width) c.scrollLeft = Math.max(0, x1 - x0 > v.width ? x0 : x1 - v.width);
   if (y0 < v.top || y1 > v.top + v.height) c.scrollTop = Math.max(0, y1 - y0 > v.height ? y0 : y1 - v.height);
 }
-// First grid cell not covered by an existing node: one on screen first (a narrow
-// canvas shows only its first columns), then any.
-function freeSpot() {
+// The place a node takes on the canvas: its box as drawn (an Oscilloscope or Screen is
+// much taller than others), or the usual size when it is not drawn.
+function nodeArea(n) {
+  const box = $("node-" + n.id);
+  return { x: n.x, y: n.y, w: box?.offsetWidth || NODE_BOX.w, h: box?.offsetHeight || NODE_BOX.h };
+}
+const areasTouch = (a, b) =>
+  a.x < b.x + b.w + 20 && b.x < a.x + a.w + 20 && a.y < b.y + b.h + 10 && b.y < a.y + a.h + 10;
+// First grid cell where a box of this size covers no node: one on screen first (a
+// narrow canvas shows only its first columns), then any, then any gap.
+function freeSpot(size = NODE_BOX, but = null) {
   const v = canvasView();
-  const free = (x, y) =>
-    !flow.nodes.some((n) => onTab(n) && Math.abs(n.x - x) < 185 && Math.abs(n.y - y) < 85);
+  const others = flow.nodes.filter((n) => n !== but && onTab(n)).map(nodeArea);
+  const free = (x, y) => !others.some((o) => areasTouch({ x, y, w: size.w, h: size.h }, o));
   const seen = (x, y) =>
-    x >= v.left && x + NODE_BOX.w <= v.left + v.width && y >= v.top && y + NODE_BOX.h <= v.top + v.height;
+    x >= v.left && x + size.w <= v.left + v.width && y >= v.top && y + size.h <= v.top + v.height;
   for (const onScreen of [true, false])
     for (let row = 0; row < 7; row++)
       for (let col = 0; col < 5; col++) {
@@ -1891,8 +1900,18 @@ function freeSpot() {
           y = 60 + row * 110;
         if ((!onScreen || seen(x, y)) && free(x, y)) return { x, y };
       }
-  const count = flow.nodes.filter(onTab).length;
+  for (let y = 20; y <= 750; y += 30)
+    for (let x = 30; x <= 1200; x += 30) if (free(x, y)) return { x, y };
+  const count = others.length;
   return { x: v.left + 45 + (count % 5) * 20, y: v.top + 60 + (count % 5) * 20 };
+}
+// A node just added and drawn: its real size is known now, so it moves when it covers
+// another one (a new Oscilloscope above a row of boxes).
+function clearOfOthers(n) {
+  const area = nodeArea(n);
+  if (!flow.nodes.some((m) => m !== n && onTab(m) && areasTouch(area, nodeArea(m)))) return;
+  Object.assign(n, freeSpot(area, n));
+  render();
 }
 // Legacy types still offered for one of their settings: Input device's
 // oscilloscope and camera (its sensors are parts in Peripheral devices now).
@@ -2017,6 +2036,7 @@ function buildPalette() {
       selectedLink = null;
       changed();
       render();
+      clearOfOthers(n);
       showNodesInView([n]);
       showNode();
     };
@@ -2045,6 +2065,7 @@ function updatePalette() {
       ? PALETTE_PRESETS[b.dataset.type]?.find((p) => p.config.device === b.dataset.preset)
       : null;
     const c = { ...catalog[b.dataset.type], ...preset };
+    if (b.dataset.help) c.help = b.dataset.help; // FUNCTIONS and CUSTOM: their own text
     const missing = !!(board && c.needs && !board.features.includes(c.needs));
     b.disabled = missing;
     b.title = missing
@@ -2266,9 +2287,11 @@ function fillNodeProps(area, popup = false) {
       const board = boards.find((b) => b.id === $("board").value);
       if (target[f.key] !== only) {
         const followName = isDefaultName(n);
+        undoSettle();
         target[f.key] = only;
         if (followName) setName(n, autoName(n));
         changed();
+        undoRebase(); // the board has only this pin: not an edit to undo
         render();
       }
       label.append(
@@ -3951,8 +3974,10 @@ function codePage(n) {
   if (codeUntouched(n) || blank || onlyExamples) {
     const fresh = { vars: "", message: "", ...codeExamples(n) };
     if (Object.keys(fresh).some((k) => (n.config[k] ?? "") !== fresh[k])) {
+      undoSettle();
       Object.assign(n.config, fresh);
       changed();
+      undoRebase(); // filled in by opening the code: not an edit to undo
     }
   }
   const text = codeDraft(n) ?? codePageText(n); // codecheck.js
@@ -4296,7 +4321,9 @@ async function saveFlow() {
   if ($("mqttOn").checked) delete flow.mqtt;
   else flow.mqtt = false;
   const before = flow.id;
+  undoSettle();
   flow = await api("flows", flow);
+  undoRebase(); // saved: the same flow, so its undo steps stay
   // A shared example (or someone else's flow) is saved as a copy of your own.
   if (before && flow.id !== before) saveCopyNote = true;
   showFlowInUrl();
@@ -4333,8 +4360,7 @@ async function loadFlow(id) {
 // otherwise (examples, older flows) the board is kept if the flow fits it, else the
 // first board the flow fits is chosen (pins and features checked as for upload).
 async function openedFlow() {
-  undoStack.length = 0; // undo works within one flow
-  undoButton();
+  undoClear(); // undo works within one flow
   currentChip = null; // syncChip() (in render) shows the first chip and its settings
   settingsChip = null;
   boardNote = "";
@@ -4380,6 +4406,7 @@ async function openedFlow() {
     el("p", "muted", "Select a node on the canvas to configure it."),
   );
   render();
+  undoClear(); // the names and settings filled in on opening are not edits
 }
 // After the board changed: a board with Ethernet on it (Waveshare ESP32-S3-ETH) uses the
 // cable as its LAN (WiFi can still be chosen); Ethernet pins follow the board. Leaving
@@ -4481,6 +4508,7 @@ function resetDeletedFlow() {
   $("properties").replaceChildren(el("p", "muted", "Select a node to edit."));
   panel(false);
   render();
+  undoClear();
 }
 // Confirms and deletes one or more flows. Unsaved targets (no id) only clear the canvas.
 function confirmDeleteFlows(targets, after = () => $("modal").close()) {
@@ -5019,47 +5047,7 @@ async function openLibrary() {
   list.focus();
 }
 $("library").onclick = attempt(openLibrary);
-// ── Undo: the flow as it was before a Clear or a delete (latest 20) ──
-const undoStack = [];
-function remember(what) {
-  undoStack.push({
-    what,
-    tab: currentTab,
-    chip: currentChip,
-    flow: structuredClone({
-      nodes: flow.nodes,
-      edges: flow.edges,
-      tabs: flow.tabs,
-      chips: flow.chips,
-      parts: flow.parts,
-    }),
-  });
-  if (undoStack.length > 20) undoStack.shift();
-  undoButton();
-}
-function undoButton() {
-  const last = undoStack.at(-1);
-  $("undo").disabled = !last;
-  $("undo").title = last
-    ? `Undo: ${last.what} (Ctrl+Z)`
-    : "Nothing to undo yet: Clear and deletes can be undone (Ctrl+Z)";
-}
-function undo() {
-  const last = undoStack.pop();
-  if (!last) return toast("Nothing to undo.");
-  for (const key of ["nodes", "edges", "tabs", "chips", "parts"])
-    if (last.flow[key] === undefined) delete flow[key];
-    else flow[key] = last.flow[key];
-  currentChip = last.chip;
-  currentTab = last.tab;
-  selected = selectedLink = pending = selectedPart = null;
-  alsoSelected = new Set();
-  changed();
-  render();
-  if (!$("nodePanel").hidden) showNode();
-  undoButton();
-  toast(`Undone: ${last.what}.`);
-}
+// Undo: undo.js.
 $("undo").onclick = undo;
 // Clear: everything on this tab (nodes and their connections), undoable.
 $("clearConnections").onclick = () => {
@@ -5796,6 +5784,7 @@ async function init() {
     $("saveState").textContent = "New flow";
   }
   render();
+  undoRebase(); // the first edit is compared with this
   linuxTargetFromLink();
   const status = await api(
     "runtime/status?chip=" + encodeURIComponent(currentChipId()),

@@ -1,7 +1,7 @@
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const net = require("node:net");
-const aedes = require("aedes");
+const { Aedes } = require("aedes");
 const { analyze, build } = require("../lib/flow");
 const { FlowRuntime } = require("../lib/runtime");
 const { runTest } = require("../lib/testrunner");
@@ -73,7 +73,7 @@ test("display firmware: SPI pins, landscape init, backlight, boot text and row o
 });
 let broker, tcp, url;
 before(async () => {
-  broker = aedes();
+  broker = await Aedes.createBroker();
   tcp = net.createServer(broker.handle);
   await new Promise((r) => tcp.listen(0, "127.0.0.1", r));
   url = `mqtt://127.0.0.1:${tcp.address().port}`;

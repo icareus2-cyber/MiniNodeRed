@@ -155,7 +155,10 @@ async function openBoardTest(test, again = false) {
   changed();
   boardTestOpen = { test, nodes: JSON.stringify(flow.nodes) };
   if (!again) await openedFlow();
-  else render();
+  else {
+    render();
+    undoClear();
+  }
   // Input and analog tests print over USB serial; the output test needs PC inputs.
   if ($("runtimeMode").value !== test.mode) {
     $("runtimeMode").value = test.mode;
