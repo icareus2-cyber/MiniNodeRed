@@ -42,10 +42,10 @@ test("firmware: millis()-timed samples with the wave's formula", () => {
   assert.match(src, /String\(127\.5 \+ 127\.5 \* \(ph < 0\.25 \? 1\.0 : -1\.0\), 2\)/);
 });
 
-test("Switch and Push button: kept for older flows, not in the node library", () => {
+test("Switch and Push button are in the node library, under TEST", () => {
   const c = catalog();
-  assert.equal(c["test-switch"].legacy, true);
-  assert.equal(c["test-button"].legacy, true);
+  assert.equal(c["test-switch"].legacy, false);
+  assert.equal(c["test-button"].legacy, false);
   assert.equal(c["func-gen"].legacy, false);
   assert.equal(c["func-gen"].group, "TEST");
   // Older flows with them still build.

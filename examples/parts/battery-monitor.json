@@ -1,6 +1,6 @@
 {
   "title": "Battery monitor · voltage divider + LCD",
-  "description": "A 30 kΩ / 7.5 kΩ divider measures up to about 15 V on an analog pin; a 16×2 character LCD with an I2C backpack shows it. In the program: Read pin (voltage) → Write pin (text) on the LCD, and a Threshold for a low-battery warning.",
+  "description": "A 30 kΩ / 7.5 kΩ divider measures up to about 15 V on an analog pin; a 16×2 character LCD with an I2C backpack shows it. In the program: Input pin (voltage) → Output pin (text) on the LCD, and a Threshold for a low-battery warning.",
   "parts": [
     { "type": "divider", "name": "Battery voltage", "pins": { "pin": 32 }, "config": { "r1": 30, "r2": 7.5 } },
     { "type": "i2cdisplay", "name": "LCD 16×2", "pins": { "sda": 21, "scl": 22 }, "config": { "screen": "lcd1602" } }

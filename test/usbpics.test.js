@@ -66,14 +66,14 @@ test("text that only starts like a picture line is not held back", () => {
   assert.equal(p.feed("X\n"), "MFIX\n");
 });
 
-test("values from a Serial port node come out as values", () => {
+test("values from a USB to PC node come out as values", () => {
   const values = [];
   const p = new UsbPictureParser({ onValue: (x) => values.push(x) });
   assert.equal(p.feed('hello\nMFV:{"node":"usb","v":"21.5"}\nbye\n'), "hello\nbye\n");
   assert.deepEqual(values, [{ node: "usb", v: "21.5" }]);
 });
 
-// Two paths: Push button → Camera, and a timer → Serial port → Screen.
+// Two paths: Push button → Camera, and a timer → USB to PC → Screen.
 const cameraFlow = (withPort = true) => ({
   name: "Cam",
   nodes: [
@@ -93,7 +93,7 @@ const cameraFlow = (withPort = true) => ({
       : [{ from: "tick", to: "scr" }]),
   ],
 });
-test("Serial port node: sends Camera pictures and values to the PC in debug builds", () => {
+test("USB to PC node: sends Camera pictures and values to the PC in debug builds", () => {
   const fw = build(cameraFlow(), { board: "freenove-s3cam", ssid: "n", mqtt: false, profile: "debug" });
   const debug = fw.source;
   assert.match(debug, /void mfUsbPicture\(/);
@@ -109,8 +109,8 @@ test("Serial port node: sends Camera pictures and values to the PC in debug buil
   // Release: no handshake, so nothing is sent (and the build says so).
   const release = build(cameraFlow(), { board: "freenove-s3cam", ssid: "n", mqtt: false, profile: "release" });
   assert.doesNotMatch(release.source, /mfUsbPicture|mfUsbPics|\\"pics\\"/);
-  assert.ok(release.warnings.some((w) => /Serial port: a release build/.test(w)));
-  // Without a Serial port node: nothing over USB, and the Screen is simulation only.
+  assert.ok(release.warnings.some((w) => /USB to PC: a release build/.test(w)));
+  // Without a USB to PC node: nothing over USB, and the Screen is simulation only.
   const none = build(cameraFlow(false), { board: "freenove-s3cam", ssid: "n", mqtt: false, profile: "debug" });
   assert.doesNotMatch(none.source, /mfUsbPicture|\\"pics\\"|cmd == "pics"/);
   assert.ok(none.warnings.some((w) => /simulation only/.test(w)));

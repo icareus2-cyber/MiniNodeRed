@@ -1,6 +1,6 @@
 // Converting flows saved before the peripheral split (step 2d of
 // docs/design-step2-peripheral-split.md): each hardware node becomes a part +
-// a Read pin / Write pin node, and the firmware stays the same.
+// an Input pin / Output pin node, and the firmware stays the same.
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
@@ -61,7 +61,7 @@ test("every hardware node becomes a part + pin node, and the firmware stays the 
   assert.equal(before.nodes[0].type, "gpio-watch");
 });
 
-test("labels: the old default label becomes Read pin / Write pin, a label of your own stays", () => {
+test("labels: the old default label becomes Input pin / Output pin, a label of your own stays", () => {
   const f = validate({
     name: "l",
     nodes: [
@@ -71,8 +71,21 @@ test("labels: the old default label becomes Read pin / Write pin, a label of you
     edges: [{ from: "a", to: "b" }],
   });
   const out = validate(parts.convert(f).flow);
-  assert.deepEqual(out.nodes.map((n) => n.label), ["Read pin", "Lamp"]);
+  assert.deepEqual(out.nodes.map((n) => n.label), ["Input pin", "Lamp"]);
   assert.deepEqual(out.parts.map((p) => p.name), ["GPIO input", "Lamp"]);
+});
+
+test("opening a flow: the former default labels Read pin / Write pin become Input pin / Output pin", () => {
+  const out = upgrade({
+    name: "l",
+    nodes: [
+      { id: "a", type: "pin-in", label: "Read pin", config: { pin: 4, signal: "level", kind: "button" } },
+      { id: "b", type: "pin-out", label: "Write pin", config: { pin: 2, signal: "on", kind: "led" } },
+      { id: "c", type: "pin-in", label: "Door", config: { pin: 5, signal: "level", kind: "button" } },
+    ],
+    edges: [],
+  });
+  assert.deepEqual(out.nodes.map((n) => n.label), ["Input pin", "Output pin", "Door"]);
 });
 
 test("old GPIO nodes become GPIO parts and keep their default 50 ms debounce", () => {
@@ -145,7 +158,7 @@ test("opening and saving: upgrade() reports the conversion, saving stores the ne
   assert.equal(upgrade(structuredClone(saved)).converted, undefined);
 });
 
-test("the node library no longer offers hardware nodes; Read pin / Write pin replace them", () => {
+test("the node library no longer offers hardware nodes; Input pin / Output pin replace them", () => {
   const c = catalog();
   for (const t of ["gpio-watch", "digital-read", "analog-in", "digital-write", "pwm-write", "pulse", "input-device", "output-device", "peripheral"])
     assert.equal(c[t].legacy, true, t);

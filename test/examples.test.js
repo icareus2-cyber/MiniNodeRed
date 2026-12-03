@@ -23,6 +23,19 @@ test("every example and board design has a number, and no number is used twice",
   }
 });
 
+test("every example uses only nodes the node library (or a part: the pin nodes) offers", () => {
+  const { upgrade } = require("../lib/flow");
+  const c = require("../lib/nodes").catalog();
+  // Threshold, Compare and Logic stay in examples: C/C++ does not run in the PC
+  // simulation (the examples' tests) or on Linux boards.
+  // Input device is offered as ADC capture and Camera (PALETTE_PRESETS in app.js).
+  const offered = (n) => !c[n.type].legacy || (n.type === "input-device" && ["scope", "camera"].includes(n.config.device));
+  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "numbers.json")) {
+    const ex = JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
+    assert.deepEqual(upgrade(ex.flow).nodes.filter((n) => !offered(n)).map((n) => n.type), [], f);
+  }
+});
+
 test("every example fits the board it is saved with; one written for a board is saved with it", () => {
   const { analyze, validate } = require("../lib/flow");
   const { boards } = require("../lib/boards");

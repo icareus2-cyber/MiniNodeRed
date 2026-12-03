@@ -313,7 +313,7 @@ function addDesign(e) {
     `Added ${added} part${added === 1 ? "" : "s"} of “${e.title}” to the board.` +
       (moved.length ? ` On other pins (taken or not on this board): ${moved.join(", ")}.` : "") +
       (short.length ? ` No free pin for ${short.join(", ")}: choose one in Properties.` : "") +
-      " Read and write them with Read pin / Write pin nodes in the CPU program.",
+      " Read and write them with Input pin / Output pin nodes in the CPU program.",
   );
 }
 

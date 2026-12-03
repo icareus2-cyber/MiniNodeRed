@@ -5,6 +5,9 @@
   --green: #236c55;
   --line: #b9c7bd;
   --paper: #fafbf8;
+  /* Buttons: light green, a deeper green under the pointer. */
+  --button: #e3f4e7;
+  --button-hover: #cde9d5;
 }
 * {
   box-sizing: border-box;
@@ -31,11 +34,11 @@ button {
   border: 1px solid #7c9181;
   border-radius: 6px;
   padding: 7px 10px;
-  background: white;
+  background: var(--button);
   color: var(--ink);
 }
 button:hover {
-  background: #edf3ee;
+  background: var(--button-hover);
 }
 button:disabled {
   opacity: 0.5;
@@ -243,7 +246,10 @@ main {
   padding: 6px 8px;
   border-color: #b9c7bd;
   text-align: left;
-  background: white;
+  background: var(--button);
+}
+.palette-node:hover:not(:disabled) {
+  background: var(--button-hover);
 }
 .node-icon {
   width: 22px;
@@ -1146,6 +1152,9 @@ body.peri-window .peri-pane.floated {
   cursor: grab;
   touch-action: none;
 }
+.peri-part.usb {
+  cursor: pointer;
+}
 .peri-part.program {
   border-style: dashed;
   background: #fbfcf9;
@@ -1198,7 +1207,7 @@ body.peri-window .peri-pane.floated {
   gap: 6px;
   flex-wrap: wrap;
 }
-/* "+ Read node" / "in program: TEMP" beside a part's signal. */
+/* "+ Input pin" / "in program: TEMP" beside a part's signal. */
 .part-signal button {
   margin-left: auto;
   padding: 1px 7px;
@@ -1405,7 +1414,7 @@ body.peri-window .peri-pane.floated {
   margin: 0;
   padding: 3px 7px;
   border-radius: 0;
-  background: #f4f7f1;
+  background: var(--button);
   color: #52665b;
 }
 .console-head .console-modes button[aria-pressed="true"] {
@@ -2332,6 +2341,12 @@ label.check {
 label.check input {
   width: auto;
   margin: 0;
+}
+/* Remote update, and under it how updates arrive (shown while it is ticked). */
+.ota-choice select {
+  margin-top: 4px;
+  padding: 3px 6px;
+  font-size: 11px;
 }
 /* A sub-option of the check above it (Use MQTT under WiFi and MQTT). */
 label.check.sub-check {
@@ -3858,6 +3873,19 @@ body.help-mode #flowName {
 .code-check[hidden] {
   display: none;
 }
+/* Check with compiler: the button and what the compiler said (codecheck.js). */
+.code-compile {
+  margin-top: 8px;
+}
+.code-compile .code-ok {
+  margin: 6px 0 0;
+  color: #1f6b45;
+}
+/* Closing a C/C++ node with syntax problems (codecheck.js). */
+.code-close {
+  padding: 8px 12px 12px;
+  border-top: 1px solid #e3b4ae;
+}
 .node-popup-x {
   border: 0;
   background: transparent;
@@ -4720,9 +4748,10 @@ body.test-window .test-log {
 }
 /* A pane's Connect button while connected: "Connected COM19" (click disconnects). */
 button.tw-connected {
-  background: #e3f3ea;
+  background: #bfe3c9; /* deeper than the light green of other buttons */
   color: #1e6b40;
-  border-color: #1e8e4e88;
+  border-color: #1e8e4e;
+  font-weight: 600;
 }
 
 .tw-upstate {

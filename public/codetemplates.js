@@ -8,7 +8,7 @@
 //                 becomes send(x); ({OUT2} = the 2nd output)
 //   {ADDINS}      .add("NAME", NAME) for every connected input (JSON reports)
 // The node's inputs and outputs are declared for you (see the comment at the top
-// of each template), and the pins are set up by the Read pin / Write pin nodes, so
+// of each template), and the pins are set up by the Input pin / Output pin nodes, so
 // there is no pinMode() and no Wire / MQTT client code: MQTT and I2C go through
 // Radio in / Radio out nodes, which do the transport.
 const CODE_TEMPLATES = [
@@ -104,6 +104,81 @@ const CODE_TEMPLATES = [
     vars: "bool was = false;\nunsigned long count = 0;",
     message: "bool now = {IN};\nif (now && !was) {\n  count++;\n  {OUT} = count;\n}\nwas = now;",
   },
+  // ── Logic (instead of the Threshold, Compare and Logic nodes) ──
+  {
+    key: "threshold",
+    group: "LOGIC",
+    label: "Threshold (1 from a level, else 0)",
+    short: "Threshold",
+    help: "Sends 1 when the input is at or above the level, else 0, for every value.",
+    vars: "float level = 25.0; // on from this value",
+    message: "{OUT} = {IN} >= level;\n// To pass the value itself on instead:  if (x >= level) send(x);",
+  },
+  {
+    key: "compare",
+    group: "LOGIC",
+    label: "Compare text (pass on when equal)",
+    short: "Compare",
+    help: "Passes the incoming text on only when it equals the wanted text, e.g. on. For numbers: if (value.toFloat() > 30)",
+    vars: "String wanted = \"on\";",
+    message: "if (value == wanted) {\n  {OUT} = value;\n}",
+  },
+  {
+    key: "gate",
+    group: "LOGIC",
+    label: "AND / OR / XOR of two inputs",
+    short: "AND / OR / XOR",
+    help: "Combines two on / off inputs (wire two). AND as it is; the other gates are in the comment.",
+    message: "bool a = {IN};\nbool b = {IN2};\n// OR: a || b   XOR: a != b   NAND: !(a && b)   NOR: !(a || b)   NOT: !a\n{OUT} = a && b;",
+  },
+  {
+    key: "latch",
+    group: "LOGIC",
+    label: "SR latch (input 1 sets, input 2 resets)",
+    short: "SR latch",
+    help: "Input 1 switches it on, input 2 off; it holds in between. With both on, reset wins (wire two inputs).",
+    vars: "bool on = false;",
+    message: "bool setIn = {IN};\nbool resetIn = {IN2};\nif (resetIn) on = false;\nelse if (setIn) on = true;\n{OUT} = on;",
+  },
+  {
+    key: "toggle",
+    group: "LOGIC",
+    label: "Toggle (each press switches on / off)",
+    short: "Toggle",
+    help: "Each change of the input from 0 to 1 flips the output.",
+    vars: "bool was = false;\nbool on = false;",
+    message: "bool now = {IN};\nif (now && !was) {\n  on = !on;\n  {OUT} = on;\n}\nwas = now;",
+  },
+  {
+    key: "onDelay",
+    group: "LOGIC",
+    label: "On-delay timer (TON)",
+    short: "On-delay",
+    help: "Sends 1 once the input has been on for the time, and 0 as soon as it goes off.",
+    vars: "const unsigned long TIME = 1000; // ms\nbool was = false, on = false;\nunsigned long since = 0;",
+    message: "bool now = {IN};\nif (now && !was) since = millis();\nwas = now;\nif (!now && on) {\n  on = false;\n  {OUT} = 0;\n}",
+    loop: "if (was && !on && millis() - since >= TIME) {\n  on = true;\n  {OUT} = 1;\n}",
+  },
+  {
+    key: "offDelay",
+    group: "LOGIC",
+    label: "Off-delay timer (TOF)",
+    short: "Off-delay",
+    help: "Sends 1 as soon as the input is on, and 0 the time after it went off.",
+    vars: "const unsigned long TIME = 1000; // ms\nbool was = false, on = false;\nunsigned long since = 0;",
+    message: "bool now = {IN};\nif (!now && was) since = millis();\nwas = now;\nif (now && !on) {\n  on = true;\n  {OUT} = 1;\n}",
+    loop: "if (!was && on && millis() - since >= TIME) {\n  on = false;\n  {OUT} = 0;\n}",
+  },
+  {
+    key: "pulse",
+    group: "LOGIC",
+    label: "Pulse timer (TP)",
+    short: "Pulse",
+    help: "Each change of the input from 0 to 1 gives a 1 for the time, then 0. Inputs during the pulse change nothing.",
+    vars: "const unsigned long TIME = 500; // ms\nbool was = false, on = false;\nunsigned long since = 0;",
+    message: "bool now = {IN};\nif (now && !was) {\n  if (!on) {\n    on = true;\n    since = millis();\n    {OUT} = 1;\n  }\n}\nwas = now;",
+    loop: "if (on && millis() - since >= TIME) {\n  on = false;\n  {OUT} = 0;\n}",
+  },
   // ── Timing ──
   {
     key: "every",
@@ -113,6 +188,17 @@ const CODE_TEMPLATES = [
     help: "Counts up once a second from loop(), with millis() instead of delay(), so the board keeps running.",
     vars: "const unsigned long PERIOD = 1000; // ms\nunsigned long last = 0;\nunsigned long ticks = 0;",
     loop: "if (millis() - last >= PERIOD) {\n  last = millis();\n  ticks++;\n  {OUT} = ticks;\n}",
+  },
+  {
+    key: "jsonEvery",
+    group: "TIMING",
+    label: "JSON message every second (text, numbers, arrays)",
+    short: "JSON every 1 s",
+    help: "Once a second sends one JSON message with text, numbers, true / false, an int array, a text array and the latest value of every connected input. With millis() instead of delay(), so the board keeps running.",
+    vars:
+      'const unsigned long PERIOD = 1000; // ms between messages\nunsigned long last = 0;\n\nString device = "board1";           // text\nint count = 0;                      // whole number\nfloat level = 21.5;                 // decimal number\nbool active = true;                 // true / false\nint readings[] = {10, 20, 30};      // int array\nString tags[] = {"lab", "floor 1"}; // text array',
+    loop:
+      'if (millis() - last >= PERIOD) {\n  last = millis();\n  count++;\n  Json json;\n  json.add("device", device);\n  json.add("count", count);\n  json.add("level", level, 1); // 1 decimal place\n  json.add("active", active);\n  json.add("readings", readings);\n  json.add("tags", tags);\n  json{ADDINS}; // the connected inputs\n  {OUT} = json;\n}',
   },
   {
     key: "blink",
@@ -170,7 +256,7 @@ const CODE_TEMPLATES = [
       '// value is the text a Radio in (I2C) node received, e.g. "21.50,48.00".\nint comma = value.indexOf(\',\');\nfloat first = value.substring(0, comma).toFloat();\nfloat second = comma < 0 ? 0 : value.substring(comma + 1).toFloat();\n{OUT} = first;\n{OUT2} = second;',
   },
 ];
-const TEMPLATE_GROUPS = { MATH: "Math", SIGNALS: "Signals", TIMING: "Timing", MQTT: "MQTT", I2C: "I2C (chip to chip)" };
+const TEMPLATE_GROUPS = { MATH: "Math", SIGNALS: "Signals", LOGIC: "Logic", TIMING: "Timing", MQTT: "MQTT", I2C: "I2C (chip to chip)" };
 
 // The template's code for node n, with the names of the nodes wired to it.
 function fillCodeTemplate(t, n) {

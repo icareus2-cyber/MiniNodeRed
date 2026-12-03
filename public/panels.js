@@ -1144,7 +1144,7 @@ function renderChip() {
                   ],
               ["MQTT", describeMqtt(s.mqtt)],
             ]),
-        ...(s.emu ? [["Inputs", "PC emulation available"]] : []),
+        ...(s.emu ? [["Simulation", s.sim === undefined ? "available (sim on)" : s.sim ? "ON · ■ Stop or “sim off” ends it" : "off · normal operation"]] : []),
         ["Heap", `${(s.heap / 1024).toFixed(1)} KB free${s.minHeap ? ` · lowest ${(s.minHeap / 1024).toFixed(0)} KB` : ""}${s.psram ? ` · PSRAM ${(s.psram / 1048576).toFixed(1)} MB free` : ""}`],
         // ESP32 debug builds: how busy the CPU is (loop() rate, longest pause).
         ...(s.loopHz
@@ -1401,8 +1401,8 @@ async function uploadArea(compact = false) {
       "p",
       compact ? "upload-line" : "",
       compact
-        ? `${shortBoard(s.board) || $("board").selectedOptions[0].text} · ${s.profile === "release" ? "Release" : "Debug"}${features?.ota ? " + remote update" : ""}${s.usbTest ? " · USB test" : features?.eth ? " · Ethernet" : features?.online ? ` · WiFi “${s.ssid || "(none)"}”${features.net ? "" : " (no MQTT)"}` : " · WiFi off"}${s.serialPort ? ` · ${s.serialPort}` : ""}`
-        : `${$("board").selectedOptions[0].text} · flow “${flow.name}” · ${s.profile === "release" ? "RELEASE" : "DEBUG"} build${features?.ota ? " with remote update" : ""}${s.usbTest ? " · USB test (WiFi off, status on serial)" : features?.eth ? " · Ethernet (W5500)" : features?.online ? ` · WiFi “${s.ssid || "(none)"}”${features.net ? "" : " (no MQTT)"}` : " · offline (WiFi off)"}. Upload replaces the board’s current program.`,
+        ? `${shortBoard(s.board) || $("board").selectedOptions[0].text} · ${s.profile === "release" ? "Release" : "Debug"}${features?.ota ? ` + remote update (${features.otaLan ? "WiFi" : "MQTT"})` : ""}${s.usbTest ? " · USB test" : features?.eth ? " · Ethernet" : features?.online ? ` · WiFi “${s.ssid || "(none)"}”${features.net ? "" : " (no MQTT)"}` : " · WiFi off"}${s.serialPort ? ` · ${s.serialPort}` : ""}`
+        : `${$("board").selectedOptions[0].text} · flow “${flow.name}” · ${s.profile === "release" ? "RELEASE" : "DEBUG"} build${features?.ota ? ` with remote update via ${features.otaLan ? "WiFi" : "MQTT"}` : ""}${s.usbTest ? " · USB test (WiFi off, status on serial)" : features?.eth ? " · Ethernet (W5500)" : features?.online ? ` · WiFi “${s.ssid || "(none)"}”${features.net ? "" : " (no MQTT)"}` : " · offline (WiFi off)"}. Upload replaces the board’s current program.`,
     ),
   );
   (compact ? details : area).append(warningList(warnings));
@@ -1451,12 +1451,12 @@ async function uploadArea(compact = false) {
     [
       "mqtt",
       "Over MQTT (no open ports)",
-      "Through the broker, encrypted and signed. Works across networks; the board must run firmware built with Remote update on.",
+      "Through the broker, encrypted and signed. Works across networks; the board must run firmware built with Remote update via MQTT.",
     ],
     [
       "lan",
       "Over LAN (ArduinoOTA)",
-      "Direct to the board's IP on this network. Windows Firewall must allow espota/python to accept the board's connection.",
+      "Direct to the board's IP on this network; the board must run firmware built with Remote update via WiFi. Windows Firewall must allow espota/python to accept the board's connection.",
     ],
   ].filter(([m]) => (m === "usb" || !usbOnly) && (m !== "web" || webFlashSupported()));
   const choice = el("div", "method-list");
@@ -1739,10 +1739,14 @@ async function uploadArea(compact = false) {
     // USB on the server PC: the port must be free, also of this chip's Test pane.
     let lent = null;
     let ended = false; // the status says completed (or not) by the end
+    // This chip's connection: the pane takes it back after the upload. Local serial (the
+    // server closes it for the upload) is opened again too.
+    if (method === "usb") syncSerialLink(true); // seriallink.js
+    const localWas = method === "usb" && localSerialFor(chipAt) && localSerialPath === request.settings.serialPort;
     try {
+      if (method === "usb" && typeof testWinTakePort === "function") lent = preLent || (await testWinTakePort(chipAt));
       if (method === "usb" && browserSerial.port)
         await browserSerial.disconnect();
-      if (method === "usb" && typeof testWinTakePort === "function") lent = preLent || (await testWinTakePort(chipAt));
       failure.hidden = true;
       let r;
       try {
@@ -1811,7 +1815,7 @@ async function uploadArea(compact = false) {
         testWinAfterUpload(chipAt, lent);
         lent = null;
       }
-      // A Serial port node sends to the PC's Screen over USB: switch the Screen on,
+      // A USB to PC node sends to the PC's Screen over USB: switch the Screen on,
       // after checking the serial connection (usbpics.js). Local serial connects by
       // itself; Web Serial needs a click to choose the port.
       if (method === "usb" && r.features?.debug && usbPicturesWanted()) {
@@ -1829,6 +1833,8 @@ async function uploadArea(compact = false) {
       if (!ended) status("fail", "✗ Upload failed", "See the message below");
       // Failed: the Test pane gets its port back.
       if (lent) testWinAfterUpload(chipAt, lent);
+      if (localWas && !serialConnected() && !serialBusy && currentChipId() === chipAt && $("serialTransport").value === "local")
+        $("serialConnect").onclick();
       otaView = null;
       approve.disabled = false;
       $("upload").disabled = false;
@@ -2243,7 +2249,7 @@ function linuxUploadDialog(base) {
 }
 // ── Test terminal: commands to the chip over USB serial or MQTT ──
 // Debug firmware understands: help, status, wifi [scan], gpio read|write|mode, adc,
-// pwm, nodes, send <node> <payload>, pub <topic> <payload>, echo, reboot.
+// pwm, nodes, send <node> <payload>, inject <name> [payload], pub <topic> <payload>, echo, reboot.
 const termHistory = (() => {
   try {
     return JSON.parse(localStorage.getItem("microflow.termHistory") || "[]");

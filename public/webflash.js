@@ -47,7 +47,10 @@ async function pickFlashPort() {
     return port;
   }
   try {
-    return await navigator.serial.requestPort();
+    const port = await navigator.serial.requestPort();
+    // Open in the Test window for another chip: let go first, or it cannot be opened.
+    if (typeof testWinRelease === "function") await testWinRelease(port);
+    return port;
   } catch (e) {
     if (e.name === "NotFoundError")
       throw Error(
@@ -201,6 +204,7 @@ async function uploadInBrowser({ flow, settings, stage, progress }) {
     );
   // The console was open: it opens again after the upload. Else the port is only
   // watched until the board says its address, then let go (watchStart).
+  if (typeof syncSerialLink === "function") syncSerialLink(true); // this chip's connection (seriallink.js)
   const consoleWasOpen = !!browserSerial.port;
   const chipId = currentChipId();
   const port = await pickFlashPort();

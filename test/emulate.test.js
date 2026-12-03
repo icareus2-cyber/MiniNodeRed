@@ -41,6 +41,7 @@ function editor({
   board = { answers: true, emu: 1, build: "b1", replies: true },
   expectedBuild = "b1",
   garbled = false,
+  running = true, // the PC runtime (simulator / MQTT test) is running
 } = {}) {
   const sent = [],
     calls = [],
@@ -81,6 +82,8 @@ function editor({
           config: { pin: 14, active: "low" },
         },
         { id: "scope", type: "test-scope", config: { window: 10 } },
+        { id: "look", type: "debug", label: "Look", config: {} },
+        { id: "scr", type: "test-screen", label: "Screen", config: {} },
       ],
     },
     catalog: catalog(),
@@ -119,6 +122,7 @@ function editor({
     },
     api: async (route, body) => {
       calls.push([route, body]);
+      if (route === "runtime/inject" && !running) throw Error("Start the runtime first. (POST /api/runtime/inject, HTTP 400)");
       if (route === "firmware") return { build: expectedBuild };
     },
     modal: (title, content) => calls.push(["modal", title, content]),
@@ -129,6 +133,8 @@ function editor({
     showSimPins: () => calls.push(["showSimPins"]),
     updatePinLeds: () => {},
     scopeSample: (id, v) => calls.push(["scope", id, v]),
+    log: (event) => calls.push(["log", event]),
+    screenEvent: (id, v) => calls.push(["screen", id, v]),
     // Box controls (yellow outline, values on the boxes).
     document: {
       body: {
@@ -164,7 +170,7 @@ test("starting emulation clears overrides and lists the flow's input pins", asyn
     strip.children.slice(1).map((chip) => chip.children[0].textContent),
     ["GPIO 4 · real pin", "GPIO 5 · real pin", "ADC 34"],
   );
-  assert.deepEqual(sent, ["emu off\n"]);
+  assert.deepEqual(sent, ["emu off\n", "sim on\n"]);
   assert.deepEqual(plain(calls[0]), ["runtime/stop", {}], "simulator stopped");
   assert.deepEqual(
     [...ctx.emu.emuInputs].map(([pin, i]) => [pin, i.role, i.active, i.value]),
@@ -192,7 +198,7 @@ test("pins are set and released over serial; triggers use send", async () => {
   await ctx.emuSet(34, 2048);
   await ctx.emuSet(4, null);
   await ctx.triggerNode("sw", "1");
-  assert.deepEqual(sent.slice(1), [
+  assert.deepEqual(sent.slice(2), [
     "emu 4 0\n",
     "emu 34 2048\n",
     "emu 4 off\n",
@@ -331,6 +337,11 @@ test("emulating: yellow boxes, controls on the boxes, sensors from the PC", asyn
     box("temp").children.slice(1).map((c) => c.textContent),
     ["PC"],
   );
+  // A real input has the same controls, and REAL to use its pin or sensor again.
+  const temp = ctx.flow.nodes.find((n) => n.id === "temp"), btn = ctx.flow.nodes.find((n) => n.id === "btn");
+  temp.config.io = btn.config.io = "real";
+  assert.equal(box("btn").children.at(-1).textContent, "REAL");
+  assert.equal(box("temp").children.at(-1).textContent, "REAL");
   assert.equal(box("led"), undefined, "outputs have no controls (they show the board)");
   await ctx.emuDevice("temp", "23.4");
   await ctx.emuDevice("temp", null);
@@ -373,4 +384,34 @@ test("firmware: input devices take the PC's value in emulation builds only", () 
   // Every debug build can take the PC's values; release builds never.
   assert.match(build(flow, s).source, /if \(mfEmuOn\[0\]\)/);
   assert.doesNotMatch(build(flow, { ...s, profile: "release" }).source, /mfEmuOn/);
+});
+
+test("a Debug node on the real board shows its message in the Debug console", () => {
+  const { ctx, calls } = editor();
+  ctx.emuTrace("look", "21.5 C");
+  const logged = calls.filter(([k]) => k === "log").map(([, e]) => plain(e));
+  assert.equal(logged.length, 1);
+  assert.deepEqual({ ...logged[0], time: undefined }, { kind: "debug", node: "look", message: "Look (board)", payload: "21.5 C", time: undefined });
+  // Other nodes' reports do not become Debug messages.
+  ctx.emuTrace("led", "1");
+  assert.equal(calls.filter(([k]) => k === "log").length, 1);
+});
+
+test("with nothing running on the PC, ▶ fires the node on the linked board; with no board, a clear message", async () => {
+  const board = editor({ running: false });
+  await board.ctx.triggerNode("sw", "1");
+  assert.equal(board.sent.at(-1), "send sw 1\n", "sent to the board over USB");
+  const none = editor({ running: false, connected: false });
+  await assert.rejects(none.ctx.triggerNode("sw", "1"), /Nothing is running yet: press ▶ Simulate/);
+  assert.equal(none.sent.length, 0);
+  // Running: the runtime gets it, as before.
+  const sim = editor();
+  await sim.ctx.triggerNode("sw", "0");
+  assert.deepEqual(plain(sim.calls.at(-1)), ["runtime/inject", { id: "sw", payload: "0" }]);
+});
+
+test("a Screen node shows on the PC what reaches it on the real board", () => {
+  const { ctx, calls } = editor();
+  ctx.emuTrace("scr", "hello");
+  assert.deepEqual(plain(calls.at(-1)), ["screen", "scr", "hello"]);
 });

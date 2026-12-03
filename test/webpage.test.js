@@ -54,10 +54,15 @@ test("ESP32 web pages also answer by name: http://<device id>.local/", () => {
   const { source } = build(flowOf(page()), { ...s3, ota: false });
   assert.match(source, /#include <ESPmDNS\.h>/);
   assert.match(source, /MDNS\.begin\(mfId\.c_str\(\)\)\) \{ MDNS\.addService\("http", "tcp", 80\);/);
-  // With remote update, ArduinoOTA starts mDNS itself.
-  const ota = build(flowOf(page()), { ...s3, mqtt: true, ota: true, host: "b" }).source;
-  assert.ok(!ota.includes("ESPmDNS.h>\n#include"), "no second mDNS start");
-  assert.ok(!/MDNS\.begin\(mfId/.test(ota));
+  // With remote update over WiFi, ArduinoOTA starts mDNS itself.
+  const lan = build(flowOf(page()), { ...s3, mqtt: true, ota: true, otaVia: "lan", host: "b" }).source;
+  assert.match(lan, /ArduinoOTA\.setHostname\(mfId\.c_str\(\)\)/);
+  assert.ok(!lan.includes("ESPmDNS.h>\n#include"), "no second mDNS start");
+  assert.ok(!/MDNS\.begin\(mfId/.test(lan));
+  // Over MQTT there is no ArduinoOTA: the page starts the name itself.
+  const mqtt = build(flowOf(page()), { ...s3, mqtt: true, ota: true, otaVia: "mqtt", host: "b" }).source;
+  assert.ok(!/ArduinoOTA/.test(mqtt));
+  assert.match(mqtt, /MDNS\.begin\(mfId\.c_str\(\)\)\) \{ MDNS\.addService\("http", "tcp", 80\);/);
 });
 
 test("the page's HTML becomes escaped C string lines", () => {

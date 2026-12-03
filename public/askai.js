@@ -23,6 +23,8 @@ const NODE_RED_NAME = {
   "link-out": "link out node",
   arduino: "function node (but written in C/C++)",
   logic: "boolean logic gate, latch or timer (like a PLC function block)",
+  "pin-in": "rpi-gpio in node",
+  "pin-out": "rpi-gpio out node",
   "digital-read": "rpi-gpio in node (read a pin)",
   "gpio-watch": "rpi-gpio in node",
   "digital-write": "rpi-gpio out node",

@@ -30,9 +30,9 @@ class BrowserSerialMonitor {
     if (this.port) throw Error("Disconnect serial first.");
     // requestPort must be called directly from the user's click, before awaiting other work.
     const port = known || (await this.serial.requestPort());
-    // A port another monitor of this page has open (the 🧪 Test window).
+    // A port another monitor of this page has open (another chip's, seriallink.js).
     if (this.isHeld?.(port))
-      throw Error("That port is open in the 🧪 Test window: use it there, or click Disconnect in its pane first.");
+      throw Error("That port is open for another chip of this project: show that chip (or its pane in ↥ Upload & 🧪 Test) and click Disconnect first.");
     const options = { baudRate, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" };
     try {
       await port.open(options);

@@ -155,7 +155,7 @@ function startLabel() {
   // A camera flow sending pictures to the PC tests the board over USB serial (usbpics.js).
   const [text, title] =
     usbPicturesWanted()
-      ? ["▶ Start real · Screen (USB)", "Check the serial connection to the board (handshake), then show what its Serial port node sends on the Screen"]
+      ? ["▶ Start real · Screen (USB)", "Check the serial connection to the board (handshake), then show what its USB to PC node sends on the Screen"]
       : START_LABEL.emulate;
   if ($("start").textContent !== text) $("start").textContent = text;
   $("start").title = title;

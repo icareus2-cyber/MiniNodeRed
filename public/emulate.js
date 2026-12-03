@@ -36,16 +36,16 @@ function emuSend(line) {
   emuQueue = next.catch(() => {});
   return next;
 }
-// The node as hardware (a Read pin node as the GPIO / analog / sensor node it becomes).
+// The node as hardware (an Input pin node as the GPIO / analog / sensor node it becomes).
 const emuHardware = (n) => (typeof pinNodeHardware === "function" ? pinNodeHardware(n) : n);
-// Read pin nodes set to I/O "Simulated" (Properties): the PC gives their values.
+// Input pin nodes set to I/O "Simulated" (Properties): the PC gives their values.
 // (Older flows' hardware input nodes count too when they are set to Simulated.)
 const emuSimulated = (n) => n.config?.io === "sim";
-// Input pins the PC drives: Simulated digital inputs and ADC.
+// Input pins the PC can drive: digital inputs and ADC. A real pin is read as wired until
+// a control here sets a value, and again after REAL; a Simulated one is never read.
 function emuInputPins() {
   const pins = new Map();
   for (const raw of chipFlow().nodes) {
-    if (!emuSimulated(raw)) continue;
     const n = emuHardware(raw);
     const role = catalog[n.type]?.pin;
     if (role === "in" || role === "adc")
@@ -74,6 +74,7 @@ async function startEmulation() {
   for (const [pin, info] of emuInputPins())
     emuInputs.set(pin, { ...info, value: null });
   await emuSend("emu off"); // start from the real pins
+  await emuSend("sim on"); // node reports on (older firmware: the line above did it)
   emuActive = true;
   // Over the LAN the node reports are fetched (USB serial sends them by itself).
   if (typeof lanTraces === "function") lanTraces(true);
@@ -87,7 +88,7 @@ async function startEmulation() {
   $("connectionDot").style.background = "#c08a3e";
   toast(
     chipLast
-      ? "Emulation started (yellow boxes): use PUSH / SWITCH on GPIO inputs, the slider on analog inputs and PC values on input devices; outputs show what the real board does."
+      ? "Emulation started (yellow boxes): use PUSH or the OFF / ON switch on Input pin boxes, the slider on analog inputs and PC values on input devices; outputs show what the real board does."
       : "Emulation started. Waiting for the board's status: if inputs do not react, upload a Debug build with “PC input emulation” ticked.",
   );
 }
@@ -107,6 +108,7 @@ async function stopEmulation() {
   $("runtimeStatus").textContent = "Runtime idle";
   $("connectionDot").style.background = "#a5b0a4";
   if (emuLinked()) await emuSend("emu off").catch(() => {});
+  if (typeof syncSerialLinkSoon === "function") syncSerialLinkSoon(); // another chip on screen by now
 }
 // The board restarted during emulation (its uptime went back): a reset forgets that
 // the IDE listens (node reports on USB serial) and the PC's input values. Send them
@@ -145,8 +147,18 @@ const EMU_SAMPLES = {
   gyro: '{"pitch":10,"roll":-5}',
 };
 function emuControls(n, e) {
-  // Controls only on Simulated inputs: real pins work as wired.
-  if (!emuActive || !emuSimulated(n)) return;
+  // Every input has them: a real pin works as wired until one is used.
+  if (!emuActive) return;
+  const real = (cls, key, id, release) => {
+    const b = el("button", "emu-real " + cls, "REAL");
+    b.dataset[key] = id;
+    b.title = "Use the real pin or sensor again";
+    b.onclick = (event) => {
+      event.stopPropagation();
+      attempt(release)();
+    };
+    return b;
+  };
   const pin = Number(n.config.pin);
   const info = emuInputs.get(pin);
   if (EMU_GPIO_INPUTS.has(n.type) && info) {
@@ -176,7 +188,9 @@ function emuControls(n, e) {
         emuSet(pin, now.value === now.active ? 1 - now.active : now.active),
       )();
     };
-    box.append(push, toggle); // (I/O Simulated: no real pin to go back to)
+    box.append(push, toggle);
+    // (I/O Simulated: no real pin to go back to)
+    if (!emuSimulated(n)) box.append(real("emu-pin-real", "pin", pin, () => emuSet(pin, null)));
     e.append(box);
   } else if (n.type === "analog-in" && info) {
     const max =
@@ -195,6 +209,7 @@ function emuControls(n, e) {
     slider.onpointerdown = (event) => event.stopPropagation();
     slider.onchange = attempt(() => emuSet(pin, Number(slider.value)));
     box.append(slider);
+    if (!emuSimulated(n)) box.append(real("emu-pin-real", "pin", pin, () => emuSet(pin, null)));
     e.append(box);
   } else if (n.type === "input-device" && n.config.device !== "camera") {
     const box = el("div", "sim-controls emu-controls emu-device");
@@ -204,7 +219,7 @@ function emuControls(n, e) {
     });
     field.dataset.node = n.id;
     field.setAttribute("aria-label", `Value the PC sends for ${n.label}`);
-    field.title = "Simulated sensor: type a value and press Enter (or PC); the board's node sends it at its interval.";
+    field.title = "Type a value and press Enter (or PC); the board's node sends it at its interval.";
     const send = () => {
       const v = field.value.trim();
       if (v) attempt(() => emuDevice(n.id, v))();
@@ -220,6 +235,7 @@ function emuControls(n, e) {
       send();
     };
     box.append(field, pc);
+    if (!emuSimulated(n)) box.append(real("emu-node-real", "node", n.id, () => emuDevice(n.id, null)));
     e.append(box);
   }
 }
@@ -239,12 +255,28 @@ function updateEmuControls() {
   for (const r of document.querySelectorAll(".emu-node-real"))
     r.classList.toggle("active", !emuDevices.get(r.dataset.node));
 }
-// Switch and Push button: in emulation they fire on the board through the test
-// terminal's "send <node> <payload>"; otherwise through the runtime (simulator or MQTT).
-const triggerNode = (id, payload) =>
-  emuActive
-    ? emuSend(`send ${id} ${payload}`)
-    : api("runtime/inject", { id, payload });
+// Inject ▶, Switch and Push button: in emulation they fire on the board through the
+// test terminal's "send <node> <payload>"; otherwise through the runtime (simulator or
+// MQTT). With nothing running on the PC but a board linked (USB or the LAN, e.g. just
+// after an upload), they fire on the board; with no board either, a clear message
+// instead of the server's "Start the runtime first".
+async function triggerNode(id, payload) {
+  if (emuActive) return emuSend(`send ${id} ${payload}`);
+  try {
+    return await api("runtime/inject", payload === undefined ? { id } : { id, payload });
+  } catch (e) {
+    if (!/Start the runtime first/.test(e.message)) throw e;
+    if (emuLinked()) {
+      const n = flow.nodes.find((m) => m.id === id);
+      await emuSend(`send ${id} ${payload ?? n?.config?.payload ?? "1"}`);
+      toast("Nothing runs on this PC, so this went to the board (Debug build). ▶ Start real also shows what the board does.");
+      return;
+    }
+    throw Error(
+      "Nothing is running yet: press ▶ Simulate to run the flow on this PC, or connect the board and press ▶ Start real, then click ▶ again.",
+    );
+  }
+}
 function showEmuPins() {
   const strip = $("simPins");
   strip.hidden = !emuActive;
@@ -333,6 +365,13 @@ function emuTrace(id, value) {
     else emuPulsing.delete(c.pin);
   }
   else if (n.type === "test-scope") scopeSample(id, v);
+  // A Screen (simulation only: the board has none) shows on the PC what reaches it
+  // on the board, as in the simulator.
+  else if (n.type === "test-screen" && typeof screenEvent === "function") screenEvent(id, v);
+  // A Debug node on the real board: its message in the Debug console, as in the
+  // simulator (it came over USB serial, or the LAN, in the node reports).
+  if (n.type === "debug" && typeof log === "function")
+    log({ kind: "debug", node: id, message: `${n.label || "Debug"} (board)`, payload: v, time: new Date().toISOString() });
   if (emuActive) updatePinLeds();
 }
 // ── Start Real Simulation: check the board, then start PC input emulation ──
@@ -511,10 +550,10 @@ async function realSimulation(connecting) {
     true,
     simulated
       ? `${simulated} pin node${simulated > 1 ? "s" : ""} set to I/O Simulated: use the buttons on ${simulated > 1 ? "them" : "it"}`
-      : "all pins are real; the nodes show the board's values",
+      : "simulation on: inputs read their real pins until you use a control on a node",
   );
   note.textContent =
-    "Running on the board: real pins work as wired, Simulated pins take or show their values here. ■ Stop ends it.";
+    "Running on the board with the simulation on: outputs are real; an input takes the PC's value once you use its control (REAL gives it back). ■ Stop switches the simulation off.";
   note.className = "";
   actions.replaceChildren(button("Close", () => $("modal").close(), "primary"));
   return true;

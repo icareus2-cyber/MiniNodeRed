@@ -1,6 +1,6 @@
 {
   "title": "Thermostat · DS18B20 + relay",
-  "description": "A DS18B20 temperature sensor (4.7 kΩ pull-up on its data pin) and a relay module that switches on with a LOW input. In the program: Read pin (temperature) → Threshold → Write pin (relay).",
+  "description": "A DS18B20 temperature sensor (4.7 kΩ pull-up on its data pin) and a relay module that switches on with a LOW input. In the program: Input pin (temperature) → Threshold → Output pin (relay).",
   "parts": [
     { "type": "ds18b20", "name": "Room temperature", "pins": { "data": 4 }, "config": {} },
     { "type": "relay", "name": "Heater relay", "pins": { "pin": 26 }, "config": { "active": "low" } }

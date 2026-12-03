@@ -109,19 +109,19 @@
           <div class="palette-tabs" role="tablist">
             <button
               class="palette-tab"
-              data-tab="library"
-              role="tab"
-              aria-selected="true"
-            >
-              NODES <span id="paletteCount"></span></button
-            ><button
-              class="palette-tab"
               data-tab="parts"
               role="tab"
               aria-selected="false"
               title="Peripheral parts (sensors, buttons, LEDs, motors) for the Peripheral devices pane"
             >
               PARTS</button
+            ><button
+              class="palette-tab"
+              data-tab="library"
+              role="tab"
+              aria-selected="true"
+            >
+              NODES <span id="paletteCount"></span></button
             ><button
               class="palette-tab"
               data-tab="examples"
@@ -150,6 +150,12 @@
               suits it. Change the pin in its Properties.
             </p>
             <div id="partPalette"></div>
+            <div class="group-label">TEST</div>
+            <p class="muted">
+              Tools outside the chip: a click adds one to the CPU program, to
+              wire to its nodes.
+            </p>
+            <div id="testPalette"></div>
           </div>
           <div id="examplesPane" hidden>
             <div class="example-sides" role="tablist" aria-label="Examples for">
@@ -172,7 +178,7 @@
             <div id="progExamples">
               <p class="muted">
                 Click an example to open it as a new flow, with the parts its
-                Read pin / Write pin nodes need.
+                Input pin / Output pin nodes need.
               </p>
               <div id="exampleFlows"></div>
             </div>
@@ -407,11 +413,21 @@
                   <option value="release">Release (standalone)</option>
                 </select></label
               >
-              <label
-                class="check"
-                title="Allow later updates over MQTT or the LAN"
-                ><input id="ota" type="checkbox" checked /> Remote update</label
-              >
+              <div class="ota-choice">
+                <label
+                  class="check"
+                  title="Later updates without the USB cable: the first upload is over USB"
+                  ><input id="ota" type="checkbox" /> Remote update</label
+                ><select
+                  id="otaVia"
+                  hidden
+                  aria-label="Remote update via"
+                  title="How later updates reach the board"
+                >
+                  <option value="mqtt">via MQTT (broker)</option>
+                  <option value="lan">via WiFi (same network)</option>
+                </select>
+              </div>
             </div>
             <label
               class="check"
@@ -479,7 +495,12 @@
             >
               Auto-detect baud
             </button>
-            <button id="serialConnect" class="full">Connect serial</button
+            <div class="two serial-buttons">
+              <button id="serialConnect">Connect serial</button
+              ><button id="serialDisconnect" disabled title="Close the serial port">
+                Disconnect
+              </button>
+            </div
             ><button
               id="verifyBoard"
               class="full"
@@ -798,6 +819,7 @@
     <script src="emulate.js"></script>
     <script src="usbpics.js"></script>
     <script src="serialtest.js"></script>
+    <script src="seriallink.js"></script>
     <script src="app.js"></script>
     <script src="panels.js"></script>
     <script src="serialmon.js"></script>
@@ -819,6 +841,7 @@
     <script src="peripherals.js"></script>
     <script src="testwindow.js"></script>
     <script src="codetemplates.js"></script>
+    <script src="codecheck.js"></script>
     <script src="examples.js"></script>
     <script src="account.js"></script>
     <script src="autostart.js"></script>

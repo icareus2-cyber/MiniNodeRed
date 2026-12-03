@@ -278,17 +278,17 @@ test("an upload finds the pane's COM port once: the alike port that its pane jus
   assert.match(panels, /cannot tell which COM port it is/);
 });
 
-test("a pane's Connect button says what it is connected to, and is greyed out when the Device panel has the port", () => {
+test("a pane's Connect button says what its chip is connected to, wherever it was opened", () => {
   const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
   const fn = /pane\.showConnect = \(\) => \{[\s\S]*?\n  \};\n/.exec(js)[0];
-  assert.match(fn, /connect\.textContent = `Connected\$\{port\.comName \? " " \+ port\.comName : ""\}`;/);
-  assert.match(fn, /connect\.textContent = `Connected \$\{localSerialPath\} \(Device panel\)`;/);
-  assert.match(fn, /connect\.disabled = !!held;/);
-  // Only this chip's own port counts, and only Local serial (the server) holds it.
-  assert.match(fn, /localSerialPath === chipPort\.trim\(\)/);
-  assert.match(fn, /\$\("serialTransport"\)\?\.value !== "browser"/);
-  // No plain "Disconnect" any more; the COM label updates it once the number is known.
-  assert.doesNotMatch(js, /connect\.textContent = on \? "Disconnect"/);
+  assert.match(fn, /const on = pane\.live\(\);/);
+  assert.match(fn, /on \? `Connected\$\{where \? " " \+ where : ""\}` : "Connect"/);
+  // Local serial (the server's port) is used by the pane, not greyed out.
+  assert.doesNotMatch(fn, /connect\.disabled/);
+  assert.match(js, /if \(pane\.local\(\)\) return api\("serial\/send", \{ text \}\);/);
+  // No connection of its own.
+  assert.match(js, /pane\.mon = serialLinkFor\(chip\.id\);/);
+  assert.doesNotMatch(js, /new BrowserSerialMonitor/);
   assert.match(js, /pane\.showCom = \(\) => \{[\s\S]*?pane\.showConnect\(\);/);
   const app = fs.readFileSync(path.join(__dirname, "../public/app.js"), "utf8");
   assert.match(app, /for \(const p of testWin\.panes\) p\.showConnect\?\.\(\);/);
@@ -313,7 +313,7 @@ test("▶ Run: ■ Stop is enabled at once, a stuck earlier run gives way within
   assert.doesNotMatch(js, /stop\.onclick = \(\) => testWin\.run && /);
   // A command the port never takes fails after 3 s instead of holding up the queue.
   const send = /pane\.send = \(command\) => \{[\s\S]*?\n  \};\n/.exec(js)[0];
-  assert.match(send, /await Promise\.race\(\[\s+pane\.mon\.send\(command/);
+  assert.match(send, /await Promise\.race\(\[\s+pane\.write\(command/);
   assert.match(send, /the board did not take the command within 3 s"\)\), 3000\)/);
 });
 
@@ -346,4 +346,21 @@ test("the GPIO wire quick test says it needs a wire when it fails", () => {
   const two = testPresets({ chips: [{ id: "c1" }, { id: "c2" }], tabs: [{ id: "t1", chip: "c1" }, { id: "t2", chip: "c2" }], nodes: [], edges: [] });
   const wire = two.find((p) => /^Wire test/.test(p.name));
   assert.match(wire.text, /^# Connect chip 1 GPIO 4 to chip 2 GPIO 4, and GND to GND\./);
+});
+
+test("a browser upload takes the chosen port from a pane of another chip (else it cannot be opened)", async () => {
+  const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
+  const src = /async function testWinRelease\(port\) \{[\s\S]*?\n\}\n/.exec(js)[0];
+  const said = [];
+  const pane = (id, port) => ({ chip: { id }, mon: { port, async disconnect() { this.port = null; } }, say: (t) => said.push([id, t]) });
+  const COM24 = {}, COM19 = {};
+  const testWin = { panes: [pane("c1", COM19), pane("c2", COM24)] };
+  const release = new Function("testWin", `${src}; return testWinRelease;`)(testWin);
+  assert.equal(await release(COM24), true);
+  assert.equal(testWin.panes[1].mon.port, null, "the pane let it go");
+  assert.equal(testWin.panes[0].mon.port, COM19, "other ports stay open");
+  assert.match(said[0][1], /port taken by an upload/);
+  assert.equal(await release({}), false);
+  const flash = fs.readFileSync(path.join(__dirname, "../public/webflash.js"), "utf8").replace(/\r\n/g, "\n");
+  assert.match(flash, /const port = await navigator\.serial\.requestPort\(\);\n\s+\/\/[^\n]*\n\s+if \(typeof testWinRelease === "function"\) await testWinRelease\(port\);/);
 });

@@ -1,6 +1,6 @@
 {
   "title": "Weather station · DHT22 + OLED",
-  "description": "A DHT22 gives temperature and humidity on one data pin; a 0.96\" SSD1306 OLED on the I2C bus shows them. In the program: two Read pin nodes (temperature, humidity) → one Write pin each for line 0 and line 1 of the screen.",
+  "description": "A DHT22 gives temperature and humidity on one data pin; a 0.96\" SSD1306 OLED on the I2C bus shows them. In the program: two Input pin nodes (temperature, humidity) → one Output pin each for line 0 and line 1 of the screen.",
   "parts": [
     { "type": "dht", "name": "Outdoor sensor", "pins": { "data": 4 }, "config": { "model": "dht22" } },
     { "type": "i2cdisplay", "name": "OLED screen", "pins": { "sda": 21, "scl": 22 }, "config": { "screen": "oled64" } }

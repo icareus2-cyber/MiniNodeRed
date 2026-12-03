@@ -84,12 +84,12 @@ test("hardware access is refused, with the node to use instead", () => {
     }
   };
   for (const [code, name, advice] of [
-    ["digitalWrite(2, HIGH);", "digitalWrite", /GPIO output/],
-    ["int b = digitalRead(4);", "digitalRead", /GPIO input/],
-    ["pinMode(2, OUTPUT);", "pinMode", /GPIO/],
-    ["int a = analogRead(34);", "analogRead", /Analog sample/],
-    ["analogWrite(2, 128);", "analogWrite", /PWM out/],
-    ["ledcWrite(0, 50);", "ledcWrite", /PWM out/],
+    ["digitalWrite(2, HIGH);", "digitalWrite", /Output pin/],
+    ["int b = digitalRead(4);", "digitalRead", /Input pin/],
+    ["pinMode(2, OUTPUT);", "pinMode", /Output pin/],
+    ["int a = analogRead(34);", "analogRead", /Input pin/],
+    ["analogWrite(2, 128);", "analogWrite", /Output pin/],
+    ["ledcWrite(0, 50);", "ledcWrite", /Output pin/],
     ["Serial.println(value);", "Serial", /Debug node/],
     ["Serial2.write(1);", "Serial2", /Debug node/],
     ["WiFi.disconnect();", "WiFi", /Radio in/],
@@ -101,7 +101,7 @@ test("hardware access is refused, with the node to use instead", () => {
     ["esp_restart();", "esp_restart", /Chip drivers/],
     ["*(volatile uint32_t*)0x3FF44004 = 4;", "volatile", /registers/],
     ["REG_WRITE(0x3FF44004, 4);", "REG_WRITE", /registers/],
-    ["#define W digitalWrite\nW(2, 1);", "digitalWrite", /GPIO/],
+    ["#define W digitalWrite\nW(2, 1);", "digitalWrite", /Output pin/],
   ])
     assert.match(
       refused(code) || "",
@@ -544,6 +544,9 @@ test(
         'Json().add("in", Json().add("a", 1)).addJson("arr", "[1,2]").text()',
         '{"in":{"a":1},"arr":[1,2]}',
       ],
+      ['Json().add("ints", ints).add("bools", bools).text()', '{"ints":[10,-20,30],"bools":[true,false]}'],
+      ['Json().add("tags", tags).add("text", text).text()', '{"tags":["lab","a\\"b"],"text":"hello"}'],
+      ['Json().add("rows", rows).add("objs", objs).text()', '{"rows":[[1,2],[3,4]],"objs":[{"a":1},{}]}'],
     ];
     const json =
       '{ "temp": 21.5, "name": "lab \\"A\\"\\n\\u00e9\\ud83d\\ude00", "on": true, "off": false, "n": null, ' +
@@ -551,6 +554,8 @@ test(
     const main = [
       `  using namespace mfJson;`,
       `  String j(${JSON.stringify(json)});`,
+      `  int ints[] = {10, -20, 30}; bool bools[] = {true, false}; String tags[] = {String("lab"), String("a\\"b")}; char text[] = "hello";`,
+      `  int rows[2][2] = {{1, 2}, {3, 4}}; Json objs[2]; objs[0].add("a", 1);`,
       ...checks.map(
         ([expr]) =>
           `  { String r; r += String(${expr}); out += r.s; out += '\\x1f'; }`,

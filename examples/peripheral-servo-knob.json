@@ -1,46 +1,49 @@
 {
-  "description": "Peripheral node: a servo that turns when you press the button. Its angle comes from a knob (potentiometer on ADC 34) through Map range (0–4095 → 0–180°), its speed is 60 °/s by default and the Speed 20 °/s inject changes it. Press GO: the servo turns to the knob's angle at that speed and then reports the angle. In the simulator, move the ADC 34 slider, then press GO. Study: Peripheral (Kind, Trigger input, parameters from inputs or defaults; the C union of parameters in Preview firmware).",
+  "description": "A servo that follows a knob. The potentiometer on ADC 34 (Input pin) goes through Map range (0–4095 → 0–180°) to the servo on GPIO 13 (Output pin, signal angle), which turns there at once and reports the angle. In the simulator, move the ADC 34 slider and watch the servo arm. The Test value inject sends 2048 into Map range once (90°), without a knob; the knob's next reading takes over again. Study: Input pin and Output pin with their parts in Peripheral devices.",
   "flow": {
-    "name": "Peripheral · servo with a knob",
+    "name": "Servo with a knob",
     "nodes": [
       {"id":"knob","type":"pin-in","label":"Knob","x":40,"y":40,"name":"KNOB","config":{"kind":"potentiometer","signal":"value","pin":34,"interval":200,"bits":"native"}},
+      {"id":"test","type":"inject","label":"Test value","name":"TEST","x":40,"y":190,"config":{"payload":"2048","interval":0}},
       {"id":"angle","type":"scale","label":"0–4095 → 0–180°","name":"ANGLE","x":280,"y":40,"config":{"inMin":0,"inMax":4095,"outMin":0,"outMax":180,"decimals":0,"clamp":"yes"}},
-      {"id":"speed","type":"inject","label":"Speed 20 °/s","name":"SPEED","x":280,"y":170,"config":{"payload":"20","interval":0}},
-      {"id":"go","type":"test-button","label":"GO","name":"GO","x":280,"y":300,"config":{}},
-      {"id":"servo","type":"peripheral","label":"Servo","name":"SERVO","x":540,"y":160,"config":{"kind":"servo","pin":13,"trigger":"GO","angleFrom":"ANGLE","speedFrom":"SPEED","speed":60,"start":90}},
-      {"id":"servoLog","type":"debug","label":"Servo at (°)","name":"SERVO_LOG","x":800,"y":160,"config":{}}
+      {"id":"servo","type":"pin-out","label":"Servo","name":"SERVO","x":540,"y":40,"config":{"kind":"servo","signal":"angle","pin":13,"speed":0}},
+      {"id":"angleLog","type":"debug","label":"Angle wanted (°)","name":"ANGLE_LOG","x":540,"y":300,"config":{}},
+      {"id":"servoLog","type":"debug","label":"Servo at (°)","name":"SERVO_LOG","x":800,"y":40,"config":{}}
     ],
     "edges": [
       {"from":"knob","to":"angle"},
+      {"from":"test","to":"angle"},
       {"from":"angle","to":"servo"},
-      {"from":"speed","to":"servo"},
-      {"from":"go","to":"servo"},
+      {"from":"angle","to":"angleLog"},
       {"from":"servo","to":"servoLog"}
     ],
     "parts": [
-      {"id":"part1","type":"potentiometer","name":"Knob","pins":{"pin":34},"config":{}}
+      {"id":"part1","type":"potentiometer","name":"Knob","pins":{"pin":34},"config":{}},
+      {"id":"part2","type":"servo","name":"Servo","pins":{"pin":13},"config":{"start":90}}
     ]
   },
   "tests": [
     {
-      "name": "GO turns the servo to the knob's angle",
+      "name": "2048 turns the servo to 90°",
       "steps": [
         {
           "op": "publish",
-          "topic": "microflow/{{device}}/inject/go",
-          "payload": "1"
+          "topic": "microflow/{{device}}/inject/test",
+          "payload": "2048"
+        },
+        {
+          "op": "expect",
+          "topic": "microflow/{{device}}/debug/angleLog",
+          "match": "equals",
+          "value": "90",
+          "timeout": 4000
         },
         {
           "op": "expect",
           "topic": "microflow/{{device}}/debug/servoLog",
           "match": "equals",
-          "value": "0.0",
+          "value": "90.0",
           "timeout": 4000
-        },
-        {
-          "op": "publish",
-          "topic": "microflow/{{device}}/inject/go",
-          "payload": "0"
         }
       ]
     }

@@ -535,7 +535,7 @@ test("palette support: node needs match board features", () => {
   assert.equal(c["ble-out"].needs, "bluetooth");
   assert.equal(c.display.needs, "display");
   assert.equal(c.inject.needs, null);
-  assert.deepEqual(has("esp8266"), ["wifi", "webserver", "uart", "hotspot"]);
+  assert.deepEqual(has("esp8266"), ["wifi", "webserver", "hotspot"]);
   // Realtek BW16: WiFi + MQTT, no ESP-only features (web server, ESP-NOW, BLE nodes…).
   assert.deepEqual(has("bw16"), ["wifi"]);
   assert.equal(c["web-in"].needs, "webserver");

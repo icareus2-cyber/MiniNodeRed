@@ -1,4 +1,4 @@
-// I/O "Simulated" on Read pin / Write pin nodes: chosen when programming; the pin's
+// I/O "Simulated" on Input pin / Output pin nodes: chosen when programming; the pin's
 // value comes from / goes to the PC over the upload port (or the LAN). Debug builds.
 const test = require("node:test");
 const assert = require("node:assert");
@@ -39,7 +39,7 @@ test("a simulated output leaves its pin alone and reports the value to the PC", 
 
 test("simulated I/O needs a Debug build", () => {
   assert.throws(() => build(flowOf("sim", "real"), { ...s, profile: "release" }), /set to I\/O Simulated, which needs a Debug build/);
-  assert.throws(() => build(flowOf("real", "sim"), { ...s, usbTest: true, network: false }), /needs a Debug build/);
+  build(flowOf("real", "sim"), { ...s, usbTest: true, network: false }); // a USB test build is a Debug build
   build(flowOf("real", "real"), { ...s, profile: "release" }); // real pins: fine
 });
 
@@ -61,6 +61,6 @@ test("the build ID changes with Microflow's firmware code, not only the flow", (
 
 test("node reports go to USB serial only once the IDE has spoken", () => {
   const { source } = build(flowOf("real", "real"), s);
-  assert.match(source, /if \(mfEmuLive\) Serial\.println\(String\("MF:\{\\"n\\":\\""\)/);
+  assert.match(source, /void mfTrace\(size_t i, const String& value\) \{\n  if \(!mfEmuLive\) return;/);
   assert.match(source, /mfEmuLive = true;/);
 });

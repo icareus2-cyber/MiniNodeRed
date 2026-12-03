@@ -306,7 +306,7 @@ function nodePins(n) {
 // ── Analog and logic signals: same rule as lib/nodes.js wireProblem() ──
 // Analog values (ADC, sensors) do not go straight into Logic / Timer, nor on / off
 // values straight into analog outputs (PWM out, servo, stepper).
-// Read pin / Write pin count as the hardware node they run as (peripherals.js).
+// Input pin / Output pin count as the hardware node they run as (peripherals.js).
 const hwOf = (n) => (typeof pinNodeHardware === "function" ? pinNodeHardware(n) : n);
 function sendsSignal(n, kind, seen = new Set()) {
   const s = catalog[hwOf(n).type]?.signal;
@@ -324,7 +324,7 @@ function wireProblem(a, b) {
       : catalog[hb.type]?.signal;
   const name = (n) => n.label || catalog[n.type]?.label;
   if ((to === "logic" || to === "trigger") && sendsSignal(a, "analog"))
-    return `${name(a)} → ${name(b)}: an analog value is not on / off, so it cannot go into ${name(b)} directly. Convert it first: put a Threshold (on from a level) or a Compare between them.`;
+    return `${name(a)} → ${name(b)}: an analog value is not on / off, so it cannot go into ${name(b)} directly. Convert it first: put a C/C++ node between them (Threshold under FUNCTIONS in the node library; on a Linux board the Threshold or Compare node).`;
   if (to === "analog-out" && sendsSignal(a, "logic"))
     return `${name(a)} → ${name(b)}: an on / off value (0 / 1) is not an analog level for ${name(b)}. Convert it first: put a Map range between them (e.g. 0–1 → 0–255 for PWM, 0–1 → 0–180 for a servo).`;
   return "";
@@ -672,6 +672,7 @@ function addChip() {
     for (const n of flow.nodes) if (!n.tab) n.tab = flow.tabs[0].id;
     currentChip = first.id;
     settingsChip = { key: flowKey(), chip: first.id };
+    syncSerialLink(true); // its serial connection stays with it (seriallink.js)
   }
   storeChipSettings();
   // The next number after the highest "Chip <n>…" (renamed ones too, e.g.
@@ -708,6 +709,7 @@ function deleteChip(c) {
   )
     return;
   remember(`delete chip ${c.name}`);
+  serialLinks.get(c.id)?.disconnect().catch(() => {}); // its board's port
   flow.chips = flow.chips.filter((x) => x.id !== c.id);
   flow.tabs = allTabs().filter((t) => !tabs.has(t.id));
   flow.nodes = flow.nodes.filter((n) => !ids.has(n.id));
@@ -743,6 +745,7 @@ function renameChip(c, button) {
 // The chip layer: one tab per chip, behind the flow tabs.
 function renderChips() {
   setTimeout(serialBadge); // the chip name in the top bar
+  syncSerialLinkSoon(); // seriallink.js: the connection of the chip on screen
   const bar = $("chipTabs");
   bar.replaceChildren(el("span", "chip-bar-title", "CHIPS"));
   const chips = chipsOf();
@@ -894,7 +897,7 @@ function summary(n) {
   const c = catalog[n.type];
   if (n.type === "custom")
     return `${n.config.def?.nodes?.length || 0} nodes inside`;
-  // Read pin / Write pin: "D4 · temperature °C" (peripherals.js).
+  // Input pin / Output pin: "D4 · temperature °C" (peripherals.js).
   if (typeof isPinNode === "function" && isPinNode(n)) return pinNodeSummary(n);
   if (c.web) return `${c.web} ${webUrl(n).url}`;
   if (c.manualSummary && !Number(n.config.interval)) return c.manualSummary;
@@ -978,7 +981,7 @@ function render() {
       mark.title = clashes.join("\n");
       top.append(mark);
     }
-    // A Read pin / Write pin box shows what the hardware node it runs as shows.
+    // An Input pin / Output pin box shows what the hardware node it runs as shows.
     const hw = typeof pinNodeHardware === "function" ? pinNodeHardware(n) : n;
     if (LED_TYPES.has(hw.type)) {
       const led = el("span", "pin-led");
@@ -1122,11 +1125,12 @@ function render() {
     if (n.type === "inject") {
       const b = el("button", "inject-trigger", "▶");
       b.title = "Inject payload into running test";
-      // Emulating: the board's own Inject fires (over USB), as on the real circuit.
+      // Emulating, or nothing running on the PC but a board linked: the board's own
+      // Inject fires (over USB or the LAN), as on the real circuit (emulate.js).
       b.onclick = attempt(() =>
         emuActive
           ? emuSend(`send ${n.id} ${n.config.payload ?? "1"}`)
-          : api("runtime/inject", { id: n.id }),
+          : triggerNode(n.id),
       );
       e.append(b);
     }
@@ -1909,21 +1913,41 @@ const PALETTE_PRESETS = {
     },
   ],
 };
+// Not in the library: a part in Peripheral devices makes its own (+ Input pin /
+// + Output pin in its Properties, or a click on the CPU; peripherals.js).
+const PALETTE_FROM_PARTS = ["pin-in", "pin-out"];
+// C/C++ does these (Threshold, Compare, AND / OR … under FUNCTIONS): offered only for
+// Linux boards, which cannot run C/C++ nodes. Flows that contain them keep working.
+const PALETTE_TO_CODE = ["threshold", "compare", "logic"];
+const paletteHides = (type) =>
+  PALETTE_FROM_PARTS.includes(type) ||
+  (PALETTE_TO_CODE.includes(type) && !boards.find((b) => b.id === $("board").value)?.linux);
+// The number on the NODES tab: what the list has for this board (FUNCTIONS and CUSTOM too).
+function countPalette() {
+  const all = [...$("palette").querySelectorAll(".palette-node")];
+  $("paletteCount").textContent = String(all.filter((b) => !paletteHides(b.dataset.type)).length).padStart(2, "0");
+}
+// Settings of a new node that differ from the field's default (which flows saved
+// without the setting rely on): a new Inject fires only when triggered.
+const PALETTE_NEW = { inject: { interval: 0 } };
+// Inputs from outside the chip over the USB serial port: offered on the PARTS tab
+// (INPUTS) and drawn in Peripheral devices (peripherals.js), like a GPIO input. The
+// node in the CPU program is the part itself.
+const USB_PARTS = ["inject", "terminal"];
+const usbPalette = el("div"); // their buttons; buildPartPalette() shows them
 const PALETTE_RADIO = ["mqtt-in", "mqtt-out", "ble-in", "ble-out"]; // the RADIO group, in this order
 function buildPalette() {
   let group = "";
   $("palette").replaceChildren();
-  // Legacy types (Switch, Push button, hardware nodes) still work in older flows,
+  usbPalette.replaceChildren();
+  $("testPalette").replaceChildren(); // the TEST group: on the PARTS tab (not inside the chip)
+  // Legacy types (hardware nodes) still work in older flows,
   // but are not offered.
-  $("paletteCount").textContent = String(
-    Object.values(catalog).filter((c) => !c.legacy).length +
-      Object.values(PALETTE_PRESETS).flat().length,
-  ).padStart(2, "0");
   const offered = Object.entries(catalog).flatMap(([type, c]) =>
     // Legacy types are not offered (only an entry of PALETTE_PRESETS, if any).
     c.legacy
       ? (PALETTE_PRESETS[type] || []).map((p) => [type, { ...c, ...p }, p.config])
-      : [[type, c, {}]],
+      : PALETTE_FROM_PARTS.includes(type) ? [] : [[type, c, {}]],
   );
   // RADIO: Radio in, Radio out, then Bluetooth (BLE in, BLE out), together where the
   // first of them is (the catalog has them among the inputs and the outputs).
@@ -1933,7 +1957,8 @@ function buildPalette() {
   if (at >= 0) entries.splice(at, 0, ...radio);
   for (const [type, c, preset] of entries) {
     if (type === "custom") continue; // the library's entries instead (custom.js)
-    if (c.group !== group) {
+    const list = USB_PARTS.includes(type) ? usbPalette : $(c.group === "TEST" ? "testPalette" : "palette");
+    if (list === $("palette") && c.group !== group) {
       group = c.group;
       $("palette").append(el("div", "group-label", group));
     }
@@ -1954,7 +1979,7 @@ function buildPalette() {
         type,
         label: c.label,
         ...freeSpot(),
-        config: { ...Object.fromEntries(c.fields.map((f) => [f.key, f.default])), ...preset },
+        config: { ...Object.fromEntries(c.fields.map((f) => [f.key, f.default])), ...PALETTE_NEW[type], ...preset },
       };
       // Each of its pins: the default, or else the first suitable pin no other node
       // would clash with (two GPIO outputs do not both start on GPIO 2; a Speak box
@@ -1985,10 +2010,9 @@ function buildPalette() {
           taken.add(free);
         }
       }
-      // Read pin / Write pin: the first signal of this chip's parts no node uses yet.
-      if (typeof initPinNode === "function") initPinNode(n);
       n.name = autoName(n);
       flow.nodes.push(n);
+      selectedPart = null; // a part may be selected beside PARTS (peripherals.js)
       selected = n.id;
       selectedLink = null;
       changed();
@@ -1996,10 +2020,11 @@ function buildPalette() {
       showNodesInView([n]);
       showNode();
     };
-    $("palette").append(b);
+    list.append(b);
   }
   if (typeof functionPalette === "function") functionPalette(); // codetemplates.js
   if (typeof customPalette === "function") customPalette(); // custom.js
+  countPalette();
   if (typeof filterPalette === "function") filterPalette(); // palettesearch.js
 }
 const NEEDS = {
@@ -2015,7 +2040,7 @@ const NEEDS = {
 // Disables palette nodes the selected board cannot run (e.g. BLE on ESP8266).
 function updatePalette() {
   const board = boards.find((b) => b.id === $("board").value);
-  for (const b of $("palette").querySelectorAll(".palette-node")) {
+  for (const b of [$("palette"), $("testPalette"), usbPalette].flatMap((x) => [...x.querySelectorAll(".palette-node")])) {
     const preset = b.dataset.preset
       ? PALETTE_PRESETS[b.dataset.type]?.find((p) => p.config.device === b.dataset.preset)
       : null;
@@ -2026,6 +2051,8 @@ function updatePalette() {
       ? `Not available on ${board.label}: needs ${NEEDS[c.needs] || c.needs}.\n\n${c.help}`
       : c.help;
   }
+  countPalette();
+  if (typeof filterPalette === "function") filterPalette(); // what this board's list has
 }
 function panel(node, stay = true) {
   // Ask AI open: it stays open and its suggestions follow the selected node.
@@ -2522,7 +2549,7 @@ function fillNodeProps(area, popup = false) {
     msgLabel.append(box);
     area.append(msgLabel);
   }
-  // Read pin / Write pin: the pin and its signal, from this chip's parts.
+  // Input pin / Output pin: the pin and its signal, from this chip's parts.
   if (typeof isPinNode === "function" && isPinNode(n)) area.append(...pinNodeChooser(n));
   for (const f of def.fields) if (shown(f) && !f.advanced) field(f, n.config);
   // Advanced settings: folded away until needed; open when any is in use.
@@ -2626,6 +2653,7 @@ function fillNodeProps(area, popup = false) {
   }
   if (n.type === "inject") {
     const topic = `microflow/${$("deviceId").value.trim() || "<device>"}/inject/${n.id}`;
+    area.append(el("p", "muted mono", `Serial trigger (Debug build, 115200 baud): inject ${n.name || n.id}`));
     area.append(el("p", "muted mono", "MQTT trigger: " + topic));
   }
   if (def.web) {
@@ -2672,7 +2700,7 @@ function openNodePopup(n) {
     const body = el("div", "node-popup-body");
     const close = el("button", "node-popup-x", "✕");
     close.title = "Close (Esc)";
-    close.onclick = closeNodePopup;
+    close.onclick = () => closeCodePopup(); // codecheck.js: the syntax first
     head.append(el("span", "node-icon"), el("b"), close);
     box.append(head, body);
     document.body.append(box);
@@ -2681,7 +2709,7 @@ function openNodePopup(n) {
     body.addEventListener("change", () => {
       if (selected === nodePopup?.id) fillNodeProps($("properties"));
     });
-    box.addEventListener("keydown", (event) => event.key === "Escape" && closeNodePopup());
+    box.addEventListener("keydown", (event) => event.key === "Escape" && closeCodePopup());
     // Drag by the title bar.
     head.onpointerdown = (event) => {
       if (event.target.closest("button, input, label")) return;
@@ -2704,6 +2732,7 @@ function openNodePopup(n) {
   nodePopup.id = n.id;
   selected = n.id;
   fillNodePopup(n);
+  if (opening) nodePopup.opened = nodePopup.body.querySelector("textarea.code-page")?.value;
   // Beside the node (right of it, or left when there is no room), until moved.
   const node = $("node-" + n.id);
   if (opening && node && !box.dataset.moved) {
@@ -2732,9 +2761,12 @@ function refreshNodePopup() {
   if (n.id !== nodePopup.id) return closeNodePopup();
   fillNodePopup(n);
 }
-function closeNodePopup() {
-  nodePopup?.box.remove();
+// checked: the code was checked already (codecheck.js).
+function closeNodePopup(checked) {
+  const pop = nodePopup;
   nodePopup = null;
+  if (pop && checked !== true && typeof codeLeft === "function") codeLeft(pop);
+  pop?.box.remove();
 }
 $("properties").addEventListener("change", () => {
   if (nodePopup && selected === nodePopup.id) fillNodeProps(nodePopup.body, true);
@@ -2752,6 +2784,7 @@ const settings = () => ({
   telemetry: $("telemetry").checked,
   profile: $("buildProfile").value,
   ota: $("ota").checked && !$("ota").disabled, // off on boards without remote update
+  otaVia: $("otaVia").value, // "mqtt" (through the broker) or "lan" (over WiFi, same network)
   emulate: $("emulate").checked,
   usbTest: $("usbTest").checked,
   network: $("netOn").checked,
@@ -2846,6 +2879,7 @@ const REMEMBER = [
   "runtimeMode",
   "buildProfile",
   "lanLink",
+  "otaVia",
   ...ETH_PIN_IDS.map(([, id]) => id),
   "lanHost", // the board's LAN address for Connect LAN
 ];
@@ -2872,7 +2906,10 @@ function restoreSettings() {
   if (!$("board").value) $("board").value = boards[0]?.id;
   if (typeof data.telemetry === "boolean")
     $("telemetry").checked = data.telemetry;
-  if (typeof data.ota === "boolean") $("ota").checked = data.ota;
+  // Remote update starts off; settings saved before its "via" choice existed (when it
+  // was on by default) start off once too.
+  $("ota").checked = typeof data.ota === "boolean" && data.otaVia !== undefined ? data.ota : false;
+  otaChoiceState();
   if (typeof data.emulate === "boolean") $("emulate").checked = data.emulate;
   if (typeof data.usbTest === "boolean") $("usbTest").checked = data.usbTest;
   if (typeof data.netOn === "boolean") $("netOn").checked = data.netOn;
@@ -2963,6 +3000,8 @@ function log(event) {
     localSerialPath = event.path || null;
     if ($("serialTransport").value === "local")
       updateSerialUI(localSerialConnected, event.message);
+    // The chip's pane shows the server's port too.
+    else if (typeof testWin !== "undefined") for (const p of testWin.panes) p.showConnect?.();
   }
   if (event.kind === "trace") {
     // Nodes inside a custom node ("<box>__<inner>") show on their box.
@@ -3058,6 +3097,10 @@ function log(event) {
   // Incoming serial text: status replies (MF:{…}) go to the chip status card, the
   // rest to the console. Runs while paused too, so the card keeps updating.
   if (event.kind === "serial" && event.payload && event.message.includes("←")) {
+    // The server's port while the chip on screen uses Web Serial: another chip's board.
+    const web = event.message === "Web Serial ←";
+    if (!web && browserSerial.port && $("serialTransport").value === "browser")
+      return void (typeof testWinText === "function" && testWinText(localSerialChip(), event.payload));
     // 🔍 Test serial port (serialtest.js) sees the text as it came.
     if (typeof serialRawTap === "function") serialRawTap(event.payload);
     // Camera pictures sent over USB (usbpics.js) come out first, then status lines.
@@ -3066,6 +3109,8 @@ function log(event) {
     if (event.payload) termSerial(event.payload); // mirror into the terminal (panels.js)
     if (event.payload) emuSerialText(event.payload); // replies awaited by emulate.js
     if (event.payload && typeof serialMonText === "function") serialMonText(event.payload); // serial monitor (serialmon.js)
+    if (event.payload && typeof testWinText === "function")
+      testWinText(web ? browserSerial.chipId : localSerialChip(), event.payload); // the chip's pane
     if (!event.payload) return;
   }
   if (event.quiet || consolePaused) return;
@@ -3301,7 +3346,7 @@ function codeInputs(n) {
 // ── C/C++ template from the wires ──
 // A starting point for a C/C++ node: the inputs as typed variables, the outputs
 // written by name, and each output set from an input (FLAP = TEMP;). Pins are set
-// up by the Read pin / Write pin nodes, so the code needs no pinMode().
+// up by the Input pin / Output pin nodes, so the code needs no pinMode().
 const CODE_TEMPLATE_MARK = "// Template from this node's wires";
 const CODE_TEMPLATE_SETUP = "// Runs once at boot.";
 function codeTemplate(n) {
@@ -3326,9 +3371,9 @@ function codeTemplate(n) {
     ...ins.map((m) => `//   ${pad(`${varTypeOf(m)} ${m.name}`)}  ← ${what(m)}`),
     outs.length
       ? `// Outputs: assigning one sends to that node only, e.g. ${outs[0].name} = 1;`
-      : "// No outputs yet: wire this node to Write pin (or other) nodes to write them by name.",
+      : "// No outputs yet: wire this node to Output pin (or other) nodes to write them by name.",
     ...outs.map((m) => `//   ${pad(m.name)}  → ${what(m)}`),
-    "// Pins are set up by the Read pin / Write pin nodes: no pinMode() needed.",
+    "// Pins are set up by the Input pin / Output pin nodes: no pinMode() needed.",
   ].join("\n");
   const message = [
     "// Runs each time an input sends a value; `from` names that input.",
@@ -3383,7 +3428,7 @@ function codeWires(n) {
 // straight on the screen object the firmware makes for it: { usage, run(text) }
 // or null. usage: reference lines; run: lines that draw `text`, for loop().
 //   Display node (built-in LCD/OLED, lib/displayfw.js): mfLcdClear(), mfLcd().
-//   Write pin on an I2C display part (lib/devices.js): mfOled<addr> (Adafruit
+//   Output pin on an I2C display part (lib/devices.js): mfOled<addr> (Adafruit
 //   SSD1306) or mfLcd<addr> (LiquidCrystal I2C), one per I2C address.
 function codeScreen(m) {
   if (m.type === "display")
@@ -3437,7 +3482,7 @@ function codeScreen(m) {
 // what assigning it does: { cls, sample, usage }. The page's declarations are not
 // compiled (the firmware declares each one as an MfOut), so the class is a name
 // for the reader: every output is written by assigning it.
-//   Write pin: the part it uses and its signal; Output device / Peripheral: their
+//   Output pin: the part it uses and its signal; Output device / Peripheral: their
 //   device and input setting.
 const CODE_STEPPER = {
   angle: ["90", "turns by 90° (− turns back)"],
@@ -3484,7 +3529,7 @@ function codeDevice(m) {
       usage: [
         ...codeCameraSetup(c),
         `/*   it is an end point: the picture stays in memory (no wire after it); to send it */`,
-        `/*   on, raise a shared variable here and let another C/C++ node send it to a Serial port */`,
+        `/*   on, raise a shared variable here and let another C/C++ node send it to a USB to PC node */`,
         "/*   still pictures; for motion use an Image sensor instead (one camera: not both) */",
       ],
     };
@@ -3671,6 +3716,23 @@ function codeDeclarations(n) {
     ...outs.flatMap((m) => [`${codeDevice(m).cls} ${m.name};`, ...codeOutputUsage(m)]),
   ];
 }
+// Outputs that take a whole JSON message (the others take one value).
+const CODE_JSON_OUT = new Set(["debug", "mqtt-out", "web-out", "web-page", "link-out", "arduino", "usb-out", "pwa"]);
+const codeTakesJson = (m) =>
+  CODE_JSON_OUT.has(m.type) || (m.type === "pin-out" && pinNodeSignal(m)?.part.type === "uart");
+// A JSON variable with text, numbers, arrays and the wired inputs, for loop().
+const codeJsonLines = (ins) => [
+  "  //   int readings[] = {10, 20, 30};       /* int array */",
+  '  //   String tags[] = {"lab", "floor 1"};  /* text array */',
+  "  //   Json json;                           /* the JSON variable */",
+  '  //   json.add("device", "board1");        /* text */',
+  '  //   json.add("uptime", millis() / 1000); /* whole number */',
+  '  //   json.add("level", 21.5, 1);          /* decimal number, 1 place */',
+  '  //   json.add("active", true);            /* true / false */',
+  '  //   json.add("readings", readings);',
+  '  //   json.add("tags", tags);',
+  ...ins.map((m) => `  //   json.add("${m.name}", ${m.name});`),
+];
 // Examples inside setup() and loop() for a fresh page, commented out: removing
 // the // in front of the lines runs them as they are.
 function codeExamples(n) {
@@ -3679,7 +3741,6 @@ function codeExamples(n) {
   const cam = [...outs, ...ins].find((m) => m.type === "camera");
   // The shutter is in the sensor block only when the camera is wired out of this node.
   const cameraSet = cam ? codeCameraCode(cam.config || {}, outs.includes(cam) ? cam.name : "") : [];
-  if (!outs.length) return { setup: cameraSet.join("\n"), loop: "" };
   const screens = outs.map(codeScreen);
   // An image sensor wired in: the outputs react when something moves. (Not a
   // Camera node: the board has one camera, for one or the other.)
@@ -3687,15 +3748,19 @@ function codeExamples(n) {
   const motion = sensor && (sensor.config.camOut === "motion" ? sensor.name : sensor.config.camOut === "brightness" ? null : `jsonNumber(${sensor.name}, "motion")`);
   // Each output once at boot (the camera's shutter is in its sensor block).
   const firsts = outs.filter((m) => m.type !== "camera").map((m) => `  // ${m.name} = ${codeDevice(m).sample};`);
-  const setup = ["  /* Remove the // in front of a line to run it: */", ...cameraSet, ...firsts];
+  const setup = outs.length ? ["  /* Remove the // in front of a line to run it: */", ...cameraSet, ...firsts] : cameraSet;
   const source = ins.length ? ins[0].name : "millis() / 1000";
   const loop = [
     "  /* Remove the // in front of these lines to run them once a second: */",
     "  // static unsigned long last = 0;",
-    "  // if (millis() - last >= 1000) {",
+    "  // if (millis() - last >= 1000) { /* 1000 ms = 1 second */",
     "  //   last = millis();",
+    ...(!outs.length || outs.some(codeTakesJson) ? codeJsonLines(ins) : []),
+    ...(outs.length ? [] : ["  //   send(json); /* to every node wired after this one */"]),
     ...outs.flatMap((m, k) => [
-      m.type === "camera"
+      codeTakesJson(m)
+        ? `  //   ${m.name} = json;`
+        : m.type === "camera"
         ? `  //   ${codeDevice(m).run}`
         : motion
           ? `  //   if (${motion} > 5) ${m.name} = 1; /* something moved: over 5 % of the picture changed */`
@@ -3890,7 +3955,7 @@ function codePage(n) {
       changed();
     }
   }
-  const text = codePageText(n);
+  const text = codeDraft(n) ?? codePageText(n); // codecheck.js
   const box = codeBox(text, 30);
   box.classList.add("code-page");
   box.rows = Math.min(30, Math.max(14, text.split("\n").length + 2));
@@ -3905,6 +3970,7 @@ function codePage(n) {
     clearTimeout(timer);
     timer = setTimeout(() => {
       const parsed = parseCodePage(box.value, n);
+      keepCodeDraft(n, box.value, !!parsed.sections);
       if (parsed.sections) {
         Object.assign(n.config, parsed.sections);
         changed();
@@ -3916,6 +3982,7 @@ function codePage(n) {
   box.onchange = () => {
     clearTimeout(timer);
     const parsed = parseCodePage(box.value, n);
+    keepCodeDraft(n, box.value, !!parsed.sections);
     if (parsed.sections) {
       Object.assign(n.config, parsed.sections);
       changed();
@@ -3924,7 +3991,7 @@ function codePage(n) {
     show();
   };
   show();
-  return [box.wrapper, check];
+  return [box.wrapper, check, compileCheckBar(n)]; // codecheck.js
 }
 // Large editor for a C/C++ node's code sections; edits apply as you type.
 function openCodeEditor(n) {
@@ -3942,10 +4009,14 @@ function openCodeEditor(n) {
     label.append(box.wrapper);
     area.append(label);
   }
+  area.append(compileCheckBar(n)); // codecheck.js
   area.append(el("p", "muted", def.help));
   $("modal").addEventListener(
     "close",
-    () => selected === n.id && showNode(), // show the edits in the side panel
+    () => {
+      if (selected === n.id) showNode(); // show the edits in the side panel
+      if (area.isConnected) codeEditorClosed(n); // codecheck.js
+    },
     { once: true },
   );
   modal(`C/C++ code · ${n.label}`, area);
@@ -4114,6 +4185,7 @@ function showBoard() {
   // Realtek (BW16) and Raspberry Pi Pico boards have no remote update: USB only.
   const usbOnly = b.family === "ameba" || b.family === "rp2040";
   $("ota").disabled = usbOnly;
+  otaChoiceState();
   $("ota").parentElement.title =
     usbOnly
       ? `${b.label} updates over USB only (no remote update).`
@@ -4162,7 +4234,22 @@ $("board").onchange = async () => {
 };
 for (const id of REMEMBER) $(id).addEventListener("change", saveSettings);
 $("telemetry").addEventListener("change", saveSettings);
-$("ota").addEventListener("change", saveSettings);
+// Remote update: the "via" choice shows while it is ticked (and the board has it).
+function otaChoiceState() {
+  $("otaVia").hidden = !$("ota").checked || $("ota").disabled;
+  $("otaVia").title =
+    $("otaVia").value === "lan"
+      ? "Over WiFi: Upload → Over LAN, straight to the board's IP on the same network (ArduinoOTA, password per project). Needs no broker."
+      : "Over MQTT: Upload → Over MQTT, through the broker, encrypted and signed. Works across networks; needs MQTT and a broker.";
+}
+$("ota").addEventListener("change", () => {
+  otaChoiceState();
+  saveSettings();
+});
+$("otaVia").addEventListener("change", () => {
+  otaChoiceState();
+  saveSettings();
+});
 $("emulate").addEventListener("change", saveSettings);
 $("usbTest").addEventListener("change", saveSettings);
 $("netOn").addEventListener("change", () => {
@@ -4285,7 +4372,7 @@ async function openedFlow() {
   // A flow saved before the peripheral split (the server converted it).
   if (flow.converted) {
     const k = flow.converted;
-    boardNote = `${k} hardware node${k > 1 ? "s were" : " was"} turned into Peripheral parts + Read pin / Write pin nodes (the board does the same). Save to keep the new format.${boardNote ? " " + boardNote : ""}`;
+    boardNote = `${k} hardware node${k > 1 ? "s were" : " was"} turned into Peripheral parts + Input pin / Output pin nodes (the board does the same). Save to keep the new format.${boardNote ? " " + boardNote : ""}`;
     delete flow.converted;
   }
   panel(false); // the Device panel shows what the flow runs on
@@ -5381,21 +5468,9 @@ let localSerialPath = null; // the server's open port (Local serial), e.g. COM4
 let localSerialConnected = false,
   serialBusy = false;
 const webSerialSupported = window.isSecureContext && !!navigator.serial;
-const browserSerial = new BrowserSerialMonitor(
-  webSerialSupported ? navigator.serial : null,
-  (text) =>
-    log({
-      kind: "serial",
-      message: "Web Serial ←",
-      payload: text,
-      time: new Date().toISOString(),
-    }),
-  (connected, message) => {
-    if ($("serialTransport").value === "browser")
-      updateSerialUI(connected, message);
-    log({ kind: "serial", message, time: new Date().toISOString() });
-  },
-);
+// The Web Serial connection of the chip on screen (seriallink.js: one per chip, shared
+// with the chip's pane in ↥ Upload & 🧪 Test).
+let browserSerial = serialLinkFor(currentChipId());
 // Top bar: the serial connection and the chip it reaches, e.g. "Chip 1 · connected ·
 // COM4". The chip is the one whose Device panel has that port, else the chip on screen.
 // Web Serial does not tell the COM number, so it shows the USB bridge instead.
@@ -5418,7 +5493,7 @@ function serialBadge() {
   if (on && web) {
     const info = browserSerial.port?.getInfo?.() || {};
     const bridge = UART_BRIDGES[info.usbVendorId] || (info.usbVendorId === 0x303a ? "native USB" : "");
-    where = `Web Serial${bridge ? ` (${bridge})` : ""}`;
+    where = browserSerial.port?.comName || `Web Serial${bridge ? ` (${bridge})` : ""}`;
   } else if (on) where = localSerialPath || $("serialPort").value.trim() || "serial";
   const chips = chipsOf();
   const chip =
@@ -5468,10 +5543,15 @@ function updateSerialUI(connected, message) {
   setTimeout(termInfo);
   if (typeof serialMonSync === "function") setTimeout(serialMonSync); // serialmon.js
   $("serialStatus").textContent = message;
-  $("serialConnect").textContent = connected
-    ? "Disconnect serial"
-    : "Connect serial";
-  $("serialConnect").disabled = serialBusy;
+  // A pair: Connect (greyed while connected, naming the port) and Disconnect.
+  const where =
+    $("serialTransport").value === "browser"
+      ? browserSerial.port?.comName || UART_BRIDGES[browserSerial.port?.getInfo?.()?.usbVendorId] || "Web Serial"
+      : localSerialPath || $("serialPort").value.trim();
+  $("serialConnect").textContent = connected ? `Connected${where ? " " + where : ""}` : "Connect serial";
+  $("serialConnect").classList.toggle("tw-connected", connected);
+  $("serialConnect").disabled = connected || serialBusy;
+  $("serialDisconnect").disabled = !connected || serialBusy;
   $("serialSend").disabled = !connected || serialBusy;
   $("serialTransport").disabled = connected || serialBusy;
   $("baudRate").disabled = serialBusy; // can change while connected
@@ -5544,7 +5624,6 @@ $("serialConnect").onclick = attempt(async () => {
           : {},
       );
       localSerialConnected = status.connected;
-    localSerialPath = status.path || null;
       localSerialPath = status.path || null;
       updateSerialUI(
         status.connected,
@@ -5565,6 +5644,10 @@ $("serialConnect").onclick = attempt(async () => {
     updateSerialUI(serialConnected(), $("serialStatus").textContent);
   }
 });
+// Disconnect: the same handler, which closes the port when it is open.
+$("serialDisconnect").onclick = () => {
+  if (serialConnected() && !serialBusy) $("serialConnect").onclick();
+};
 $("serialSendForm").onsubmit = (event) => {
   event.preventDefault();
   attempt(async () => {
@@ -5600,6 +5683,7 @@ isGuest().then((guest) => {
 api("serial/status")
   .then((status) => {
     localSerialConnected = status.connected;
+    localSerialPath = status.path || null;
     if (status.connected) {
       $("serialPort").value = status.path;
       $("baudRate").value = String(status.baudRate);

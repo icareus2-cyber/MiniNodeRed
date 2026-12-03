@@ -1,4 +1,4 @@
-// Read pin / Write pin nodes (step 2c of docs/design-step2-peripheral-split.md):
+// Input pin / Output pin nodes (step 2c of docs/design-step2-peripheral-split.md):
 // they name a GPIO and a signal of the part wired to it, and lib/parts.js
 // expand() turns them into today's hardware nodes before anything runs.
 const { test } = require("node:test");
@@ -114,13 +114,24 @@ test("Serial port part: lines in, text out, on each board family's UART", () => 
   assert.match(esp32, /mfUart\.print\(value\); mfUart\.print\("\\n"\);/);
   assert.match(src("esp32", { ending: "none" }), /mfUart\.print\(value\);\s*\n/);
   assert.match(src("esp32", { ending: "crlf" }), /mfUart\.print\("\\r\\n"\);/);
-  // ESP8266: SoftwareSerial; Pico: SerialPIO (TX first).
-  const e8 = build(uart("esp8266"), { ...settings, board: "esp8266" }).source;
-  assert.match(e8, /#include <SoftwareSerial\.h>\nSoftwareSerial mfUart\(4, 5\);/);
-  assert.match(e8, /mfUart\.begin\(38400\);/);
+  // Never SoftwareSerial: the ESP8266 has no hardware UART to spare.
+  assert.throws(() => build(uart("esp8266"), { ...settings, board: "esp8266" }), /cannot use a Serial port part: its only hardware UART/);
   const { boards } = require("../lib/boards");
   const ofFamily = (family) => Object.keys(boards).find((b) => boards[b].family === family);
+  // Pico: a hardware UART when both pins belong to it, else the PIO (TX first).
   assert.match(src(ofFamily("rp2040")), /SerialPIO mfUart\(5, 4\);/);
+  const pico = uart(ofFamily("rp2040"));
+  pico.parts[0].pins = { rx: 5, tx: 4 };
+  pico.nodes[0].config.pin = 5;
+  pico.nodes[2].config.pin = 4;
+  const hw = build(pico, { ...settings, board: pico.board }).source;
+  assert.match(hw, /SerialUART& mfUart = Serial2;/);
+  assert.match(hw, /mfUart\.setTX\(4\); mfUart\.setRX\(5\); mfUart\.begin\(38400\);/);
+  // As a terminal: "<command> <data>" sends data and is answered; saved parts read lines.
+  const term = src("esp32", { mode: "terminal", command: "Led" });
+  assert.match(term, /if \(cmd == "led"\) \{\s*node0\(data\);/);
+  assert.doesNotMatch(esp32, /unknown command \(say/);
+  assert.throws(() => src("esp32", { mode: "terminal", command: "two words" }), /Command word/);
   // BW16 has no Serial port part yet; a board has one at most.
   const bw = ofFamily("ameba");
   assert.throws(() => build(uart(bw), { ...settings, board: bw }), /cannot use a Serial port part yet/);
@@ -164,14 +175,14 @@ test("a pin node needs a part with that signal on its pin", () => {
   h.nodes[4].config.signal = "angle";
   assert.throws(() => build(h, settings), /GPIO 2 has no output signal "angle"/);
 });
-test("one Read node per signal, one Write node per output part", () => {
+test("one Input pin node per signal, one Output pin node per output part", () => {
   const f = newFlow();
   f.nodes.push(pinIn("t2", "TEMP2", 4, "temperature"));
-  assert.throws(() => build(f, settings), /both read the temperature of GPIO 4: one Read node per signal/);
+  assert.throws(() => build(f, settings), /both read the temperature of GPIO 4: one Input pin node per signal/);
   const g = newFlow();
   g.nodes.push(pinOut("l2", "DIM", 2, "on"));
-  assert.throws(() => build(g, settings), /both write GPIO 2: one Write node per output part/);
-  // DHT: temperature and humidity are two signals, each with its own Read node.
+  assert.throws(() => build(g, settings), /both write GPIO 2: one Output pin node per output part/);
+  // DHT: temperature and humidity are two signals, each with its own Input pin node.
   const h = {
     name: "dht",
     nodes: [pinIn("a", "T", 4, "temperature"), pinIn("b", "H", 4, "humidity")],
@@ -241,7 +252,7 @@ test("a multi-chip project: each chip's pin nodes use that chip's parts", () => 
   };
   const [a, b] = expandCustom(f).nodes;
   assert.deepEqual([a.config.active, b.config.active], ["high", "low"]);
-  // Not one Write node per part across chips: each chip has its own GPIO 2.
+  // Not one Output pin node per part across chips: each chip has its own GPIO 2.
   assert.doesNotThrow(() => validate(structuredClone(f)));
 });
 test("the PC simulation runs pin nodes as their hardware nodes", async () => {

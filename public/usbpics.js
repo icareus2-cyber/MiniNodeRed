@@ -1,5 +1,5 @@
-// ── Serial port node: values and Camera pictures over USB serial ──────
-// A debug build's Serial port node (lib/usbfw.js) sends, once the IDE has checked the
+// ── USB to PC node: values and Camera pictures over USB serial ──────
+// A debug build's USB to PC node (lib/usbfw.js) sends, once the IDE has checked the
 // connection and sent "pics on", each Camera picture as a JPEG in base64 text lines
 // (lib/camerafw.js) and other values as one line:
 //   MFIMG:{"node":"usb","shot":3,"width":640,"height":480,"bytes":24310}
@@ -8,7 +8,7 @@
 //   MFV:{"node":"usb","v":"text"}
 // UsbPictureParser takes those lines out of the serial text (the rest goes on to the
 // console) and hands over each picture whose length and CRC check out; the IDE shows
-// it on the Screen nodes wired after that Serial port node. Shared by the browser and
+// it on the Screen nodes wired after that USB to PC node. Shared by the browser and
 // the tests (Node).
 
 const MF_CRC_TABLE = (() => {
@@ -34,7 +34,7 @@ function mfBase64Bytes(text) {
 const USB_PIC_STARTS = ["MFIMG:", "MFIMG.:", "MFIMG!:", "MFB:", "MFV:"];
 class UsbPictureParser {
   // onPicture({ node, shot, width, height, bytes, jpeg: Uint8Array, ms })
-  // onValue({ node, v }): a value (not a picture) from a Serial port node.
+  // onValue({ node, v }): a value (not a picture) from a USB to PC node.
   // onProblem(text): a picture that arrived broken, or the board could not send one.
   // onProgress({ node, shot, received, bytes }): while a picture is arriving.
   constructor({ onPicture = () => {}, onValue = () => {}, onProblem = () => {}, onProgress = () => {} } = {}) {
@@ -123,7 +123,7 @@ class UsbPictureParser {
 }
 if (typeof module !== "undefined") module.exports = { UsbPictureParser, mfCrc32 };
 
-// ── Browser: the Screen nodes after a Serial port node show what it sends ──
+// ── Browser: the Screen nodes after a USB to PC node show what it sends ──
 const usbPicWaiters = new Set(); // resolved by the next picture or value
 const screensAfter = (id) =>
   flow.edges
@@ -148,7 +148,7 @@ const usbPictures = new UsbPictureParser({
       const picture = JSON.stringify({ image: `/api/camera/file/${saved.name}`, width: p.width, height: p.height, shot: p.shot });
       for (const s of screensAfter(p.node)) screenEvent(s.id, picture);
       if (cam) stillSaved(cam.id, saved, { shot: p.shot, image: "usb" });
-      log({ kind: "camera", message: `${port?.label || "Serial port"}: picture ${p.shot} over USB`, payload: `${p.width} × ${p.height} · ${(p.bytes / 1024).toFixed(1)} KB JPEG in ${(p.ms / 1000).toFixed(1)} s · saved ${saved.name}` });
+      log({ kind: "camera", message: `${port?.label || "USB to PC"}: picture ${p.shot} over USB`, payload: `${p.width} × ${p.height} · ${(p.bytes / 1024).toFixed(1)} KB JPEG in ${(p.ms / 1000).toFixed(1)} s · saved ${saved.name}` });
     } catch (e) {
       toast(`Picture ${p.shot} not saved: ${e.message}`);
     }
@@ -158,9 +158,9 @@ const usbPictures = new UsbPictureParser({
     usbPicWaiters.clear();
     for (const s of screensAfter(x.node)) screenEvent(s.id, x.v);
   },
-  onProblem: (text) => log({ kind: "error", message: `Serial port (USB): ${text}` }),
+  onProblem: (text) => log({ kind: "error", message: `USB to PC: ${text}` }),
 });
-// Waits for the next picture or value from a Serial port node (null after ms).
+// Waits for the next picture or value from a USB to PC node (null after ms).
 function nextUsbPicture(ms) {
   return new Promise((resolve) => {
     const done = (p) => {
@@ -172,14 +172,14 @@ function nextUsbPicture(ms) {
     usbPicWaiters.add(done);
   });
 }
-// A flow with a Serial port node, in a debug build: the board sends to the PC's
+// A flow with a USB to PC node, in a debug build: the board sends to the PC's
 // Screen over USB once the connection is checked.
 function usbPicturesWanted() {
   return flow.nodes.some((n) => n.type === "usb-out") && settings().profile !== "release";
 }
 // ▶ Start (Real board), or the button after an upload: switches the PC's Screen on
 // for the board. Checks the serial connection step by step (handshake), turns the
-// Serial port node on and waits for its first picture or value.
+// USB to PC node on and waits for its first picture or value.
 async function usbPictureTest(connecting) {
   const list = el("div", "verify-list");
   const note = el("p", "muted", "Checking the serial connection (handshake) before switching the Screen on…");
@@ -244,11 +244,11 @@ async function usbPictureTest(connecting) {
         : "No answer to mf?. Is this the board's port, is it powered, and does it run a Microflow Debug build? Press Reset board, or upload again.",
     );
   hello(true, `device ${status.id} · build ${status.build}`);
-  // 5. The firmware has a Serial port node
-  const can = step("Firmware has the Serial port node");
+  // 5. The firmware has a USB to PC node
+  const can = step("Firmware has the USB to PC node");
   if (!status.pics)
-    return stop(can, "The board's firmware has no Serial port node (or is a release build). Upload this flow as a Debug build, then check again.");
-  can(true, "debug build with a Serial port node");
+    return stop(can, "The board's firmware has no USB to PC node (or is a release build). Upload this flow as a Debug build, then check again.");
+  can(true, "debug build with a USB to PC node");
   // 6. The board runs this flow (a warning only)
   const same = step("Board runs this flow");
   try {
@@ -260,8 +260,8 @@ async function usbPictureTest(connecting) {
   } catch (e) {
     same(null, `could not compare builds: ${e.message}`);
   }
-  // 7. Commands reach the board: the Serial port node on
-  const on = step("Serial port node on");
+  // 7. Commands reach the board: the USB to PC node on
+  const on = step("USB to PC node on");
   const reply = waitForSerial(/» serial port to the PC on/, 2500);
   await emuSend("pics on").catch(() => {});
   if (!(await reply))
@@ -278,8 +278,8 @@ async function usbPictureTest(connecting) {
     return stop(
       first,
       cam
-        ? "Nothing in 40 s. The console shows why (e.g. the camera does not start: check the ribbon cable; or the picture does not reach the Serial port node). A loose USB cable or a slow hub can also break the transfer."
-        : "Nothing in 40 s: the Serial port node received no value. Check what is wired into it.",
+        ? "Nothing in 40 s. The console shows why (e.g. the camera does not start: check the ribbon cable; or the picture does not reach the USB to PC node). A loose USB cable or a slow hub can also break the transfer."
+        : "Nothing in 40 s: the USB to PC node received no value. Check what is wired into it.",
     );
   first(
     true,
@@ -287,7 +287,7 @@ async function usbPictureTest(connecting) {
       ? `picture ${got.width} × ${got.height}, ${(got.bytes / 1024).toFixed(1)} KB in ${(got.ms / 1000).toFixed(1)} s`
       : `value “${String(got.value).slice(0, 40)}”`,
   );
-  note.textContent = `${screen?.label || "Screen"} is on: what the board's Serial port node sends now shows on it${cam ? " (pictures are also saved in captures/)" : ""}. Problems with the transfer appear in the console.`;
+  note.textContent = `${screen?.label || "Screen"} is on: what the board's USB to PC node sends now shows on it${cam ? " (pictures are also saved in captures/)" : ""}. Problems with the transfer appear in the console.`;
   note.className = "";
   actions.replaceChildren(
     button("Close", () => $("modal").close(), "primary"),
@@ -296,7 +296,7 @@ async function usbPictureTest(connecting) {
       attempt(async () => {
         await emuSend("pics off");
         $("modal").close();
-        toast("Serial port node off: the board stops sending to the PC.");
+        toast("USB to PC node off: the board stops sending to the PC.");
       }),
     ),
   );

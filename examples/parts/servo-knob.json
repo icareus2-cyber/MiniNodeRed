@@ -1,6 +1,6 @@
 {
   "title": "Servo knob · potentiometer + servo",
-  "description": "A 10 kΩ potentiometer on an analog pin (outer legs to 3.3 V and GND) and a hobby servo (signal to a PWM pin, power from 5 V). In the program: Read pin (value) → Map range 0–4095 → 0–180 → Write pin (angle).",
+  "description": "A 10 kΩ potentiometer on an analog pin (outer legs to 3.3 V and GND) and a hobby servo (signal to a PWM pin, power from 5 V). In the program: Input pin (value) → Map range 0–4095 → 0–180 → Output pin (angle).",
   "parts": [
     { "type": "potentiometer", "name": "Knob", "pins": { "pin": 34 }, "config": {} },
     { "type": "servo", "name": "Arm servo", "pins": { "pin": 13 }, "config": {} }

@@ -70,10 +70,12 @@ test("every-link version: four links per chip, I2C controller / peripheral, both
     const fw = build(flow, { board: c.board, ssid: "net", password: "pw", host: "192.168.1.10", deviceId: c.deviceId, profile: "debug" });
     for (const re of [/esp_now/, /Wire\.begin/, /sMQTTBroker/, /mftest\/ping/]) assert.match(fw.source, re, `${c.name}: ${re}`);
     // The other chip finds this one's broker as <device id>.local: mDNS starts (by the
-    // web page, or by ArduinoOTA with remote update).
+    // web page, or by ArduinoOTA with remote update over WiFi).
     const usb = build(partOf(p, c.id), { board: c.board, ssid: "net", password: "pw", host: "192.168.1.10", deviceId: c.deviceId, profile: "debug", ota: false });
     assert.match(usb.source, /MDNS\.begin\(mfId/, c.name);
-    assert.match(fw.source, /ArduinoOTA\.setHostname\(mfId|ArduinoOTA\.begin/, c.name);
+    assert.match(fw.source, /MDNS\.begin\(mfId/, `${c.name}: remote update over MQTT has no ArduinoOTA, so the page starts it`);
+    const lan = build(partOf(p, c.id), { board: c.board, ssid: "net", password: "pw", host: "192.168.1.10", deviceId: c.deviceId, profile: "debug", ota: true, otaVia: "lan" });
+    assert.match(lan.source, /ArduinoOTA\.setHostname\(mfId/, c.name);
   }
 });
 

@@ -409,10 +409,14 @@ function testRememberPort(chipId, port) {
   if (port) testWin.ports.set(chipId, port);
 }
 const testWinOpen = () => !!testWin.dialog?.open || testFloated();
-// True when a pane of the window has this port open (app.js: Connect serial asks first).
-function testWinHolds(port) {
-  return testWin.panes.some((p) => p.mon.port && p.mon.port === port);
+// What the chip's board printed on the connection the console shows (app.js log), as
+// the console shows it: the pane uses the same connection (seriallink.js).
+function testWinText(chipId, text) {
+  for (const p of testWin.panes) if (p.chip.id === chipId) p.say(text);
 }
+// COM numbers of the other chips' open ports.
+const twTakenComs = (link) =>
+  new Set([...serialLinks.values()].filter((l) => l !== link && l.port?.comName).map((l) => l.port.comName));
 // The COM port of the chip's pane when it is connected and known ("" otherwise).
 // For a USB upload on this PC, which needs the port's name: { com, lent }. Known since
 // the pane connected (twFindCom), else found now: the pane lets its port go (lent) and,
@@ -430,8 +434,7 @@ async function testWinComForUpload(chipId) {
     await twSleep(150); // the driver lets the port go
     const listed = await fetch("/api/serial/ports", { cache: "no-store", headers: { Accept: "application/json" } });
     const list = listed.ok ? await listed.json() : [];
-    const taken = new Set(testWin.panes.filter((p) => p !== pane && p.mon.port?.comName).map((p) => p.mon.port.comName));
-    const found = await resolveCom(port.getInfo?.(), list, taken, async (path) => !(await twPortBusy(path)));
+    const found = await resolveCom(port.getInfo?.(), list, twTakenComs(pane.mon), async (path) => !(await twPortBusy(path)));
     if (found.com) port.comName = found.com;
     return { com: found.com || "", lent };
   } catch {
@@ -448,12 +451,32 @@ async function testWinTakePort(chipId) {
   pane.say("— port lent to the upload —\n");
   return port;
 }
+// The port chosen for an upload, open in a pane of another chip (e.g. panes left from
+// a project opened before): that pane lets it go, or the browser refuses to open it
+// ("Failed to open serial port"). True when a pane had it.
+async function testWinRelease(port) {
+  let had = false;
+  for (const pane of testWin.panes)
+    if (port && pane.mon.port === port) {
+      had = true;
+      await pane.mon.disconnect().catch(() => {});
+      pane.say("— port taken by an upload (another chip's upload chose it) —\n");
+    }
+  // Connected from the Console or the Device panel, without a pane.
+  if (port && typeof serialLinks !== "undefined")
+    for (const link of serialLinks.values())
+      if (link.port === port) {
+        had = true;
+        await link.disconnect().catch(() => {});
+      }
+  return had;
+}
 // After a browser upload: the window (when open) watches the restarted board.
 async function testWinAfterUpload(chipId, port) {
   testRememberPort(chipId, port);
   const pane = testWin.panes.find((p) => p.chip.id === chipId);
+  if (pane) pane.uploading = false;
   if (!testWinOpen() || !pane) return false;
-  pane.uploading = false;
   pane.say("— uploaded; waiting for the board to restart —\n");
   const t0 = Date.now();
   while (Date.now() - t0 < 6000) {
@@ -490,7 +513,7 @@ async function twPickPort() {
   if (!testFloated()) return navigator.serial.requestPort();
   const picked = await testWin.win.navigator.serial.requestPort();
   const info = picked.getInfo?.() || {};
-  const taken = new Set([browserSerial.port, ...testWin.panes.map((p) => p.mon.port), ...testWin.ports.values()]);
+  const taken = new Set([...[...serialLinks.values()].map((l) => l.port), ...testWin.ports.values()]);
   const same = (await navigator.serial.getPorts()).filter((p) => {
     const i = p.getInfo?.() || {};
     return !taken.has(p) && i.usbVendorId === info.usbVendorId && i.usbProductId === info.usbProductId;
@@ -501,7 +524,7 @@ async function twPickPort() {
   return picked;
 }
 
-// The COM number of a pane's port, from this PC's port list (resolveCom). Only when
+// The COM number of a chip's open port (link: its connection, seriallink.js), from this PC's port list (resolveCom). Only when
 // Microflow runs on this computer (the server's ports are this browser's), and not for
 // guests (the server answers them nothing). Kept on the port, which stays the same
 // object across uploads.
@@ -514,24 +537,30 @@ async function twPortBusy(path) {
   }).catch(() => null);
   return r?.ok ? (await r.json()).state === "busy" : false;
 }
-async function twFindCom(pane) {
-  const port = pane.mon.port;
-  if (!port || port.comName) return pane.showCom();
-  if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return pane.showCom();
+async function twFindCom(link) {
+  const port = link.port;
+  // The pane, and the Console and Device panel when this chip is on screen.
+  const show = () => {
+    link.pane?.showCom();
+    if (link === browserSerial && link.port && $("serialTransport").value === "browser")
+      updateSerialUI(true, $("serialStatus").textContent);
+  };
+  if (!port || port.comName) return link.pane?.showCom();
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return link.pane?.showCom();
+  if (port.comLooking) return;
   port.comLooking = true;
-  pane.showCom();
+  link.pane?.showCom();
   try {
     const listed = await fetch("/api/serial/ports", { cache: "no-store", headers: { Accept: "application/json" } });
     const list = listed.ok ? await listed.json() : null;
     if (!Array.isArray(list)) return;
-    const taken = new Set(testWin.panes.filter((p) => p !== pane && p.mon.port?.comName).map((p) => p.mon.port.comName));
-    const found = await resolveCom(port.getInfo?.(), list, taken, twPortBusy);
+    const found = await resolveCom(port.getInfo?.(), list, twTakenComs(link), twPortBusy);
     if (found.com) port.comName = found.com;
     else port.comMaybe = found.maybe;
   } catch {
   } finally {
     port.comLooking = false;
-    if (pane.mon.port === port) pane.showCom();
+    if (link.port === port) show();
   }
 }
 
@@ -563,32 +592,27 @@ function testPane(chip, index) {
     upState.title = s.detail || s.text;
   };
   pane.showStatus();
-  // The Connect button says what it is connected to ("Connected COM19"). When this
-  // chip's port is open in Microflow's serial monitor (Device panel, Local serial), the
-  // pane cannot open it too: the button says so, greyed out.
+  // The connection is the chip's own (seriallink.js), also used by the Console and the
+  // Device panel: opened or closed in one place, it shows in all. Local serial (the
+  // server's port) of this chip counts too.
+  pane.local = () => !pane.mon.port && localSerialFor(pane.chip.id);
+  pane.live = () => !!pane.mon.port || pane.local();
+  // The Connect button says what it is connected to ("Connected COM19").
   pane.showConnect = () => {
     const port = pane.mon.port;
-    const chipPort =
-      (flow.chips?.length ? flow.chips.find((c) => c.id === pane.chip.id)?.serialPort : $("serialPort")?.value) || "";
-    const held =
-      !port &&
-      typeof localSerialConnected !== "undefined" &&
-      localSerialConnected &&
-      $("serialTransport")?.value !== "browser" &&
-      localSerialPath &&
-      localSerialPath === chipPort.trim();
-    connect.classList.toggle("tw-connected", !!port || !!held);
-    connect.disabled = !!held;
-    if (port) {
-      connect.textContent = `Connected${port.comName ? " " + port.comName : ""}`;
-      connect.title = `Connected to ${port.comName || "its port"}: click to disconnect`;
-    } else if (held) {
-      connect.textContent = `Connected ${localSerialPath} (Device panel)`;
-      connect.title = `Microflow's serial monitor (Device panel) has ${localSerialPath} open: its messages show in the console there. Disconnect it there to use this pane.`;
-    } else {
-      connect.textContent = "Connect";
-      connect.title = "Open this chip's USB port here (its messages, commands and tests)";
-    }
+    const on = pane.live();
+    const where = port ? port.comName || "" : on ? localSerialPath || "" : "";
+    connect.classList.toggle("tw-connected", on);
+    connect.textContent = on ? `Connected${where ? " " + where : ""}` : "Connect";
+    connect.title = on
+      ? `Connected to ${where || "its port"}: click to disconnect (the Console and the Device panel use the same connection)`
+      : "Open this chip's USB port (its messages, commands and tests; the Console and the Device panel use it too)";
+    if (!port) com.hidden = true;
+    dot.classList.toggle("on", on);
+    if (pane.local()) state.textContent = `Local serial · ${$("baudRate").value} baud`;
+    else if (!on && /^Local serial/.test(state.textContent)) state.textContent = pane.uploading ? "uploading…" : "disconnected";
+    input.disabled = send.disabled = reset.disabled = !on;
+    for (const b of quick.querySelectorAll("button")) b.disabled = !on;
   };
   pane.showCom = () => {
     const port = pane.mon.port;
@@ -617,19 +641,13 @@ function testPane(chip, index) {
   pane.upload = el("div", "tw-upload");
   box.append(head, pane.upload, quick, out, row);
   pane.box = box;
-  pane.mon = new BrowserSerialMonitor(
-    webSerialSupported ? navigator.serial : null,
-    (text) => pane.say(text),
-    (on, message) => {
-      dot.classList.toggle("on", on);
-      if (on && typeof clearPortMissing === "function") clearPortMissing(); // panels.js
-      state.textContent = on ? message.replace(/^Web Serial /, "") : pane.uploading ? "uploading…" : message.replace(/^Web Serial /, "");
-      pane.showCom?.(); // and the Connect button: "Connected COM19" or Connect
-      input.disabled = send.disabled = reset.disabled = !on;
-      for (const b of quick.querySelectorAll("button")) b.disabled = !on;
-    },
-  );
-  pane.mon.onStatus(false, "not connected");
+  pane.showState = (on, message) => {
+    if (on && typeof clearPortMissing === "function") clearPortMissing(); // panels.js
+    state.textContent = !on && pane.uploading ? "uploading…" : message.replace(/^Web Serial /, "");
+    pane.showCom(); // and the Connect button: "Connected COM19" or Connect
+  };
+  pane.mon = serialLinkFor(chip.id);
+  pane.mon.pane = pane;
   let paint = 0;
   pane.say = (text) => {
     pane.seen += text;
@@ -665,12 +683,18 @@ function testPane(chip, index) {
           input.value = c.insert;
           input.focus();
         };
-        b.disabled = !pane.mon.port;
+        b.disabled = !pane.live();
         return b;
       }),
     );
   };
-  // Commands go one after another (Web Serial allows one write at a time).
+  // Commands go one after another (Web Serial allows one write at a time; the chip
+  // status of the Device panel writes on the same connection).
+  pane.write = async (text) => {
+    if (pane.local()) return api("serial/send", { text });
+    while (pane.mon.writeTask) await pane.mon.writeTask.catch(() => {});
+    return pane.mon.send(text);
+  };
   let queue = Promise.resolve();
   pane.send = (command) => {
     const job = queue.then(async () => {
@@ -680,7 +704,7 @@ function testPane(chip, index) {
       // upload) must not hold up every later command and test.
       let timer;
       await Promise.race([
-        pane.mon.send(command + "\n"),
+        pane.write(command + "\n"),
         new Promise((_, reject) => (timer = twLater(() => reject(Error("the board did not take the command within 3 s")), 3000))),
       ]).finally(() => twView().clearTimeout(timer));
     });
@@ -706,27 +730,25 @@ function testPane(chip, index) {
     return last;
   };
   pane.connect = async (known) => {
-    // A port the right panel's console holds is moved here.
-    if (known && browserSerial.port === known) await browserSerial.disconnect();
+    if (pane.mon.port && pane.mon.port === known) return; // opened elsewhere meanwhile
     if (!known && !webSerialSupported)
       throw Error("Web Serial needs Chrome or Edge, on https:// or localhost.");
     let port = known;
     if (!port) port = await twPickPort();
-    if (port !== known && browserSerial.port === port) await browserSerial.disconnect();
-    const other = testWin.panes.find((p) => p !== pane && p.mon.port === port);
-    if (other) throw Error(`That port is open for ${other.chip.name} already.`);
+    const other = [...serialLinks.values()].find((l) => l !== pane.mon && l.port === port);
+    if (other) throw Error(`That port is open for ${chipsOf().find((c) => c.id === other.chipId)?.name || "another chip"} already.`);
     await pane.mon.connect(Number($("baudRate").value) || 115200, port);
-    testRememberPort(chip.id, port);
-    twFindCom(pane); // its COM number, in the background
-    // Its start-up lines and its command list (older firmware: unknown command).
-    twLater(() => pane.mon.port && pane.send("hello").catch(() => {}), 1500);
+    // Its start-up lines (the chip on screen: app.js serialHello asks) and its command
+    // list (older firmware: unknown command).
+    if (pane.mon !== browserSerial) twLater(() => pane.mon.port && pane.send("hello").catch(() => {}), 1500);
     twLater(() => pane.mon.port && pane.send("help").catch(() => {}), 2300);
   };
   connect.onclick = twAttempt(async () => {
     if (pane.mon.port) return pane.mon.disconnect();
+    if (pane.local()) return void (await api("serial/disconnect", {})); // its event updates every place
     // The chip's last upload port first (no port list), else the browser's list.
     const known = testWin.ports.get(chip.id);
-    if (known && !testWin.panes.some((p) => p.mon.port === known)) {
+    if (known && ![...serialLinks.values()].some((l) => l.port === known)) {
       try {
         return await pane.connect(known);
       } catch (e) {
@@ -736,7 +758,7 @@ function testPane(chip, index) {
     }
     await pane.connect(null);
   });
-  reset.onclick = twAttempt(() => pane.mon.reset());
+  reset.onclick = twAttempt(() => (pane.local() ? api("serial/reset", {}) : pane.mon.reset()));
   clear.onclick = () => {
     pane.shown = "";
     out.textContent = "";
@@ -749,6 +771,9 @@ function testPane(chip, index) {
   });
   send.onclick = go;
   input.addEventListener("keydown", (e) => e.key === "Enter" && go());
+  // Connected already (Console or Device panel): shown so at once, with its commands.
+  pane.showState(!!pane.mon.port, pane.mon.port ? "connected" : "not connected");
+  if (pane.live()) twLater(() => pane.live() && pane.send("help").catch(() => {}), 300);
   return pane;
 }
 const project = () => (typeof flow !== "undefined" ? flow : { nodes: [], edges: [] });
@@ -860,6 +885,7 @@ let twBuilding = null; // the latest run: an older one stops
 // in the window is greyed out, and comes back when it ends. Follows the toolbar's
 // Upload button, which every upload path disables while it runs (panels.js, webflash.js).
 function twSyncUploadButtons() {
+  if (!$("upload")?.disabled) syncSerialLinkSoon(); // the chip on screen may have changed meanwhile
   if (typeof testWin === "undefined" || !testWin.body) return;
   const busy = !!$("upload")?.disabled;
   for (const b of testWin.body.querySelectorAll(".tw-upload button.primary, .tw-upload-all button.primary")) {
@@ -880,29 +906,35 @@ if (typeof document !== "undefined" && typeof MutationObserver !== "undefined" &
   new MutationObserver(twSyncUploadButtons).observe(document.getElementById("upload"), { attributes: true, attributeFilter: ["disabled"] });
 async function testWinUploads() {
   if (typeof uploadArea !== "function") return;
-  const run = (twBuilding = {});
+  const run = (twBuilding = testWin.building = {});
   const start = currentChipId();
-  for (const p of testWin.panes) p.box.classList.toggle("current", p.chip.id === start);
-  const order = [...testWin.panes.filter((p) => p.chip.id !== start), ...testWin.panes.filter((p) => p.chip.id === start)];
-  for (const pane of order) {
-    if (run !== twBuilding) return;
-    // Being uploaded: keep its progress and result.
-    if (pane.upload.querySelector(".upload-row button:disabled, .ota-progress:not([hidden])") && $("upload").disabled) continue;
-    const last = pane.upload.querySelector(".result-head")?.cloneNode(true); // ✓ uploaded / ✗ failed
-    pane.upload.replaceChildren(el("p", "muted", "Preparing the upload…"));
-    if (currentChipId() !== pane.chip.id) showChip(pane.chip.id);
-    let area;
-    try {
-      area = await uploadArea(true);
-    } catch (e) {
-      area = el("p", "result-head fail", "✗ " + e.message);
+  try {
+    for (const p of testWin.panes) p.box.classList.toggle("current", p.chip.id === start);
+    const order = [...testWin.panes.filter((p) => p.chip.id !== start), ...testWin.panes.filter((p) => p.chip.id === start)];
+    for (const pane of order) {
+      if (run !== twBuilding) return;
+      // Being uploaded: keep its progress and result.
+      if (pane.upload.querySelector(".upload-row button:disabled, .ota-progress:not([hidden])") && $("upload").disabled) continue;
+      const last = pane.upload.querySelector(".result-head")?.cloneNode(true); // ✓ uploaded / ✗ failed
+      pane.upload.replaceChildren(el("p", "muted", "Preparing the upload…"));
+      if (currentChipId() !== pane.chip.id) showChip(pane.chip.id);
+      let area;
+      try {
+        area = await uploadArea(true);
+      } catch (e) {
+        area = el("p", "result-head fail", "✗ " + e.message);
+      }
+      if (run !== twBuilding) return; // a newer run (or Upload all) owns the panes now
+      if (last) (area.querySelector?.(".upload-result") || area).append?.(last);
+      pane.upload.replaceChildren(area);
+      twSyncUploadButtons(); // built while another upload runs: greyed out too
     }
-    if (run !== twBuilding) return; // a newer run (or Upload all) owns the panes now
-    if (last) (area.querySelector?.(".upload-result") || area).append?.(last);
-    pane.upload.replaceChildren(area);
-    twSyncUploadButtons(); // built while another upload runs: greyed out too
+    if (currentChipId() !== start) showChip(start);
+  } finally {
+    // The connection stays that of the chip that was on screen (seriallink.js).
+    if (testWin.building === run) testWin.building = null;
+    syncSerialLinkSoon();
   }
-  if (currentChipId() !== start) showChip(start);
 }
 // One pane per chip (kept while the chips stay the same), then the tests.
 function testWinBuild() {
@@ -910,7 +942,7 @@ function testWinBuild() {
   const same =
     testWin.panes.length === chips.length && testWin.panes.every((p, i) => p.chip.id === chips[i].id);
   if (!same) {
-    for (const p of testWin.panes) p.mon.disconnect().catch(() => {});
+    syncSerialLink(); // chips no longer in the project let their ports go
     testWin.panes = chips.map((c, i) => testPane(c, i));
   }
   testWin.panes.forEach((p, i) => (p.chip = chips[i]));
@@ -1037,7 +1069,7 @@ function quickTestsBox(presets) {
     // A Terminal command on its chip: send it, wait for its one Debug line.
     if (test.line) {
       const p = testWin.panes[test.chip];
-      if (!p?.mon.port) return show(test.label, p?.chip.name || "?", "skip", "not connected: click Connect in its pane");
+      if (!p?.live()) return show(test.label, p?.chip.name || "?", "skip", "not connected: click Connect in its pane");
       await p.send(test.command);
       const re = new RegExp(`^${escapeRegExp(test.line)}: (.*)$`, "m");
       const t0 = Date.now();
@@ -1059,7 +1091,7 @@ function quickTestsBox(presets) {
     }
     for (const p of panesFor()) {
       if (state.stop) return;
-      if (!p.mon.port) {
+      if (!p.live()) {
         show(test.label, p.chip.name, "skip", "not connected: click Connect in its pane");
         continue;
       }
@@ -1132,7 +1164,7 @@ function twIo(state) {
   return {
     send: (k, c) => {
       const p = testWin.panes[k];
-      if (!p.mon.port) throw Error(`${p.chip.name} is not connected: click Connect in its pane.`);
+      if (!p.live()) throw Error(`${p.chip.name} is not connected: click Connect in its pane.`);
       return p.send(c);
     },
     expect: (k, re, ms) =>
@@ -1236,6 +1268,4 @@ function testScriptsBox() {
 }
 if (typeof document !== "undefined" && document.getElementById("testWindow")) {
   document.getElementById("testWindow").onclick = openTestWindow;
-  // Connect serial (right panel) refuses a port a pane has open.
-  browserSerial.isHeld = testWinHolds;
 }

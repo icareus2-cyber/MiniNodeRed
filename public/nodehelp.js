@@ -24,7 +24,7 @@ const hb = (key, type, col, row, config = {}, name, label) => ({
 const SRC = (cfg = {}) => hb("in", "inject", 0, 0, { interval: 0, ...cfg }, "INJ1");
 const DBG = (col = 2, row = 0) => hb("dbg", "debug", col, row, {}, "DEBUG1");
 const PRESS_INJECT = "Click ▶ on the Inject box (left) to send its payload.";
-// A GPIO input used as a button or switch (PUSH / SWITCH on its box while running).
+// An Input pin used as a button or switch (PUSH / SWITCH on its box while running).
 // "Floating / external resistor": pressed reads 1 (a button to 3.3 V with a pull-down).
 const GPIN = (key, col, row, pin, name) =>
   hb(key, "gpio-watch", col, row, { pin, pull: "none" }, name);
@@ -112,21 +112,21 @@ const HELP_EXAMPLES = {
     boxes: [hb("btn", "gpio-watch", 0, 0, { pin: 4, pull: "pullup" }, "BTN4", "Button"), DBG(1)],
     edges: [["btn", "dbg"]],
     about:
-      "Read pin reads a signal of a part in Peripheral devices: here the level of a button from GPIO 4 to GND (internal pull-up), sent each time it changes.",
+      "Input pin reads a signal of a part in Peripheral devices: here the level of a button from GPIO 4 to GND (internal pull-up), sent each time it changes.",
     steps: [
-      "Simulate: click PUSH on the Read pin box to press and release.",
+      "Simulate: click PUSH on the Input pin box to press and release.",
       "Real board: press the button wired to GPIO 4.",
       WATCH_DEBUG,
-      "Select the button part in Peripheral devices to change its pin or pull-up; the Read pin follows.",
+      "Select the button part in Peripheral devices to change its pin or pull-up; the Input pin follows.",
     ],
   },
   "pin-out": {
     boxes: [GPIN("sw", 0, 0, 4, "SW1"), hb("led", "digital-write", 1, 0, { pin: 2 }, "LED2", "LED")],
     edges: [["sw", "led"]],
     about:
-      "Write pin drives a signal of a part in Peripheral devices: here an LED on GPIO 2 (the onboard LED on many boards) follows a switch on GPIO 4.",
+      "Output pin drives a signal of a part in Peripheral devices: here an LED on GPIO 2 (the onboard LED on many boards) follows a switch on GPIO 4.",
     steps: [
-      "Start, then click SWITCH on the Read pin box: the LED on the Write pin box (and on the board) follows.",
+      "Start, then click OFF on the Input pin box (it turns ON): the LED on the Output pin box (and on the board) follows.",
       "Select the LED part in Peripheral devices: Active LOW turns it round for an LED wired from 3.3 V.",
     ],
   },
@@ -134,9 +134,9 @@ const HELP_EXAMPLES = {
     boxes: [hb("gpio", "gpio-watch", 0, 0, { pin: 4, pull: "pullup" }), DBG(1)],
     edges: [["gpio", "dbg"]],
     about:
-      "GPIO input sends 1 or 0 each time the pin changes (a button from GPIO 4 to GND, with the pull-up).",
+      "Input pin sends 1 or 0 each time the pin changes (a button from GPIO 4 to GND, with the pull-up).",
     steps: [
-      "Simulate: click the pin control on the GPIO input box to press and release.",
+      "Simulate: click PUSH on the Input pin box to press and release.",
       "Real board: press the button wired to GPIO 4.",
       WATCH_DEBUG,
     ],
@@ -161,7 +161,7 @@ const HELP_EXAMPLES = {
     boxes: [hb("dev", "input-device", 0, 0, {}), DBG(1)],
     edges: [["dev", "dbg"]],
     about:
-      "Input device reads a sensor (temperature, gyro, voltage…) and sends its value.",
+      "Input pin reads a sensor in Peripheral devices (temperature, gyro, voltage…) and sends its value.",
     steps: [
       "Choose the device and its pins in Properties (the wiring help is shown there).",
       "Start: the simulator sends sample readings; a real board sends the sensor's.",
@@ -179,7 +179,7 @@ const HELP_EXAMPLES = {
       ["map", "dbg"],
     ],
     about:
-      "Analog sample reads the pin every 500 ms; Map range turns 0…4095 into 0…100 %.",
+      "Input pin reads the potentiometer every 500 ms; Map range turns 0…4095 into 0…100 %.",
     steps: [
       "Simulate: drag the analog slider in the Virtual pins strip (under the run bar).",
       "Real board: turn a potentiometer on the pin.",
@@ -263,7 +263,7 @@ const HELP_EXAMPLES = {
     ],
     about: "Logic (AND) sends 1 only while both inputs are on.",
     steps: [
-      "Start, then turn SWITCH on on the SW1 box and hold PUSH on the BTN1 box: Debug shows 1.",
+      "Start, then click OFF on the SW1 box (it turns ON) and hold PUSH on the BTN1 box: Debug shows 1.",
       "Release PUSH: 0. Try OR, XOR, SR latch or D flip-flop in Properties. (On the real circuit: buttons from GPIO 4 / 5 to 3.3 V with pull-down resistors.)",
     ],
   },
@@ -376,18 +376,18 @@ const HELP_EXAMPLES = {
       DBG(1),
     ],
     edges: [["rd", "dbg"]],
-    about: "GPIO input reads the pin's level (1 or 0) by itself, here every second, and sends it on. It has an output connection only: the other end is the pin.",
+    about: "Input pin reads the pin's level (1 or 0) by itself, here every second (Send: every interval), and sends it on. It has an output connection only: the other end is the pin.",
     steps: [
-      "Start; simulate: click the pin control on the GPIO read box to change the level.",
+      "Start; simulate: click PUSH on the Input pin box to change the level.",
       WATCH_DEBUG,
     ],
   },
   "digital-write": {
     boxes: [GPIN("sw", 0, 0, 4, "SW1"), hb("led", "digital-write", 1, 0, { pin: 2 })],
     edges: [["sw", "led"]],
-    about: "GPIO output sets the pin high for on (1) and low for off (0): GPIO 2 is the onboard LED on many boards.",
+    about: "Output pin sets the pin high for on (1) and low for off (0): GPIO 2 is the onboard LED on many boards.",
     steps: [
-      "Start, then click SWITCH on the GPIO input box: the LED on the output box (and on the board) follows.",
+      "Start, then click OFF on the Input pin box (it turns ON): the LED on the Output pin box (and on the board) follows.",
     ],
   },
   "pwm-write": {
@@ -400,14 +400,14 @@ const HELP_EXAMPLES = {
       ["in", "pwm"],
       ["full", "pwm"],
     ],
-    about: "PWM out sets the brightness (duty 0…255) of an LED on GPIO 2.",
+    about: "Output pin, with the signal brightness, sets the duty (0…255) of an LED on GPIO 2.",
     steps: ["Click ▶ on 64 (dim) or 255 (full) and watch the LED."],
   },
   pulse: {
     boxes: [GPIN("btn", 0, 0, 4, "BTN1"), hb("pls", "pulse", 1, 0, { pin: 2, width: 500 })],
     edges: [["btn", "pls"]],
-    about: "Pulse out gives one pulse of 500 ms on GPIO 2 for each trigger.",
-    steps: ["Start, then press PUSH on the GPIO input box: the LED flashes for half a second."],
+    about: "Output pin, with Write set to a one-shot pulse, gives one pulse of 500 ms on GPIO 2 for each trigger.",
+    steps: ["Start, then press PUSH on the Input pin box: the LED flashes for half a second."],
   },
   display: {
     boxes: [SRC({ payload: "Hello" }), hb("lcd", "display", 1, 0, { row: 0, label: "Msg" })],
@@ -424,7 +424,7 @@ const HELP_EXAMPLES = {
     about:
       "Peripheral does one operation each time its Trigger input rises: here a servo turns to 90°.",
     steps: [
-      "Start, then press PUSH on the GPIO input box: the servo turns to 90° (shown on the box).",
+      "Start, then press PUSH on the Input pin box: the servo turns to 90° (shown on the box).",
       "Change Angle in Properties, or take it from another connected input.",
     ],
   },
@@ -438,7 +438,7 @@ const HELP_EXAMPLES = {
       ["in", "out"],
       ["b", "out"],
     ],
-    about: "Output device moves a servo or stepper (or shows on a display) from the value it gets.",
+    about: "Output pin moves a servo or stepper in Peripheral devices (or shows on a display) from the value it gets.",
     steps: [
       "Choose the device and pins in Properties (the wiring help is shown there).",
       "Click ▶ on 0 or 180.",
@@ -489,7 +489,7 @@ const HELP_EXAMPLES = {
       ["cam", "scr"],
     ],
     about: "Camera takes a still picture for each press (Freenove ESP32-S3 CAM board).",
-    steps: ["Start, then press PUSH on the GPIO input box: the Screen box shows the picture."],
+    steps: ["Start, then press PUSH on the Input pin box: the Screen box shows the picture."],
   },
   debug: {
     boxes: [SRC({ payload: '{"temp":21.5}' }), DBG(1)],
@@ -497,20 +497,19 @@ const HELP_EXAMPLES = {
     about: "Debug shows each value it gets, in the box and in the console.",
     steps: [PRESS_INJECT, "In Properties choose to show the payload or the whole message."],
   },
-  // Switch / Push button (older flows): their replacement, a GPIO input.
   "test-switch": {
-    boxes: [GPIN("sw", 0, 0, 4, "SW1"), DBG(1)],
+    boxes: [hb("sw", "test-switch", 0, 0, {}, "SW1"), DBG(1)],
     edges: [["sw", "dbg"]],
     about:
-      "Switch is replaced by GPIO input: its box has SWITCH (and PUSH) while simulating or emulating, and the same box reads the real switch on the circuit.",
-    steps: ["Start, then click SWITCH on the GPIO input box: Debug shows 1 and 0."],
+      "Switch is an on/off switch on the screen: it sends 1 when switched on and 0 when switched off, with no pin or part. For a real switch use Input pin with a Button / switch part.",
+    steps: ["Start, then click OFF on the Switch box (it turns ON), then ON: Debug shows 1 and 0."],
   },
   "test-button": {
-    boxes: [GPIN("btn", 0, 0, 4, "BTN1"), DBG(1)],
+    boxes: [hb("btn", "test-button", 0, 0, {}, "BTN1"), DBG(1)],
     edges: [["btn", "dbg"]],
     about:
-      "Push button is replaced by GPIO input: its box has PUSH (held = pressed) while simulating or emulating, and the same box reads the real button on the circuit.",
-    steps: ["Start, then press and release PUSH on the GPIO input box: Debug shows 1, then 0."],
+      "Push button is a button on the screen: it sends 1 while held and 0 when released, with no pin or part. For a real button use Input pin with a Button / switch part.",
+    steps: ["Start, then press and release PUSH on the Push button box: Debug shows 1, then 0."],
   },
   "test-scope": {
     boxes: [hb("gen", "func-gen", 0, 0, { wave: "sine", freq: 0.5 }), hb("scope", "test-scope", 1, 0, {})],
@@ -529,9 +528,9 @@ const HELP_EXAMPLES = {
       ["gen", "pwm"],
     ],
     about:
-      "A 0.5 Hz sine between 0 and 255 (amplitude 127.5, offset 127.5): the Oscilloscope draws it and PWM out fades the LED on GPIO 2 up and down.",
+      "A 0.5 Hz sine between 0 and 255 (amplitude 127.5, offset 127.5): the Oscilloscope draws it and Output pin (brightness) fades the LED on GPIO 2 up and down.",
     steps: [
-      "Start: the scope draws the wave; the PWM box shows the duty (and the board's LED breathes).",
+      "Start: the scope draws the wave; the Output pin box shows the duty (and the board's LED breathes).",
       "Try Square (with a duty cycle), Triangle or Sawtooth, or another frequency.",
     ],
   },
@@ -557,9 +556,9 @@ const HELP_EXAMPLES = {
     ],
     edges: [["sw", "led"]],
     about:
-      'Status is an I2C display (here a 16×2 LCD) for the state of other nodes. The GPIO input and the GPIO output have "Show on the Status display" ticked in Properties, so each has a line: GPIO 4 and GPIO 13, HIGH or LOW.',
+      'Status is an I2C display (here a 16×2 LCD) for the state of other nodes. The Input pin and the Output pin have "Show on the Status display" ticked in Properties, so each has a line: GPIO 4 and GPIO 13, HIGH or LOW.',
     steps: [
-      "Start, then click SWITCH on the GPIO input box: both lines of the Status box change to HIGH, and back to LOW.",
+      "Start, then click OFF on the Input pin box (it turns ON), then ON: both lines of the Status box change to HIGH, and back to LOW.",
       'Select any other box and tick "Show on the Status display" in Properties to give it a line too; with more lines than the display has, it pages through them.',
     ],
   },
@@ -650,7 +649,7 @@ function openHelp(type) {
   currentTab = null;
   currentChip = null;
   ensureNames();
-  // Its hardware boxes become parts + Read pin / Write pin nodes (the server
+  // Its hardware boxes become parts + Input pin / Output pin nodes (the server
   // converts them as it converts saved flows); shown as they are until then.
   if (ex.nodes.some((n) => catalog[n.type]?.toPart))
     api("validate", ex)
@@ -741,7 +740,7 @@ function copyHelpIntoFlow() {
 }
 
 const HELP_RUN =
-  "▶ Simulate runs the example on this PC: nothing to upload; inputs are clicked on the nodes. ▶ Start real runs it on your board: upload it first (↥ Upload to board, Debug build); Read pin / Write pin nodes set to I/O Simulated take their value from the buttons on the node, or show what they would write, over the upload port.";
+  "▶ Simulate runs the example on this PC: nothing to upload; inputs are clicked on the nodes. ▶ Start real runs it on your board: upload it first (↥ Upload to board, Debug build); Input pin / Output pin nodes set to I/O Simulated take their value from the buttons on the node, or show what they would write, over the upload port.";
 function helpWindow(type, example) {
   const c = catalog[type];
   const box = el("div", "help-window");

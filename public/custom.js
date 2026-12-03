@@ -343,7 +343,5 @@ function customPalette() {
     };
     $("palette").append(b);
   }
-  const count = Object.keys(catalog).length - 1 + customLib.length;
-  $("paletteCount").textContent = String(count).padStart(2, "0");
 }
 loadCustomLib();

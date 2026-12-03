@@ -1,5 +1,5 @@
 // ── 🔍 Test serial port: the USB serial link on its own, step by step ──────
-// Independent of the flow (camera, Serial port node, …): finds the port, opens it,
+// Independent of the flow (camera, USB to PC node, …): finds the port, opens it,
 // listens to what the board sends by itself, tries the "mf?" handshake, and when the
 // board does not answer, resets it and reads its boot messages, which usually say
 // why (crash loop, download mode, release build, camera or PSRAM errors, …). Every
@@ -265,7 +265,7 @@ async function serialPortTest() {
     hello(
       true,
       `answered in ${((status.at - since) / 1000).toFixed(1)} s: device ${status.id}, build ${status.build}, up ${status.uptime} s, heap ${Math.round(status.heap / 1024)} KB` +
-        `${status.net === 0 ? "" : `, WiFi status ${status.wifi}`}${status.pics ? ", Serial port node: yes" : ", Serial port node: no"}${status.emu ? ", PC inputs: yes" : ""}`,
+        `${status.net === 0 ? "" : `, WiFi status ${status.wifi}`}${status.pics ? ", USB to PC node: yes" : ", USB to PC node: no"}${status.emu ? ", PC inputs: yes" : ""}`,
     );
   } else {
     hello(false, "no MF:{…} answer to 5 × mf?", answer);
