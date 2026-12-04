@@ -358,6 +358,9 @@ function addPart(type, want = null, quiet = false) {
     ...Object.fromEntries(def.fields.map((f) => [f.key, f.default])),
     ...(want?.config || {}),
   };
+  // An SD card on a board with its own card slot: that slot's wiring and pins.
+  const slot = type === "sdcard" && !want?.pins && board?.sd;
+  if (slot) config.bus = slot.bus;
   const taken = new Set(
     [...chipParts().flatMap(partPins), ...chipFlow().nodes.flatMap(nodePins)]
       .filter((x) => !x.shared)
@@ -369,6 +372,10 @@ function addPart(type, want = null, quiet = false) {
     const wanted = want?.pins?.[d.key];
     if (d.optional) {
       pins[d.key] = wanted ?? d.default;
+      continue;
+    }
+    if (slot && Number.isInteger(slot[d.key])) {
+      pins[d.key] = slot[d.key];
       continue;
     }
     // I2C parts join the board's bus; the others take a free pin that suits them
@@ -1213,9 +1220,12 @@ function showPart() {
     const now = p.pins[d.key];
     if (now >= 0 && board) {
       const x = { pin: now, use: d.use, shared: d.shared };
+      const ownSlot = p.type === "sdcard" && board.sd?.[d.key] === now;
       const lines = [
         ...(partPinClash(p, x) ? [["bad", partPinClash(p, x)]] : []),
-        ...pinAdvice(board, now, d.use, p.config.pull, d.shared),
+        ...(ownSlot
+          ? [["ok", `GPIO ${now}: the ${d.label.replace(/ pin$/, "")} line of the board's own card slot.`]]
+          : pinAdvice(board, now, d.use, p.config.pull, d.shared)),
       ];
       for (const [level, t] of lines)
         area.append(periEl("div", "pin-" + level, `${{ bad: "✗", warn: "!", ok: "✓", info: "i" }[level]} ${t}`));

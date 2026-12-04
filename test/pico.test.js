@@ -34,7 +34,8 @@ test("board list: Pico, Pico W, Pico 2, Pico 2 W on the rp2040 core", () => {
   );
   for (const b of list) {
     assert.deepEqual(b.adc, [26, 27, 28]);
-    assert.equal(b.gpio.length, 26); // GP0–GP22, GP26–GP28
+    // GP0–GP22, GP26–GP28, and GP25 (the onboard LED) on the boards without WiFi
+    assert.equal(b.gpio.length, /w$/.test(b.id) ? 26 : 27);
     assert.deepEqual(b.i2c, { sda: 4, scl: 5 });
     assert.equal(b.usbSerial, true);
     assert.ok(b.look.left.includes("GP0:0") && b.look.right.includes("GP28:28"));
@@ -104,4 +105,8 @@ test("upload: Pico drive not found, port busy, success", () => {
   assert.match(uploadFailure("No drive to deploy.", "COM5", "rp2040"), /Hold BOOTSEL/);
   assert.match(uploadFailure("could not open port 'COM5'", "COM5", "rp2040"), /in use/);
   assert.equal(uploadFailure("Resetting COM5\nConverting to uf2\nFlashing E: (RPI-RP2)\nWrote 380928 bytes", "COM5", "rp2040"), null);
+});
+test("the Pico and Pico 2 can use their onboard LED (GP25); the W boards cannot", () => {
+  for (const id of ["pico", "pico2"]) assert.ok(boards[id].gpio.includes(25) && boards[id].pwm.includes(25), id);
+  for (const id of ["picow", "pico2w"]) assert.ok(!boards[id].gpio.includes(25), id);
 });

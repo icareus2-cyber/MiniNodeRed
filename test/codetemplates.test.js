@@ -24,7 +24,9 @@ test("every template passes the C/C++ node's checks, wired or not", () => {
       assert.doesNotMatch(Object.values(config).join(""), /\{(OUT2?|IN2?|ADDINS)\}/, t.key);
       const nodes = [inject, { id: "c", type: "arduino", name: "CODE", label: t.short, config }, debug];
       const edges = wired ? [{ from: "i", to: "c" }, { from: "c", to: "d" }] : [];
-      build({ name: "t", nodes, edges }, { board: "esp32", ssid: "n", host: "broker.local" });
+      // Files templates: the board has an SD card (lib/sdfw.js).
+      const parts = t.group === "FILES" ? [{ id: "sd", type: "sdcard", name: "SD card", pins: { cs: 5, sck: 18, miso: 19, mosi: 23 }, config: { bus: "spi" } }] : undefined;
+      build({ name: "t", nodes, edges, parts }, { board: "esp32", ssid: "n", host: "broker.local" });
     }
   }
 });
@@ -115,7 +117,7 @@ test("every template runs in the simulation with every type of input", () => {
         const inputs = types.map((type, k) => ({ name: "IN_" + k, type }));
         const outputs = Array.from({ length: count }, (_, k) => "OUT_" + k);
         assert.doesNotThrow(() => {
-          const c = new CppNode({ code: n.config, inputs, outputs, clock: () => now, send() {} });
+          const c = new CppNode({ code: n.config, inputs, outputs, clock: () => now, send() {}, files: new Map() });
           c.setup();
           for (const [k, value] of [[0, "0"], [1 % (types.length || 1), "1"], [0, "21.5"], [0, "0"]]) {
             now += 11000;

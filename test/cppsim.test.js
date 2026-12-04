@@ -154,7 +154,7 @@ test("the templates and the examples run in the simulation", () => {
   require("node:vm").runInNewContext(src + "\nthis.all = CODE_TEMPLATES; this.fill = fillCodeTemplate;", ctx);
   for (const t of ctx.all) {
     const sent = [];
-    const n = new CppNode({ code: ctx.fill(t, null), send: (x) => sent.push(x) });
+    const n = new CppNode({ code: ctx.fill(t, null), send: (x) => sent.push(x), files: new Map() });
     n.setup();
     n.message("5");
     n.loop();

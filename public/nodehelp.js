@@ -826,7 +826,7 @@ function helpButton(n) {
   return b;
 }
 // While an example is shown, actions on flows wait for “Back to my flow”.
-const HELP_BLOCKED = ["save", "library", "import", "history", "tests", "splitToggle"];
+const HELP_BLOCKED = ["save", "openFile", "library", "import", "history", "tests", "splitToggle"];
 document.addEventListener(
   "click",
   (e) => {

@@ -5849,22 +5849,29 @@ $("fileInput").onchange = attempt(async () => {
   const file = $("fileInput").files[0];
   if (!file) return;
   const imported = JSON.parse(await file.text());
-  const normalized = await api("validate", imported);
+  // Checked before asking, so a bad file never costs the flow on screen.
+  await api("validate", imported);
   if (dirty && !confirm("Replace current flow and discard unsaved changes?"))
     return;
+  await showOpenedFlow(imported, "Imported flow");
+  $("fileInput").value = "";
+});
+// Puts a flow from a file (Import, or Open's browser files) on the canvas as a new,
+// unsaved flow: Save then keeps it in Microflow.
+async function showOpenedFlow(doc, fallbackName) {
+  const normalized = await api("validate", doc);
   delete normalized.id;
   flow = normalized;
   currentTab = null;
   showFlowInUrl();
-  $("flowName").value = flow.name || "Imported flow";
+  $("flowName").value = flow.name || fallbackName;
   selected = null;
   selectedLink = null;
   pending = null;
   changed();
   await openedFlow();
   if (boardNote) toast(boardNote);
-  $("fileInput").value = "";
-});
+}
 window.addEventListener("beforeunload", (e) => {
   if (dirty) {
     e.preventDefault();

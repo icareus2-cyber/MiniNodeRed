@@ -383,6 +383,18 @@ test("failed serial uploads are detected even when the tool exits 0", () => {
     /Upload failed: Invalid head of packet/,
   );
 });
+test("the ESP32-CAM's upload-mode failure explains its MB base and USB-serial adapter", () => {
+  const { uploadFailure, boards, publicBoards } = require("../lib/boards");
+  const out = "A fatal error occurred: Failed to connect to ESP32: No serial data received.";
+  const cam = uploadFailure(out, "COM7", "esp32", boards.esp32cam);
+  assert.match(cam, /COM7 did not enter upload mode/);
+  assert.match(cam, /ESP32-CAM-MB base.*hold the base's IO0 button, press and release RST/);
+  assert.match(cam, /USB-serial adapter.*connect IO0 to GND.*remove the wire and press RST/);
+  assert.match(cam, /not changed\.$/);
+  // Other boards keep the plain advice.
+  assert.match(uploadFailure(out, "COM7", "esp32", boards.esp32), /Hold its FLASH\/BOOT button/);
+  assert.ok(publicBoards().find((b) => b.id === "esp32cam").uploadHelp);
+});
 test("a missing upload port is not reported as busy", () => {
   const { uploadFailure } = require("../lib/boards");
   assert.match(
@@ -654,7 +666,8 @@ test("Web and Terminal nodes: validation and generated firmware", () => {
     debug.source,
     /if \(name == "led"\) \{ hit = true; node1\(body\); \}/,
   );
-  assert.match(debug.source, /if \(cmd == "led"\) \{ node0\(data\);/);
+  // An HTML form or ?value= (no plain body) reaches Web in too.
+  assert.match(debug.source, /if \(!body\.length\(\) && mfWeb\.hasArg\("value"\)\) body = mfWeb\.arg\("value"\);/);  assert.match(debug.source, /if \(cmd == "led"\) \{ node0\(data\);/);
   assert.match(debug.source, /String t = mfTerminal\(line\)/); // via the test terminal
   assert.match(
     debug.source,

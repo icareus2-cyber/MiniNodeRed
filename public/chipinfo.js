@@ -170,6 +170,48 @@ function chipRows(info, usb) {
   return rows;
 }
 
+// The pins an I2C bus can use on a board (publicBoards: i2cPins, i2c, strapping,
+// i2cBuses). ESP32 chips route I2C to any GPIO that can drive (the GPIO matrix); the
+// ESP8266 does I2C in software on any pin but GPIO16. Strapping pins are read at
+// power-up: an I2C pull-up holds them HIGH, which suits most (BOOT, boot mode) but
+// stops the board starting where the pin must be LOW (flash voltage, ESP8266 GPIO15).
+// null: not known for this board.
+function i2cPinInfo(board) {
+  if (!board?.i2cPins?.length) return null;
+  const strap = board.strapping || {};
+  const bad = (p) => /must be LOW|flash voltage/i.test(strap[p] || "");
+  return {
+    board: board.label,
+    sda: board.i2c?.sda ?? null,
+    scl: board.i2c?.scl ?? null,
+    buses: board.i2cBuses || 1,
+    software: board.family === "esp8266",
+    free: board.i2cPins.filter((p) => !(p in strap)),
+    care: board.i2cPins.filter((p) => p in strap && !bad(p)).map((p) => [p, strap[p]]),
+    avoid: board.i2cPins.filter(bad).map((p) => [p, strap[p]]),
+  };
+}
+// The rows for i2cPinInfo.
+function i2cRows(i) {
+  const rows = [];
+  rows.push([
+    "Default",
+    i.sda != null ? `SDA ${i.sda} · SCL ${i.scl}${i.buses > 1 ? " (a second bus, Wire1, on any other pair)" : ""}` : "none",
+  ]);
+  rows.push([
+    "Any pair of",
+    `${i.free.join(", ")}${i.software ? " (software I2C)" : " (the chip routes I2C to any of them)"}`,
+  ]);
+  if (i.care.length)
+    rows.push([
+      "Also, with care",
+      `${i.care.map(([p, why]) => `${p} (${why})`).join(", ")}: read at power-up to choose how the board starts; they usually work, but check that the board still starts and uploads with the device and its pull-ups connected`,
+    ]);
+  if (i.avoid.length)
+    rows.push(["Not for I2C", `${i.avoid.map(([p, why]) => `${p} (${why})`).join(", ")}: a pull-up stops the board starting`]);
+  return rows;
+}
+
 // ── The page (app.js, webflash.js globals) ─────────────────────────────
 // esptool-js on a Web Serial port: its report lines (as parseChipInfo reads them).
 async function readChipInBrowser(port) {
@@ -195,6 +237,26 @@ async function readChipInBrowser(port) {
   }
   return text;
 }
+// The I2C pins of the board (i2cPinInfo), and the way to find a device's pins.
+function showI2cPins(area, board) {
+  const info = i2cPinInfo(board);
+  if (!info) return;
+  area.append(el("h4", "chip-info-head", `I2C pins · ${info.board}`));
+  const table = el("table", "chip-info-table");
+  for (const [k, v] of i2cRows(info)) {
+    const tr = el("tr");
+    tr.append(el("th", "", k), el("td", "", v));
+    table.append(tr);
+  }
+  area.append(
+    table,
+    el(
+      "p",
+      "muted",
+      "Which pins a device is wired to: upload a Debug build (Device panel → Build: Debug), then send i2c scan in the 🧪 Test window's terminal. It tries every pair above and names what answers.",
+    ),
+  );
+}
 function showChipInfo(area, r) {
   const table = el("table", "chip-info-table");
   for (const [k, v] of r.rows || []) {
@@ -207,7 +269,9 @@ function showChipInfo(area, r) {
   if (!r.chip) return;
   const current = boards.find((b) => b.id === $("board").value);
   const fits = r.boards || [];
-  if (current && fits.some((b) => b.id === current.id)) {
+  const fitsHere = current && fits.some((b) => b.id === current.id);
+  showI2cPins(area, fitsHere ? current : boards.find((b) => b.id === fits[0]?.id));
+  if (fitsHere) {
     area.append(el("p", "result-head pass", `✓ The Device panel's board, ${current.label}, fits this chip.`));
     return;
   }
@@ -276,4 +340,4 @@ if (typeof document !== "undefined" && document.getElementById("chipInfo"))
   document.getElementById("chipInfo").onclick = attempt(chipInfoClick);
 
 if (typeof module !== "undefined")
-  module.exports = { parseChipInfo, matchBoards, chipRows, usbDescription, boardChipOf, chipFamilyOf, FLASH_MAKERS };
+  module.exports = { parseChipInfo, matchBoards, chipRows, usbDescription, i2cPinInfo, i2cRows, boardChipOf, chipFamilyOf, FLASH_MAKERS };

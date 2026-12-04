@@ -1521,12 +1521,12 @@ app.post(
       } catch (e) {
         throw Object.assign(
           Error(
-            withPortHint(uploadFailure(e.message, port, boards[fw.settings.board]?.family) || e.message, port),
+            withPortHint(uploadFailure(e.message, port, boards[fw.settings.board]?.family, boards[fw.settings.board]) || e.message, port),
           ),
           { stage: "upload" },
         );
       }
-      const failure = uploadFailure(output, port, boards[fw.settings.board]?.family);
+      const failure = uploadFailure(output, port, boards[fw.settings.board]?.family, boards[fw.settings.board]);
       if (failure)
         throw Object.assign(Error(withPortHint(failure, port)), {
           stage: "upload",
@@ -1873,13 +1873,13 @@ app.post(
         } catch (e) {
           throw Object.assign(
             Error(
-              withPortHint(uploadFailure(e.message, port, boards[settings.board]?.family) || e.message, port),
+              withPortHint(uploadFailure(e.message, port, boards[settings.board]?.family, boards[settings.board]) || e.message, port),
             ),
             { stage: "upload" },
           );
         }
         // ESP8266's upload.py exits 0 even when esptool fails, so read the output.
-        const failure = uploadFailure(output, port, boards[settings.board]?.family);
+        const failure = uploadFailure(output, port, boards[settings.board]?.family, boards[settings.board]);
         if (failure)
           throw Object.assign(Error(withPortHint(failure, port)), {
             stage: "upload",

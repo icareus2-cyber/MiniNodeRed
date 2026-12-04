@@ -277,8 +277,86 @@ const CODE_TEMPLATES = [
     message:
       '// value is the text a Radio in (I2C) node received, e.g. "21.50,48.00".\nint comma = value.indexOf(\',\');\nfloat first = value.substring(0, comma).toFloat();\nfloat second = comma < 0 ? 0 : value.substring(comma + 1).toFloat();\n{OUT} = first;\n{OUT2} = second;',
   },
+  // ── Files on an SD card (the SD card part; lib/sdfw.js) ──
+  {
+    key: "fileLog",
+    group: "FILES",
+    label: "Log each value to a CSV file (time, value)",
+    short: "SD: log to CSV",
+    help: "Adds one line per value to /log.csv on the SD card: seconds since start, a comma, the value. Needs an SD card part (PARTS → PORTS). Open the file on a PC in a spreadsheet.",
+    vars: 'const char* LOG_FILE = "/log.csv";',
+    message:
+      'String line = String(millis() / 1000.0, 1) + "," + value +"\\n";\nif (!fileAppend(LOG_FILE, line)) message("not written: is the SD card in?");',
+  },
+  {
+    key: "fileLogAll",
+    group: "FILES",
+    label: "Log all inputs every 10 s (JSON lines)",
+    short: "SD: log inputs",
+    help: 'Every 10 seconds adds one line to /data.jsonl: {"t":seconds, and the latest value of every connected input}. Needs an SD card part.',
+    vars: 'const char* LOG_FILE = "/data.jsonl";\nconst unsigned long EVERY = 10000; // ms\nunsigned long last = 0;',
+    loop: 'if (millis() - last >= EVERY) {\n  last = millis();\n  Json row = Json().add("t", (long)(millis() / 1000)){ADDINS};\n  fileAppend(LOG_FILE, row.text() + "\\n");\n}',
+  },
+  {
+    key: "fileLogLimit",
+    group: "FILES",
+    label: "Log with a size limit (a new file above 1 MB)",
+    short: "SD: log, limited",
+    help: "As Log to CSV, but when /log.csv grows over MAX_BYTES it is renamed to /log-old.csv (replacing the older one) and a new file starts, so the card never fills up. Needs an SD card part.",
+    vars: 'const char* LOG_FILE = "/log.csv";\nconst char* OLD_FILE = "/log-old.csv";\nconst long MAX_BYTES = 1000000;',
+    message:
+      'if (fileSize(LOG_FILE) > MAX_BYTES) {\n  fileRemove(OLD_FILE);\n  fileRename(LOG_FILE, OLD_FILE); // the full log keeps its lines under the old name\n}\nfileAppend(LOG_FILE, String(millis() / 1000.0, 1) + "," + value +"\\n");',
+  },
+  {
+    key: "fileRemember",
+    group: "FILES",
+    label: "Remember a value across restarts",
+    short: "SD: remember value",
+    help: "Saves each value it gets to /saved.txt and sends it on; after a restart it sends the saved value once, so a set point or a mode survives a power cut. Needs an SD card part.",
+    vars: 'const char* SAVED = "/saved.txt";',
+    setup: "String saved = fileRead(SAVED);\nif (saved.length()) {OUT} = saved; // the value from before the restart",
+    message: "fileWrite(SAVED, value);\n{OUT} = value;",
+  },
+  {
+    key: "fileBoots",
+    group: "FILES",
+    label: "Count restarts (a number in a file)",
+    short: "SD: count restarts",
+    help: "At every start reads /boots.txt, adds 1, writes it back and sends the count. Needs an SD card part.",
+    vars: 'const char* COUNT_FILE = "/boots.txt";\nlong boots = 0;',
+    setup: "boots = fileRead(COUNT_FILE).toInt() + 1;\nfileWrite(COUNT_FILE, boots);\n{OUT} = boots;",
+    message: "{OUT} = boots; // any message: the count again",
+  },
+  {
+    key: "fileSettings",
+    group: "FILES",
+    label: "Settings from a JSON file on the card",
+    short: "SD: JSON settings",
+    help: 'Reads /config.json at start, e.g. {"threshold": 30}, so the setting changes without a new upload: edit the file on a PC. Sends 1 while the input is above the threshold, else 0. Needs an SD card part.',
+    vars: 'const char* CONFIG = "/config.json";\nfloat threshold = 30; // when the file has none',
+    setup:
+      'String cfg = fileRead(CONFIG);\nif (jsonHas(cfg, "threshold")) threshold = jsonNumber(cfg, "threshold");\nelse if (!fileExists(CONFIG)) fileWrite(CONFIG, Json().add("threshold", threshold)); // an example to edit\nmessage(String("threshold ") + threshold);',
+    message: "{OUT} = {IN} > threshold;",
+  },
+  {
+    key: "fileLines",
+    group: "FILES",
+    label: "Read a file line by line (one line per message)",
+    short: "SD: read lines",
+    help: "Each message it gets sends the next line of /lines.txt (from the first again after the last), e.g. a list of commands or set points. Needs an SD card part.",
+    vars: 'const char* LINES = "/lines.txt";\nlong next = 0;',
+    message: "if (next >= fileLines(LINES)) next = 0;\nString line = fileReadLine(LINES, next++);\nif (line.length()) {OUT} = line;",
+  },
+  {
+    key: "fileList",
+    group: "FILES",
+    label: "List the files, read one",
+    short: "SD: list files",
+    help: 'A message "list" (or nothing) sends the names on the card, comma separated; a message with a file name, e.g. /log.csv, sends that file\'s text (at most 16 KB). Needs an SD card part.',
+    message: 'if (!sdReady()) { {OUT} = "no SD card"; return; }\nif (value == "" || value == "list") {OUT} = fileList("/");\nelse if (fileExists(value)) {OUT} = fileRead(value);\nelse {OUT} = String("no file ") + value;',
+  },
 ];
-const TEMPLATE_GROUPS = { MATH: "Math", SIGNALS: "Signals", LOGIC: "Logic", TIMING: "Timing", JSON: "JSON", MQTT: "MQTT", I2C: "I2C (chip to chip)" };
+const TEMPLATE_GROUPS = { MATH: "Math", SIGNALS: "Signals", LOGIC: "Logic", TIMING: "Timing", JSON: "JSON", MQTT: "MQTT", I2C: "I2C (chip to chip)", FILES: "Files (SD card)" };
 
 // The nodes wired to n, as the code sees them: { ins: [{ type, name, label }], outs }.
 // One wired both in and out is an input (codeWires in app.js; send() still reaches it).

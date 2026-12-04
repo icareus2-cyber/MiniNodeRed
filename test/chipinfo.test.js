@@ -129,3 +129,24 @@ test("the Device panel has the 🔍 button and loads chipinfo.js", () => {
   assert.match(html, /id="chipInfo"/);
   assert.match(html, /<script src="chipinfo\.js"><\/script>/);
 });
+
+test("the I2C pins of a board: any pair, strapping pins with care, none that stop the start", () => {
+  const { publicBoards } = require("../lib/boards");
+  const { i2cPinInfo, i2cRows } = require("../public/chipinfo");
+  const pb = (id) => publicBoards().find((b) => b.id === id);
+  const c3 = i2cPinInfo(pb("esp32c3-dual"));
+  assert.deepEqual([c3.sda, c3.scl, c3.buses], [8, 9, 1]);
+  assert.deepEqual(c3.free, [0, 1, 3, 4, 5, 6, 7, 10]);
+  assert.deepEqual(c3.care.map(([p]) => p), [2, 8, 9]);
+  assert.deepEqual(c3.avoid, []);
+  // Classic ESP32: GPIO12 sets the flash voltage, a pull-up stops 3.3 V flash.
+  const esp32 = i2cPinInfo(pb("esp32"));
+  assert.deepEqual(esp32.avoid.map(([p]) => p), [12]);
+  assert.ok(!esp32.free.includes(34), "input-only");
+  assert.match(Object.fromEntries(i2cRows(esp32)).Default, /SDA 21 · SCL 22 \(a second bus, Wire1/);
+  assert.deepEqual(i2cPinInfo(pb("esp32s3")).avoid.map(([p]) => p), [45]);
+  const e8266 = i2cPinInfo(pb("esp8266"));
+  assert.ok(e8266.software && !e8266.free.includes(16));
+  assert.deepEqual(e8266.avoid.map(([p]) => p), [15]);
+  assert.equal(i2cPinInfo(pb("pico")), null);
+});

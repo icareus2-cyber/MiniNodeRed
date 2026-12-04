@@ -97,7 +97,7 @@ test("hardware access is refused, with the node to use instead", () => {
     ['mqtt.publish("a", "b");', "mqtt", /managed by Microflow/],
     ["Wire.begin();", "Wire", /I2C/],
     ["ESP.restart();", "ESP", /Radio/],
-    ["EEPROM.write(0, 1);", "EEPROM", /special functions/],
+    ["EEPROM.write(0, 1);", "EEPROM", /add an SD card part .*fileRead/],
     ["gpio_set_level(GPIO_NUM_2, 1);", "gpio_set_level", /Chip drivers/],
     ["esp_restart();", "esp_restart", /Chip drivers/],
     ["*(volatile uint32_t*)0x3FF44004 = 4;", "volatile", /registers/],

@@ -156,7 +156,9 @@ async function webFlash(port, firmware, { board, onProgress, onLine, onStage, ps
           Error(
             busy
               ? `The chip did not answer (${e.message}). Close other programs using the port (Arduino Serial Monitor, PuTTY, another tab or Microflow window, node tools/mfdev.js), or unplug the USB cable and plug it in again. If the port then stays busy, reload this page.`
-              : `The chip did not answer (${e.message}): it did not go into upload mode. Put it there by hand: hold the BOOT button (PRG on Heltec, FLASH on NodeMCU), press and release RESET (EN or RST), release BOOT, then upload again. Still nothing: try another USB cable (some only charge) or USB socket, and check the port is the board's (unplugging it makes the port disappear).`,
+              : boards.find((x) => x.id === board)?.uploadHelp
+                ? `The chip did not answer (${e.message}): it did not go into upload mode. ${boards.find((x) => x.id === board).uploadHelp}`
+                : `The chip did not answer (${e.message}): it did not go into upload mode. Put it there by hand: hold the BOOT button (PRG on Heltec, FLASH on NodeMCU), press and release RESET (EN or RST), release BOOT, then upload again. Still nothing: try another USB cable (some only charge) or USB socket, and check the port is the board's (unplugging it makes the port disappear).`,
           ),
           { final: busy || baudrate === FLASH_BAUDS.at(-1) },
         );
