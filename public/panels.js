@@ -38,7 +38,7 @@ function showSimPins(pins, lcd) {
   else if (!simLcd && flowHasDisplay()) simLcd = new Map();
   const strip = $("simPins");
   // The virtual LCD appears only for boards that have a screen (e.g. not ESP8266).
-  const lcdShown = !!simLcd && boardHasDisplay();
+  const lcdShown = !!simLcd && (boardHasDisplay() || flowHasI2cScreen());
   strip.hidden = !simPins || (!Object.keys(simPins).length && !lcdShown);
   if (strip.hidden) return;
   const roles = pinRoles();
@@ -108,14 +108,23 @@ function showSimPins(pins, lcd) {
     strip.append(chip);
   }
   if (lcdShown) {
-    const box = el("div", "sim-lcd");
-    const canvas = el("canvas");
-    canvas.id = "simLcd";
-    canvas.width = 240;
-    canvas.height = 135;
-    canvas.setAttribute("aria-label", "Simulated LCD");
-    box.append(el("span", "sim-title", "LCD 240×135"), canvas);
-    strip.append(box);
+    // One virtual screen per display: the board's own (or the first I2C display),
+    // then every other I2C display (two buses × 0x3C / 0x3D: up to 4 OLEDs).
+    for (const s of simScreenList()) {
+      const box = el("div", "sim-lcd");
+      const canvas = el("canvas", "sim-screen");
+      if (s.main) canvas.id = "simLcd";
+      const [w, h, title] = SIM_SCREENS[s.kind];
+      canvas.width = w;
+      canvas.height = h;
+      canvas.dataset.kind = s.kind;
+      canvas.dataset.target = s.target || "";
+      if (s.main) canvas.dataset.main = "1";
+      if (s.kind !== "tft") canvas.style.width = w * 2 + "px"; // small screens drawn twice as large
+      canvas.setAttribute("aria-label", "Simulated " + title);
+      box.append(el("span", "sim-title", s.title || title), canvas);
+      strip.append(box);
+    }
     drawLcd();
   }
 }
@@ -138,14 +147,72 @@ const LCD_CSS = {
   red: "#ff0000",
   magenta: "#ff00ff",
 };
+// The screens the simulation draws: [width, height, title].
+const SIM_SCREENS = {
+  tft: [240, 135, "LCD 240×135"],
+  oled: [128, 64, "OLED 128×64"],
+  oled32: [128, 32, "OLED 128×32"],
+  lcd1602: [16 * 6 + 4, 2 * 10 + 4, "LCD 16×2"],
+  lcd2004: [20 * 6 + 4, 4 * 10 + 4, "LCD 20×4"],
+};
+// The I2C display parts the flow on screen writes to (through Output pin boxes).
+const i2cScreens = () =>
+  chipFlow()
+    .nodes.map((n) => (typeof pinNodeSignal === "function" ? pinNodeSignal(n)?.part : null))
+    .filter((p) => p?.type === "i2cdisplay");
+const flowHasI2cScreen = () => i2cScreens().length > 0;
+// The board's own screen (TTGO: colour LCD, Heltec / Lolin32: OLED), else the first
+// I2C display part's.
+function simScreenKind() {
+  const b = boards.find((x) => x.id === $("board").value)?.display;
+  if (b) return b.height === 64 ? "oled" : "tft";
+  const s = i2cScreens()[0]?.config?.screen || "oled64";
+  return s === "oled32" ? "oled32" : s.startsWith("lcd") ? s : "oled";
+}
+// The I2C display a part is: "sda,scl,address" (as lib/devices.js outputHost target).
+const i2cTarget = (p) => {
+  const c = p.config || {};
+  const addr = c.addr && c.addr !== "auto" ? c.addr : String(c.screen || "oled64").startsWith("oled") ? "0x3C" : "0x27";
+  return `${p.pins.sda},${p.pins.scl},${addr}`;
+};
+const screenKindOf = (s) => (s === "oled32" ? "oled32" : String(s).startsWith("lcd") ? s : "oled");
+// The virtual screens: [{ kind, target, title, main }]. The main one shows Display
+// nodes and the board's own screen (an I2C box on the built-in OLED draws there).
+function simScreenList() {
+  const own = boards.find((x) => x.id === $("board").value)?.display;
+  const ownTarget = own?.driver === "ssd1306" ? `${own.pins.sda},${own.pins.scl},0x3C` : null;
+  const seen = new Map();
+  for (const p of i2cScreens()) if (!seen.has(i2cTarget(p))) seen.set(i2cTarget(p), p);
+  const list = own ? [{ kind: simScreenKind(), target: ownTarget, main: true }] : [];
+  for (const [target, p] of seen) {
+    if (target === ownTarget) continue;
+    const [sda, scl, addr] = target.split(",");
+    list.push({
+      kind: screenKindOf(p.config.screen),
+      target,
+      main: !list.length,
+      title: `${SIM_SCREENS[screenKindOf(p.config.screen)][2]} · ${addr} · SDA ${sda} / SCL ${scl}`,
+    });
+  }
+  return list.length ? list : [{ kind: simScreenKind(), target: null, main: true }];
+}
+// The lines a virtual screen shows: its own I2C display's, and on the main screen
+// the lines without a display (Display nodes).
+const linesFor = (canvas) =>
+  [...simLcd.values()].filter((l) => (l.target ? l.target === canvas.dataset.target : !!canvas.dataset.main));
 function drawLcd() {
-  const canvas = document.getElementById("simLcd");
-  if (!canvas || !simLcd) return;
+  if (!simLcd) return;
+  for (const c of document.querySelectorAll("canvas.sim-screen")) drawOneScreen(c);
+}
+function drawOneScreen(canvas) {
+  const kind = canvas.dataset.kind || "tft";
+  if (kind !== "tft") return drawSmallScreen(canvas, kind);
   const g = canvas.getContext("2d");
   g.fillStyle = "#000";
   g.fillRect(0, 0, canvas.width, canvas.height);
   g.textBaseline = "top";
-  for (const l of [...simLcd.values()].sort((a, b) => a.row - b.row)) {
+  // (Lines of I2C display boxes belong to their own screen.)
+  for (const l of linesFor(canvas).filter((l) => !l.screen).sort((a, b) => a.row - b.row)) {
     // Same layout as mfLcd(): 19 px rows, 6×8 px font scaled by size, clipped to the width.
     g.font = `bold ${8 * l.size}px Consolas, monospace`;
     g.fillStyle = LCD_CSS[l.color] || "#fff";
@@ -156,19 +223,40 @@ function drawLcd() {
     );
   }
 }
+// An OLED (white on black, 6×8 px letters) or a character LCD (dark on green): a
+// Display node's row is 9 px high on the OLED; an I2C display box gives its own y.
+function drawSmallScreen(canvas, kind) {
+  const g = canvas.getContext("2d");
+  const lcd = kind.startsWith("lcd");
+  g.fillStyle = lcd ? "#9bc23c" : "#000";
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.textBaseline = "top";
+  g.fillStyle = lcd ? "#1d2a0c" : "#e8f4ff";
+  const cols = lcd ? (kind === "lcd2004" ? 20 : 16) : 21;
+  for (const l of linesFor(canvas)) {
+    const size = lcd ? 1 : Number(l.size) || 1;
+    const y = lcd ? 2 + (l.screen ? l.y : Number(l.row)) * 10 : l.screen ? l.y : Number(l.row) * 9 + 1;
+    g.font = `${8 * size}px Consolas, monospace`;
+    g.fillText(String(l.text).slice(0, Math.floor(cols / size)), lcd ? 2 : 1, y);
+  }
+}
 function updateSimLcd(event) {
   if (!simLcd) return;
-  if (event.clear) simLcd.clear();
+  if (event.clear && event.target) {
+    for (const [k, l] of simLcd) if (l.target === event.target) simLcd.delete(k);
+  } else if (event.clear) simLcd.clear();
   else
     simLcd.set(event.row, {
       row: event.row,
       size: event.size,
       color: event.color,
       text: event.text,
+      ...(event.screen ? { screen: event.screen, y: event.y } : {}),
+      ...(event.target ? { target: event.target } : {}),
     });
   drawLcd();
 }
-const flowHasDisplay = () => flow.nodes.some((n) => n.type === "display");
+const flowHasDisplay = () => flow.nodes.some((n) => n.type === "display") || flowHasI2cScreen();
 const boardHasDisplay = () =>
   !!boards.find((b) => b.id === $("board").value)?.features.includes("display");
 // ── MQTT tests ──────────────────────────────────────────────────
@@ -1783,6 +1871,17 @@ async function uploadArea(compact = false) {
       toast(`Firmware ${r.build} uploaded`);
       ended = true;
       status("done", "✓ Upload completed", `Build ${r.build}`);
+      // Uploaded to another port (the Device panel's was not there, the only board's
+      // was): the Device panel follows, and the checks below use it.
+      if (method === "usb" && r.port && r.port !== request.settings.serialPort) {
+        toast(`${request.settings.serialPort} was not connected: uploaded to ${r.port}, the only board found. The Device panel now uses ${r.port}.`);
+        request.settings.serialPort = r.port;
+        if (currentChipId() === chipAt) {
+          $("serialPort").value = r.port;
+          if (typeof storeChipSettings === "function") storeChipSettings();
+          saveSettings();
+        }
+      }
       // The module needed another version of this board (its flash size): the
       // Device panel follows, and the flow is saved with it from now on.
       if (r.board && r.board !== $("board").value && boards.some((b) => b.id === r.board)) {
@@ -2520,10 +2619,13 @@ $("termQuick").append(button("Clear", () => $("termOut").replaceChildren()));
 // ── Pin guide in Node properties ────────────────────────────────
 // Board-specific advice for the node's pin, and the pins that suit this node.
 // Mirrors checkPin() in lib/boards.js (errors) plus pull-up and boot-pin hints.
-function pinAdvice(board, pin, use, pull) {
+function pinAdvice(board, pin, use, pull, shared) {
   const lines = []; // [level, text]: "bad" | "warn" | "ok" | "info"
   if (!Number.isInteger(pin)) return [["bad", "Enter a GPIO number."]];
   const reserved = board.reserved?.[pin];
+  // An I2C part on the built-in screen's bus shares it (as lib/boards.js checkPin).
+  if (reserved && shared === "i2c" && /^display (SDA|SCL)$/.test(reserved))
+    return [["info", `GPIO ${pin} is the I2C bus of the built-in display (${reserved.slice(8)}): shared with it. An OLED at 0x3C here is the built-in screen.`]];
   if (reserved)
     return [
       [

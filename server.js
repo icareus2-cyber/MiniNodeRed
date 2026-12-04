@@ -22,6 +22,7 @@ const {
 const ota = require("./lib/ota");
 const brokerfw = require("./lib/brokerfw");
 const chipcheck = require("./lib/chipcheck");
+const chipinfo = require("./public/chipinfo");
 const { mqttCommand } = require("./lib/terminal");
 const { catalog, RESERVED } = require("./lib/nodes");
 const { partCatalog } = require("./lib/parts");
@@ -194,6 +195,44 @@ app.post(
 app.post(
   "/api/serial/check",
   route(async (req) => checkPort(String(req.body?.path || ""))),
+);
+// 🔍 Chip info (Device panel): the chip on a port (public/chipinfo.js). esptool
+// needs the port, so Microflow's serial monitor lets go of it first (the reply says
+// so and the page connects again).
+app.post(
+  "/api/chip/info",
+  route(async (req) => {
+    const port = String(req.body?.path || "");
+    if (!/^(COM\d+|\/dev\/[a-zA-Z0-9._/-]+)$/.test(port))
+      throw Error("Choose the board's serial port first (↻), or enter one such as COM3.");
+    if (busy)
+      throw Object.assign(Error(`A ${busy} is in progress. Try again after it finishes.`), { status: 409 });
+    const ports = await serialMonitor.list();
+    const found = ports.find((p) => p.path === port);
+    if (!found)
+      throw Error(
+        `${port} is not connected. ${ports.length ? `Ports found: ${ports.map((p) => p.path).join(", ")}.` : "No serial ports found: check the USB data cable."}`,
+      );
+    const usb = chipinfo.usbDescription(found.vendorId);
+    const ids = found.vendorId ? `USB ${found.vendorId}:${found.productId}`.toUpperCase() : null;
+    // A Pico (or another non-Espressif board): only its USB is known.
+    if (/^2e8a$/i.test(found.vendorId || ""))
+      return { port, chip: null, usb, ids, rows: [["USB", usb]], boards: [], note: "A Raspberry Pi Pico: esptool reads only ESP8266 / ESP32 chips." };
+    const mine = serialMonitor.status();
+    const monitorClosed = !!(mine.connected && mine.path === port);
+    if (monitorClosed) await serialMonitor.disconnect();
+    const info = await chipcheck.readChipInfo({ port, esptool: chipcheck.findEsptool(await arduinoDataDir()) });
+    const list = Object.entries(boards).map(([id, b]) => ({ id, ...b }));
+    return {
+      port,
+      ...info,
+      usb,
+      ids,
+      rows: chipinfo.chipRows(info, [usb, ids].filter(Boolean).join(" · ")),
+      boards: chipinfo.matchBoards(info, list).map((b) => ({ id: b.id, label: b.label })),
+      monitorClosed,
+    };
+  }),
 );
 app.post(
   "/api/serial/baud",
@@ -999,7 +1038,7 @@ async function uploadPreflight(port, boardId) {
     throw Object.assign(e, { stage: "board" }); // the upload window explains it
   }
   if (r.chip)
-    emit("build", `Found an ${r.memory || r.chip} on ${port}: it matches ${board.label}.\n`);
+    emit("build", `Found an ${r.memory || r.chip} on ${r.port || port}: it matches ${board.label}.\n`);
   for (const note of r.notes) emit("build", `⚠ ${note}\n`);
   return r;
 }
@@ -1746,7 +1785,7 @@ app.post(
       throw Error(
         `Remote update is not available on ${boards[settings.board].label}: upload over USB.`,
       );
-    const port = String(settings.serialPort || "");
+    let port = String(settings.serialPort || "");
     if (method === "usb" && !/^(COM\d+|\/dev\/[a-zA-Z0-9._/-]+)$/.test(port))
       throw Error("Enter a serial port such as COM3 or /dev/ttyUSB0.");
     if (
@@ -1768,6 +1807,12 @@ app.post(
     if (method === "usb") {
       await serialMonitor.disconnect();
       pre = await uploadPreflight(port, settings.board); // before compiling
+      // The chosen port was not there, the only board's is used (the reply names it).
+      if (pre?.port && pre.port !== port) settings.serialPort = port = pre.port;
+      // The chip's own USB (Espressif's vendor 303A): the build puts Serial on it on
+      // boards whose Serial is the UART socket (lib/flow.js usbCdc).
+      const usb = (await serialMonitor.list()).find((p) => p.path === port);
+      settings.usbCdc = /^303a$/i.test(usb?.vendorId || "");
       if (pre?.switchTo) {
         emit("build", `${pre.switchNote}\n`);
         settings.board = boardSwitched = pre.switchTo;

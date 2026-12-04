@@ -77,6 +77,27 @@ test("a missing port stops the upload and lists the ports found", async () => {
     return true;
   });
 });
+test("a missing port with exactly one USB serial port found: the upload goes there", async () => {
+  const run = (list, port = "COM24") =>
+    cc.checkUploadTarget({
+      port,
+      board: boards.esp32,
+      boards,
+      listPorts: async () => list,
+      esptool: tool,
+      run: async (file, args) => `Serial port ${args.join(" ")}\nChip is ESP32-D0WD-V3 (revision v3.1)`,
+    });
+  const cp210x = { path: "COM4", vendorId: "10C4", productId: "EA60", friendlyName: "Silicon Labs CP210x USB to UART Bridge (COM4)" };
+  const bluetooth = { path: "COM7", friendlyName: "Standard Serial over Bluetooth link (COM7)" }; // no USB ids
+  const r = await run([cp210x, bluetooth]);
+  assert.equal(r.port, "COM4");
+  assert.equal(r.chip, "ESP32");
+  assert.match(r.notes[0], /^COM24 is not connected: uploading to COM4 \(Silicon Labs CP210x USB to UART Bridge\), the only USB serial port found/);
+  // Two boards: which one is not known, so it stops as before.
+  await assert.rejects(run([cp210x, { ...cp210x, path: "COM5" }]), /COM24 is not connected, so nothing was compiled/);
+  // The chosen port is there: it is used, even with others around.
+  assert.equal((await run([cp210x, { ...cp210x, path: "COM24" }])).port, "COM24");
+});
 test("a different chip stops the upload and names the boards that fit", async () => {
   await assert.rejects(
     check("esp32s3", "Chip type:  ESP32-C3 (QFN32) (revision v0.4)"),
@@ -99,7 +120,7 @@ test("the right chip passes; an unreadable chip only warns", async () => {
   assert.match(r.notes[0], /Could not read the chip type on COM5 \(the chip did not answer\)\. Uploading anyway/);
   await assert.rejects(check("esp32", "could not open port 'COM5': PermissionError(13, 'Access is denied.')"), /COM5 is in use: .*Unplug .*Nothing was compiled/);
   // Realtek boards: only the port is checked.
-  assert.deepEqual(await check("bw16", "never run"), { chip: null, notes: [] });
+  assert.deepEqual(await check("bw16", "never run"), { chip: null, notes: [], port: "COM5" });
   // No esptool installed: a note, and the upload goes on.
   const none = await cc.checkUploadTarget({ port: "COM5", board: boards.esp32, listPorts: ports, esptool: null });
   assert.match(none.notes[0], /esptool was not found/);

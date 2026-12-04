@@ -2980,12 +2980,16 @@ label.method small {
 .sim-lcd .sim-title {
   color: #a9c4b5;
 }
-#simLcd {
-  width: 240px;
-  height: 135px;
+/* Virtual screens: one per display (two I2C buses: up to 4 OLEDs side by side). */
+canvas.sim-screen {
+  height: auto;
   border: 3px solid #0b0f0d;
   border-radius: 3px;
   image-rendering: pixelated;
+}
+canvas.sim-screen[data-kind="tft"] {
+  width: 240px;
+  height: 135px;
 }
 .pin-guide {
   margin-top: 14px;
@@ -3031,6 +3035,15 @@ label.method small {
   font:
     11px Consolas,
     monospace;
+}
+/* I2C parts: SDA · SCL pairs, a little wider than single pins. */
+.pin-pairs-label {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--muted, #6b7c73);
+}
+.pin-chips.i2c-pairs button {
+  min-width: 0;
 }
 .pin-chips button.caution {
   border-color: #c59c60;
@@ -4874,4 +4887,23 @@ button.tw-connected {
 }
 .tw-repeat {
   white-space: nowrap;
+}
+
+/* 🔍 Chip info (public/chipinfo.js) */
+.chip-info-table {
+  border-collapse: collapse;
+  margin: 6px 0 10px;
+}
+.chip-info-table th {
+  text-align: left;
+  padding: 3px 14px 3px 0;
+  color: var(--muted);
+  font-weight: 600;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.chip-info-table td {
+  padding: 3px 0;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.92em;
 }

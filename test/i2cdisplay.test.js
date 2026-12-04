@@ -53,13 +53,34 @@ test("LCD 16×2 at 0x27: padded line, a logic value is allowed", () => {
 test("checks: lines, shared bus and addresses", () => {
   assert.throws(() => validate(flowOf(screen("S", { screen: "lcd1602", line: 2 }))), /Line must be 0 to 1/);
   assert.throws(() => validate(flowOf(screen("S", { textSize: "3", line: 2 }))), /Line must be 0 to 1/);
-  const e = analyze(
-    flowOf(screen("A", { sda: 21, scl: 22 }), screen("B", { sda: 16, scl: 17, addr: "0x3D" })),
-    "esp32",
-  ).errors.join(" ");
-  assert.match(e, /share one bus/);
+  // Two pairs of pins: the ESP32's second I2C bus; chips with one controller cannot.
+  const pairs = flowOf(screen("A", { sda: 21, scl: 22 }), screen("B", { sda: 16, scl: 17, addr: "0x3D" }));
+  assert.deepEqual(analyze(pairs, "esp32").errors, []);
+  assert.match(analyze(pairs, "esp8266").errors.join(" "), /share one bus on this board/);
+  const three = flowOf(screen("A", { sda: 21, scl: 22 }), screen("B", { sda: 16, scl: 17 }), screen("C", { sda: 25, scl: 26 }));
+  assert.match(analyze(three, "esp32").errors.join(" "), /on 3 pairs of pins, but the chip has two I2C buses/);
   const mixed = analyze(flowOf(screen("A", {}), screen("B", { screen: "lcd1602", addr: "0x3C" })), "esp32");
   assert.match(mixed.errors.join(" "), /same I2C address 0x3C but different displays/);
   const same = analyze(flowOf(screen("A", {}), screen("B", {})), "esp32");
   assert.match(same.warnings.join(" "), /write the same line 0/);
+});
+
+test("four OLEDs: 0x3C and 0x3D on each of two I2C buses (Wire, Wire1)", () => {
+  const oled = (id, sda, scl, addr, line = 0) => screen(id, { sda, scl, addr, line });
+  const flow = flowOf(oled("A", 21, 22, "0x3C"), oled("B", 21, 22, "0x3D"), oled("C", 32, 33, "0x3C"), oled("D", 32, 33, "0x3D", 1));
+  assert.deepEqual(analyze(flow, "esp32").errors, []);
+  const src = build(flow, settings).source;
+  assert.match(src, /Adafruit_SSD1306 mfOled3C\(128, 64, &Wire, -1\)/);
+  assert.match(src, /Adafruit_SSD1306 mfOled3D\(128, 64, &Wire, -1\)/);
+  assert.match(src, /Adafruit_SSD1306 mfOledB3C\(128, 64, &Wire1, -1\)/);
+  assert.match(src, /Adafruit_SSD1306 mfOledB3D\(128, 64, &Wire1, -1\)/);
+  assert.match(src, /Wire\.begin\(21, 22\);/);
+  assert.match(src, /Wire1\.begin\(32, 33\); \/\/ second I2C bus, for the displays on it/);
+  assert.match(src, /mfOledB3D\.setCursor\(0, 8\); mfOledB3D\.print\(t\)/);
+  assert.match(src, /no OLED at 0x3D on SDA 32 \/ SCL 33/);
+  // The second bus is for OLEDs only; a gyroscope or an LCD stays on the first.
+  const lcd = flowOf(oled("A", 21, 22, "0x3C"), screen("L", { sda: 32, scl: 33, screen: "lcd1602" }));
+  assert.match(analyze(lcd, "esp32").errors.join(" "), /character LCD works on the first I2C bus only/);
+  // The ESP32-C3 has one I2C controller.
+  assert.match(analyze(flow, "esp32c3").errors.join(" "), /one I2C controller/);
 });

@@ -28,6 +28,14 @@ test("quick tests judge the board's replies (Debug and Release builds)", () => {
   assert.deepEqual(t.publish.judge("error: MQTT not connected"), { result: "fail", text: "MQTT not connected" });
   assert.equal(t.publish.judge("unknown command (release build)").result, "skip");
   assert.equal(t.scan.judge("3 networks\nlab  -50 dBm  ch 6\nguest  -70 dBm  ch 1\nx  -90 dBm  ch 11").text, "3 networks · lab -50 dBm ch 6 · guest -70 dBm ch 1 · x -90 dBm ch 11");
+  const i2c = "i2c scan: 20 pins, 1.4 s · found only after GPIO21 LOW (Vext, the screen's power) and a reset pulse on GPIO16: the screen needs it\nfound SDA 4 SCL 15: 0x3c (OLED SSD1306/SH1106)\nThe flow's I2C bus was moved for the scan: send reboot to restore it.";
+  assert.deepEqual(t.i2c.judge(i2c), {
+    result: "pass",
+    text: "SDA 4 · SCL 15: 0x3c (OLED SSD1306/SH1106) (needs GPIO21 LOW (Vext, the screen's power) and a reset pulse on GPIO16)",
+  });
+  assert.equal(t.i2c.judge("i2c scan: 20 pins, 1.2 s\nno I2C device answered on any pair of 0 2 4. Check …").result, "fail");
+  assert.equal(t.i2c.judge("error: i2c scan is not available on this chip (ESP32 and ESP8266 boards have it)").result, "skip");
+  assert.equal(t.i2c.judge("error: unknown command 'i2c' (try help)").result, "skip");
   assert.equal(t.scan.judge("0 networks").result, "fail");
   // The reply: the "» " lines, without the prefix; the board's other output is left out.
   assert.equal(replyOf("Round trip: {}\r\n» 2 networks\r\n» lab  -50 dBm  ch 6\r\nFrom chip 2: x\n"), "2 networks\nlab  -50 dBm  ch 6");
@@ -222,7 +230,7 @@ test("↥ Upload all chips: each chip's own upload in turn, then back to the chi
 
 test("every chip's pane gets its own upload section (green ↥ Upload), built one chip at a time", () => {
   const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
-  const fn = /async function testWinUploads\(\) \{[\s\S]*?\n\}\n/.exec(js)[0];
+  const fn = /async function testWinUploads\([^)]*\) \{[\s\S]*?\n\}\n/.exec(js)[0];
   // No pane is left with only a "bring this chip on screen" button.
   assert.doesNotMatch(js, /function twUploadButton/);
   // Each chip on screen while its section is built (the Device panel is its), the
@@ -246,7 +254,7 @@ test("while one upload runs, the other panes' ↥ Upload (and Upload all) are gr
   assert.match(fn, /if \(busy && !b\.disabled\) \{[\s\S]*b\.dataset\.waiting = "1";/);
   assert.match(fn, /else if \(!busy && b\.dataset\.waiting\) \{[\s\S]*b\.disabled = false;/);
   // A section built while an upload runs is greyed out too.
-  assert.match(/async function testWinUploads\(\) \{[\s\S]*?\n\}\n/.exec(js)[0], /twSyncUploadButtons\(\);/);
+  assert.match(/async function testWinUploads\([^)]*\) \{[\s\S]*?\n\}\n/.exec(js)[0], /twSyncUploadButtons\(\);/);
 });
 
 test("an upload finds the pane's COM port once: the alike port that its pane just let go", async () => {

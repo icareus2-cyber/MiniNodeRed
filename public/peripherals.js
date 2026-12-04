@@ -226,6 +226,112 @@ function pinTakers(gpio, exceptPart) {
         out.push({ who: `${n.name} (program)`, role: pinRole(x.use), shared: x.shared, part: false });
   return out;
 }
+// ── I2C pin pairs: [SDA, SCL] often used on each chip (the board's own bus first) ──
+// ESP32 chips route I2C to almost any pin, so these are the usual wirings of boards
+// and modules; the RP2040's I2C has fixed pin groups (Wire: SDA 0/4/8/12/16/20).
+const I2C_PAIRS = {
+  esp32: [[21, 22], [4, 15], [5, 4], [32, 33], [25, 26], [13, 14], [16, 17], [18, 19]],
+  esp32s3: [[8, 9], [1, 2], [4, 5], [17, 18], [41, 42], [47, 21], [38, 39]],
+  esp32c3: [[8, 9], [4, 5], [6, 7], [0, 1], [2, 3]],
+  esp32c6: [[20, 19], [23, 22], [6, 7], [4, 5]],
+  esp32p4: [[7, 8], [9, 10]],
+  esp8266: [[4, 5], [0, 2], [12, 14], [13, 14]],
+  rp2040: [[4, 5], [0, 1], [8, 9], [12, 13], [16, 17], [20, 21]],
+};
+function i2cChip(board) {
+  const m = /:(esp32s3|esp32c3|esp32c6|esp32p4)\b/.exec(board.fqbn || "");
+  return m ? m[1] : board.family;
+}
+// The pairs this board can use: its own bus (also when that is the built-in screen's,
+// not offered as single pins), then the usual ones whose pins are free outputs here.
+function i2cPairs(board) {
+  const own = board.i2c ? [[board.i2c.sda, board.i2c.scl]] : [];
+  const ok = new Set(suitablePins(board, "out"));
+  const more = (I2C_PAIRS[i2cChip(board)] || []).filter(([a, b]) => ok.has(a) && ok.has(b));
+  const seen = new Set();
+  return [...own, ...more].filter(([a, b]) => !seen.has(a + "/" + b) && seen.add(a + "/" + b));
+}
+// Buttons for a part's I2C pins (SDA and SCL together). Every I2C part on the same bus
+// moves with it: one bus for all of them, as the firmware starts one.
+function i2cPairChips(p, board, edited) {
+  const box = periEl("div", "pin-chips i2c-pairs");
+  const { sda, scl } = p.pins;
+  for (const [a, b] of i2cPairs(board)) {
+    const own = board.i2c && a === board.i2c.sda && b === board.i2c.scl;
+    const btn = periEl("button", "", `SDA ${a} · SCL ${b}${own ? " (usual)" : ""}`);
+    const takers = [a, b].flatMap((g) => pinTakers(g, p.id).filter((u) => u.part && u.shared !== "i2c"));
+    if (takers.length) {
+      btn.classList.add("clash");
+      btn.title = `used by ${[...new Set(takers.map((u) => u.who))].join(", ")}`;
+    } else
+      btn.title = own
+        ? `The board's usual I2C pins${board.reserved?.[a] ? " (the built-in display's bus, shared with it)" : ""}`
+        : `SDA on GPIO ${a}, SCL on GPIO ${b}`;
+    if (a === sda && b === scl) btn.classList.add("current");
+    btn.onclick = () => {
+      remember(`re-pin ${p.name}`);
+      for (const q of i2cMovers(p, board)) followPart(q, () => Object.assign(q.pins, { sda: a, scl: b }));
+      edited(true);
+    };
+    box.append(btn);
+  }
+  return box;
+}
+// I2C: the parts on one SDA / SCL pair are one bus, told apart by their address.
+// Displays may use a second pair (the chip's second I2C controller, Wire1; not on
+// the ESP32-C3 / C6 or ESP8266): each bus takes two OLEDs (0x3C, 0x3D).
+const isI2cPart = (q) => !!partDef(q)?.pins.some((d) => d.shared === "i2c");
+const sameBus = (q, p) => q.pins?.sda === p.pins.sda && q.pins?.scl === p.pins.scl;
+const busCount = (board) => board?.i2cBuses || 1;
+// The parts a pin button moves with p: only p when it is a display and the chip has
+// a second bus (it may go on a pair of its own); else every part on its bus.
+function i2cMovers(p, board) {
+  const bus = chipParts().filter((q) => isI2cPart(q) && sameBus(q, p));
+  return p.type === "i2cdisplay" && busCount(board) > 1 ? [p] : bus.includes(p) ? bus : [...bus, p];
+}
+// [level, text] lines for an I2C part's Properties: its bus, the other bus, and
+// displays that would answer at the same address.
+function i2cBusNotes(p, board = periBoard()) {
+  const all = chipParts().filter(isI2cPart);
+  const mates = all.filter((q) => q !== p && sameBus(q, p));
+  const pairs = [...new Set(all.map((q) => `${q.pins.sda} / ${q.pins.scl}`))];
+  const out = [];
+  const two = busCount(board) > 1;
+  if (mates.length)
+    out.push([
+      "info",
+      `Same I2C bus (SDA ${p.pins.sda} / SCL ${p.pins.scl}): ${mates.map((q) => q.name).join(", ")}. Devices on one bus share the two wires and are told apart by their address.${
+        two && p.type === "i2cdisplay"
+          ? " The pin buttons move this display only: a display on another pair of pins goes on the chip's second I2C bus."
+          : " The pin buttons move them all."
+      }`,
+    ]);
+  if (pairs.length > busCount(board))
+    out.push([
+      "bad",
+      two
+        ? `I2C parts are on ${pairs.length} pairs of pins (${pairs.join(", ")}), but the chip has two I2C buses: use at most two pairs.`
+        : `I2C parts are on ${pairs.length} pairs of pins (${pairs.join(", ")}), but this chip has one I2C bus: give them all the same SDA and SCL.`,
+    ]);
+  if (p.type !== "i2cdisplay") return out;
+  const addr = (q) => (q.config.addr && q.config.addr !== "auto" ? q.config.addr : String(q.config.screen).startsWith("oled") ? "0x3C" : "0x27");
+  const screens = all.filter((q) => q.type === "i2cdisplay" && sameBus(q, p));
+  const same = screens.filter((q) => q !== p && addr(q) === addr(p));
+  if (same.length)
+    out.push([
+      "bad",
+      `${same.map((q) => q.name).join(", ")} ${same.length === 1 ? "has" : "have"} the same address (${addr(p)}) on this bus: the firmware drives them as one screen. Give each display on a bus its own address (I2C address below; set the same on the module)${two ? ", or put it on another pair of pins (the second bus)" : ""}.`,
+    ]);
+  const oleds = screens.filter((q) => String(q.config.screen).startsWith("oled"));
+  if (oleds.length > 2 && String(p.config.screen).startsWith("oled"))
+    out.push([
+      "bad",
+      `${oleds.length} OLEDs on one bus: an SSD1306 OLED can only be at 0x3C or 0x3D, so 2 fit on a bus.${two ? " Put the others on a second pair of pins (the chip's second I2C bus): 4 OLEDs in all." : ""}`,
+    ]);
+  if (two && pairs.length === 2 && !String(p.config.screen).startsWith("oled") && pairs[1] === `${p.pins.sda} / ${p.pins.scl}`)
+    out.push(["bad", `A character LCD works on the first I2C bus only (${pairs[0]}): the second bus takes OLEDs.`]);
+  return out;
+}
 // Why a part's pin would clash, or "". Two parts may not share a pin (except one
 // I2C bus). A program node on the part's pin is expected (it reads or drives the
 // part) unless it uses the pin the other way round.
@@ -360,11 +466,14 @@ const chipSignals = (dir, board = periBoard()) =>
       .filter((s) => s.dir === dir)
       .map((s) => ({ part: p, sig: s })),
   );
-// The part and signal a pin node uses on this chip, or null.
-const pinNodeSignal = (n, board) =>
-  chipSignals(pinDir(n), board).find(
+// The part and signal a pin node uses on this chip, or null. Parts on one bus (two
+// I2C displays at 0x3C and 0x3D) share a pin: config.part, the part chosen, decides.
+const pinNodeSignal = (n, board) => {
+  const all = chipSignals(pinDir(n), board).filter(
     (x) => x.sig.gpio === n.config.pin && x.sig.key === n.config.signal,
-  ) || null;
+  );
+  return all.find((x) => x.part.id === n.config.part) || all[0] || null;
+};
 // The pin nodes of this chip that use a part (and, for an Input pin node, that signal).
 const pinNodeUsers = (part, sigKey, dir) =>
   chipFlow().nodes.filter(
@@ -411,6 +520,7 @@ function setPinSignal(n, x) {
   n.config.pin = x.sig.gpio;
   n.config.signal = x.sig.key;
   n.config.kind = x.part.type;
+  n.config.part = x.part.id; // which part, when several share the pin (one I2C bus)
   if (n.type === "pin-in" && kindChanged) n.config.interval = READ_EVERY[x.part.type] || 1000;
   if (followName) setName(n, autoName(n));
 }
@@ -436,7 +546,10 @@ function pinNodeChooser(n) {
     const o = periEl(
       "option",
       "",
-      `${shortPin(board, x.sig.gpio, dir)} · ${x.sig.label} (${sigUnit(n, x.sig)})${users.length ? ` · used by ${users[0].name}` : ""}`,
+      `${shortPin(board, x.sig.gpio, dir)} · ${x.sig.label} (${sigUnit(n, x.sig)})${
+        // Several parts on this pin (one I2C bus): which one.
+        options.some((y) => y !== x && y.sig.gpio === x.sig.gpio && y.sig.key === x.sig.key) ? ` · ${x.part.name}` : ""
+      }${users.length ? ` · used by ${users[0].name}` : ""}`,
     );
     o.value = String(k);
     if (x === current) o.selected = true;
@@ -851,7 +964,7 @@ function renderPeripherals() {
           .map(
             (x) =>
               partPinClash(it.part, x) ||
-              (board && pinAdvice(board, x.pin, x.use).find(([level]) => level === "bad")?.[1]),
+              (board && pinAdvice(board, x.pin, x.use, undefined, x.shared).find(([level]) => level === "bad")?.[1]),
           )
           .find(Boolean);
         if (clash) {
@@ -1062,6 +1175,12 @@ function showPart() {
 
   // Pins: a number with the suitable pins as buttons, or the one pin the board allows.
   area.append(periEl("div", "group-label", "WIRING"));
+  // I2C parts: the usual SDA / SCL pairs, both pins in one click.
+  const i2c = def.pins.some((d) => d.shared === "i2c" && d.key === "sda") && def.pins.some((d) => d.key === "scl");
+  if (board && i2c && i2cPairs(board).length) {
+    area.append(periEl("div", "pin-pairs-label", "Common I2C pins (SDA · SCL):"), i2cPairChips(p, board, edited));
+    for (const [level, t] of i2cBusNotes(p, board)) area.append(periEl("div", "pin-" + level, `${{ bad: "✗", info: "i" }[level]} ${t}`));
+  }
   for (const d of def.pins) {
     if (!partWhen(p.config, d.when, def.fields)) continue;
     const label = periEl("label", "", d.label);
@@ -1096,7 +1215,7 @@ function showPart() {
       const x = { pin: now, use: d.use, shared: d.shared };
       const lines = [
         ...(partPinClash(p, x) ? [["bad", partPinClash(p, x)]] : []),
-        ...pinAdvice(board, now, d.use, p.config.pull),
+        ...pinAdvice(board, now, d.use, p.config.pull, d.shared),
       ];
       for (const [level, t] of lines)
         area.append(periEl("div", "pin-" + level, `${{ bad: "✗", warn: "!", ok: "✓", info: "i" }[level]} ${t}`));

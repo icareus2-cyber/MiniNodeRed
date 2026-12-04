@@ -195,3 +195,20 @@ test("local serial: a disconnect during a slow open waits for it, so an upload g
   assert.equal(port.isOpen, false);
   assert.equal(monitor.busy, false);
 });
+test("local serial: a command sent while the status poll writes waits for it, not refused", async () => {
+  class SlowWrite extends MockPort {
+    write(text, callback) {
+      this.sent.push(text);
+      setTimeout(callback, 60); // a write that takes a moment
+    }
+  }
+  const monitor = new LocalSerialMonitor(() => {}, SlowWrite);
+  await monitor.connect("COM_TEST", 115200);
+  const poll = monitor.send("mf?\n");
+  assert.equal(monitor.busy, true);
+  await monitor.send("status\n"); // from the Console, during the poll
+  await poll;
+  assert.deepEqual(monitor.port.sent, ["mf?\n", "status\n"]);
+  assert.equal(monitor.busy, false);
+  await monitor.disconnect();
+});

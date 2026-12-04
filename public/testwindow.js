@@ -353,6 +353,20 @@ const QUICK_TESTS = [
       return { result: n > 0 ? "pass" : "fail", text: `${n} network${n === 1 ? "" : "s"}${best ? ` · ${best}` : ""}` };
     },
   },
+  {
+    id: "i2c",
+    label: "I2C scan",
+    title: "Finds I2C devices (a display, sensors) on every pair of pins, also with a built-in OLED powered and reset (i2c scan, a few seconds). Send reboot afterwards: the flow's I2C bus is moved",
+    command: "i2c scan",
+    wait: 30000,
+    judge: (r) => {
+      if (/not available on this chip/i.test(r)) return { result: "skip", text: "not on this chip" };
+      const found = [...r.matchAll(/found SDA (\d+) SCL (\d+): ([^\n]+)/g)].map((m) => `SDA ${m[1]} · SCL ${m[2]}: ${m[3]}`);
+      if (found.length) return { result: "pass", text: `${found.join(" | ")}${/found only after ([^:]+)/.test(r) ? ` (needs ${/found only after ([^:]+)/.exec(r)[1]})` : ""}` };
+      if (/no I2C device answered/i.test(r)) return { result: "fail", text: "no I2C device answered on any pin pair" };
+      return notInBuild(r) || { result: "fail", text: r || "no answer" };
+    },
+  },
 ];
 // The reply to a command: the "» " lines printed after it (without the prefix).
 function replyOf(text) {
@@ -778,8 +792,11 @@ function testPane(chip, index) {
 }
 const project = () => (typeof flow !== "undefined" ? flow : { nodes: [], edges: [] });
 
-function openTestWindow() {
+function openTestWindow({ upload = false } = {}) {
   // (Called by 🧪 Test window and by ↥ Upload to board: the same window, both chips.)
+  // ↥ Upload to board starts afresh: no ✓ / ✗ of an earlier upload (unless one runs now).
+  const fresh = upload && !$("upload").disabled;
+  if (fresh) testWin.status.clear();
   if (!webSerialSupported)
     return toast("The Test window needs Web Serial: open Microflow in Chrome or Edge (https:// or localhost).");
   if (!testWin.dialog) {
@@ -815,7 +832,8 @@ function openTestWindow() {
     testWin.body = body;
   }
   testWinBuild();
-  testWinUploads();
+  if (fresh) for (const p of testWin.panes) p.showStatus?.();
+  testWinUploads(fresh);
   if (testFloated()) return testWin.win.focus(); // already in its own window
   const dialog = testWin.dialog;
   if (!dialog.open) dialog.show();
@@ -904,7 +922,8 @@ function twSyncUploadButtons() {
 }
 if (typeof document !== "undefined" && typeof MutationObserver !== "undefined" && document.getElementById("upload"))
   new MutationObserver(twSyncUploadButtons).observe(document.getElementById("upload"), { attributes: true, attributeFilter: ["disabled"] });
-async function testWinUploads() {
+// fresh: without the result of the last upload (↥ Upload to board).
+async function testWinUploads(fresh = false) {
   if (typeof uploadArea !== "function") return;
   const run = (twBuilding = testWin.building = {});
   const start = currentChipId();
@@ -915,7 +934,7 @@ async function testWinUploads() {
       if (run !== twBuilding) return;
       // Being uploaded: keep its progress and result.
       if (pane.upload.querySelector(".upload-row button:disabled, .ota-progress:not([hidden])") && $("upload").disabled) continue;
-      const last = pane.upload.querySelector(".result-head")?.cloneNode(true); // ✓ uploaded / ✗ failed
+      const last = fresh ? null : pane.upload.querySelector(".result-head")?.cloneNode(true); // ✓ uploaded / ✗ failed
       pane.upload.replaceChildren(el("p", "muted", "Preparing the upload…"));
       if (currentChipId() !== pane.chip.id) showChip(pane.chip.id);
       let area;

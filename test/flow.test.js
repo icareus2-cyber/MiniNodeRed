@@ -840,7 +840,7 @@ test("PC input emulation: inputs read through overrides, every node reports, deb
   assert.match(src, /emu \[<pin> <0-4095\|off>\]/, "help lists emu");
   assert.match(
     src,
-    /void setup\(\) \{\n {2}Serial\.begin\(115200\);\n {2}for \(size_t p = 0; p < 55; p\+\+\) mfEmu\[p\] = mfEmuIdle\[p\] = -1;/,
+    /void setup\(\) \{\n {2}Serial\.setRxBufferSize\(1024\);[^\n]*\n {2}Serial\.begin\(115200\);\n {2}for \(size_t p = 0; p < 55; p\+\+\) mfEmu\[p\] = mfEmuIdle\[p\] = -1;/,
   );
   assert.match(src, /\\"emu\\":1/, "status reports the emulation build");
   // Every debug build has the PC's test channel (the upload port stays for testing).

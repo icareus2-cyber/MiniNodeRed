@@ -5518,7 +5518,7 @@ function portLabel(port) {
   if (pid === 0x1001)
     return usbSerialBoard()
       ? "ESP native USB port (USB-Serial-JTAG): upload, serial monitor, Web Serial"
-      : "ESP native USB port (USB-Serial-JTAG): JTAG / USB; Microflow's serial output is on the UART port";
+      : "ESP native USB port (USB-Serial-JTAG): upload here and Microflow's serial output is here too";
   return "ESP native USB port (USB OTG, program running)";
 }
 // Web Serial on a board with two USB sockets: the chip's own USB shows no serial output.
@@ -5527,7 +5527,7 @@ function webSerialPortCheck() {
   const two = boards.find((b) => b.id === $("board").value)?.look?.ports;
   if (two && info.usbVendorId === 0x303a)
     toast(
-      "This is the board's native USB socket (USB OTG / JTAG). Microflow's serial output is on the UART socket: plug the cable into the socket marked UART and connect again.",
+      "This is the board's native USB socket. Microflow's serial output is here when the firmware was uploaded through this socket; uploaded through the UART socket, it is there (plug the cable into the socket marked UART).",
     );
   else if (two && UART_BRIDGES[info.usbVendorId])
     toast(
@@ -5555,7 +5555,7 @@ $("scan").onclick = attempt(async () => {
       el(
         "p",
         "muted",
-        "This board has two USB sockets: plug in the one marked UART and choose its port (a CH34x or CP210x bridge) for uploads, the serial monitor and Web Serial. The other socket is the chip's own USB (OTG / JTAG).",
+        "This board has two USB sockets: the one marked UART (a CH34x or CP210x bridge) and the chip's own USB. Either works for uploads; the firmware's serial output (serial monitor, Web Serial, terminal) is on the socket it was uploaded through.",
       ),
     );
   for (const port of ports) {
@@ -5666,6 +5666,7 @@ function updateSerialUI(connected, message) {
   baudControls();
   $("serialPort").disabled = connected || serialBusy;
   $("scan").disabled = connected || serialBusy;
+  if ($("chipInfo")) $("chipInfo").disabled = serialBusy; // chipinfo.js closes the monitor itself
 }
 // Boards whose USB port is the chip's own USB serial: the baud
 // rate is ignored there, so the baud controls are switched off.

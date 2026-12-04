@@ -40,7 +40,7 @@ test("saved MQTT in/out boxes load as Radio in/out with MQTT", () => {
     /mqtt\.publish\(mfTopic\("lab\/\{\{device\}\}\/x"\)\.c_str\(\)/,
   );
   assert.match(r.source, /mqtt\.subscribe\("lab\/\+\/x"\)/);
-  assert.doesNotMatch(r.source, /esp_now|Wire\.h/);
+  assert.doesNotMatch(r.source, /esp_now|Wire\.h>(?! \/\/ i2c scan)/); // (the terminal's i2c scan has it)
 });
 test("ESP-NOW: broadcast topic + payload, topic filters, no broker needed", () => {
   // Release without remote update: no WiFi join, so a fixed channel.

@@ -149,11 +149,16 @@ async function webFlash(port, firmware, { board, onProgress, onLine, onStage, ps
       try {
         await withinTime(loader.main(), CONNECT_MS, () => Error(`no answer in ${CONNECT_MS / 1000} s`));
       } catch (e) {
+        // No answer: once more at the slower speed (some USB bridges and long cables
+        // need it), unless the port itself could not be opened.
+        const busy = /open/i.test(e.message);
         throw Object.assign(
           Error(
-            `The chip did not answer (${e.message}). Close other programs using the port (Arduino Serial Monitor, PuTTY, another tab or Microflow window, node tools/mfdev.js). If it still fails: unplug the USB cable and plug it in again, or hold the BOOT (or FLASH) button, press and release RESET (EN), release BOOT, then upload again. If the port then stays busy, reload this page.`,
+            busy
+              ? `The chip did not answer (${e.message}). Close other programs using the port (Arduino Serial Monitor, PuTTY, another tab or Microflow window, node tools/mfdev.js), or unplug the USB cable and plug it in again. If the port then stays busy, reload this page.`
+              : `The chip did not answer (${e.message}): it did not go into upload mode. Put it there by hand: hold the BOOT button (PRG on Heltec, FLASH on NodeMCU), press and release RESET (EN or RST), release BOOT, then upload again. Still nothing: try another USB cable (some only charge) or USB socket, and check the port is the board's (unplugging it makes the port disappear).`,
           ),
-          { final: true },
+          { final: busy || baudrate === FLASH_BAUDS.at(-1) },
         );
       }
       onStage?.("Uploading to the board…");
@@ -214,7 +219,9 @@ async function uploadInBrowser({ flow, settings, stage, progress }) {
     log({ kind: "serial", message, time: new Date().toISOString() });
   try {
     stage?.("Compiling on the server…");
-    const r = await api("compile", { flow, settings, download: true });
+    // The chip's own USB (vendor 0x303A): Serial on it (lib/flow.js usbCdc).
+    const usbCdc = port.getInfo?.().usbVendorId === 0x303a;
+    const r = await api("compile", { flow, settings: { ...settings, usbCdc }, download: true });
     if (!r.firmware) throw Error("The server returned no firmware image to upload.");
     // As before a server upload: a build that does not fit the board is not flashed
     // (program space, RAM, the camera's PSRAM; lib/resources.js).
