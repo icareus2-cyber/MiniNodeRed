@@ -151,7 +151,7 @@ async function webFlash(port, firmware, { board, onProgress, onLine, onStage, ps
       } catch (e) {
         throw Object.assign(
           Error(
-            `The chip did not answer (${e.message}). Close other programs using the port (Arduino Serial Monitor, PuTTY, another tab). If it still fails: unplug the USB cable and plug it in again, or hold the BOOT (or FLASH) button, press and release RESET (EN), release BOOT, then upload again. If the port then stays busy, reload this page.`,
+            `The chip did not answer (${e.message}). Close other programs using the port (Arduino Serial Monitor, PuTTY, another tab or Microflow window, node tools/mfdev.js). If it still fails: unplug the USB cable and plug it in again, or hold the BOOT (or FLASH) button, press and release RESET (EN), release BOOT, then upload again. If the port then stays busy, reload this page.`,
           ),
           { final: true },
         );
@@ -225,6 +225,14 @@ async function uploadInBrowser({ flow, settings, stage, progress }) {
           .map((i) => `${i.name}: ${i.text}`)
           .join("; ")}`,
       );
+    // Microflow's own Serial monitor runs on the server and holds its COM port: Windows
+    // would refuse the browser that port ("Failed to open serial port"). Server
+    // uploads close it too. (Which COM port the browser chose is not known here.)
+    const monitor = await api("serial/status").catch(() => null);
+    if (monitor?.connected) {
+      await api("serial/disconnect", {}).catch(() => {});
+      note(`Serial monitor closed (${monitor.path || "its port"}): the upload needs the port.`);
+    }
     stage?.("Uploading to the board…");
     note(`Browser upload: build ${r.build} (${Math.round(r.firmware.base64.length * 0.75 / 1024)} KB) to the board on USB`);
     const done = await webFlash(port, r.firmware, {

@@ -1490,6 +1490,7 @@ const scopeData = new Map(); // node id → [{ t, v }]
 const SIM_INPUTS = new Set(["digital-read", "gpio-watch"]);
 const pressedLevel = (n) => (n.config.pull === "pullup" ? 0 : 1);
 function simInputControls(n, e) {
+  if (n.type === "analog-in") return simAnalogSlider(n, e);
   if (!SIM_INPUTS.has(n.type) || !simPins || emuActive) return;
   const pin = Number(n.config.pin);
   if (!(pin in simPins)) return;
@@ -1529,8 +1530,54 @@ function simInputControls(n, e) {
   box.append(push, toggle);
   e.append(box);
 }
+// ▶ Simulate: an analog input (Analog sample, or an Input pin wired to a
+// potentiometer) gets a slider for the simulated ADC reading, 0 to the top of its
+// resolution (as the VIRTUAL PINS strip). The node sends the value at its interval.
+function simAnalogSlider(n, e) {
+  if (!simPins || emuActive) return;
+  const pin = Number(n.config.pin);
+  if (!(pin in simPins)) return;
+  const native = boards.find((b) => b.id === $("board").value)?.family === "esp8266" ? 10 : 12;
+  const bits = n.config.bits && n.config.bits !== "native" ? Number(n.config.bits) : native;
+  const max = 2 ** bits - 1;
+  const box = el("div", "sim-controls sim-analog");
+  const slider = Object.assign(el("input", "sim-adc"), {
+    type: "range",
+    min: 0,
+    max,
+    value: Math.min(max, simPins[pin] ?? 0),
+  });
+  slider.dataset.pin = pin;
+  slider.setAttribute("aria-label", `Simulated reading of analog pin ${pin}`);
+  slider.title = `Simulated ADC ${pin}: 0–${max}. The node sends it every ${n.config.interval || 1000} ms.`;
+  const out = el("span", "sim-adc-value", slider.value);
+  // While dragging: at most every 100 ms, and the last value when let go.
+  let timer = null;
+  const send = () => {
+    timer = null;
+    attempt(() => api("runtime/pin", { pin, value: Number(slider.value), chip: currentChipId() }))();
+  };
+  slider.oninput = () => {
+    out.textContent = slider.value;
+    timer ??= setTimeout(send, 100);
+  };
+  slider.onchange = () => {
+    clearTimeout(timer);
+    send();
+  };
+  slider.onpointerdown = (event) => event.stopPropagation(); // not a node drag
+  box.append(slider, out);
+  e.append(box);
+}
 // Keeps the SWITCH labels in step with the simulated pin levels.
 function updateSimSwitches() {
+  // Analog sliders too (moved in the VIRTUAL PINS strip), unless being dragged.
+  for (const s of document.querySelectorAll(".sim-adc")) {
+    const v = simPins?.[s.dataset.pin];
+    if (v === undefined || s.matches(":active")) continue;
+    s.value = Math.min(Number(s.max), v);
+    s.nextElementSibling.textContent = s.value;
+  }
   for (const t of document.querySelectorAll(".sim-switch")) {
     const on = simPins?.[t.dataset.pin] === Number(t.dataset.active);
     t.textContent = on ? "ON" : "OFF";
@@ -5758,8 +5805,16 @@ api("serial/status")
   });
 // Exported flows leave passwords out (Advanced settings such as a broker password):
 // the file is meant for sharing. Saved flows on this PC keep them.
+// A file of the flow to keep or to pass on; Import opens it again. As Save, it keeps
+// the board (one chip) and an unticked Use MQTT, so the import sets them up again.
+// Named after the flow and the day, e.g. "Greenhouse 2026-12-03.json".
 $("export").onclick = () => {
   const copy = structuredClone(flow);
+  copy.name = $("flowName").value.trim() || copy.name;
+  if (!copy.chips?.length) copy.board = $("board").value;
+  if (!$("mqttOn").checked) copy.mqtt = false;
+  const day = new Date().toLocaleDateString("sv"); // 2026-12-03
+  const name = (copy.name || "microflow").replace(/[\\/:*?"<>|\x00-\x1f]+/g, "_").trim().slice(0, 80) || "microflow";
   let removed = 0;
   for (const n of copy.nodes)
     for (const f of catalog[n.type]?.fields || [])
@@ -5767,11 +5822,26 @@ $("export").onclick = () => {
         n.config[f.key] = "";
         removed++;
       }
-  download("microflow.json", JSON.stringify(copy, null, 2), "application/json");
-  if (removed)
-    toast(
-      `Exported without ${removed} password${removed > 1 ? "s" : ""}: enter ${removed > 1 ? "them" : "it"} again after importing.`,
-    );
+  download(`${name} ${day}.json`, JSON.stringify(copy, null, 2), "application/json");
+  toast(
+    `Flow downloaded as “${name} ${day}.json” (in your Downloads folder): Import opens it again.${
+      removed ? ` Without ${removed} password${removed > 1 ? "s" : ""}: enter ${removed > 1 ? "them" : "it"} again after importing.` : ""
+    }`,
+  );
+};
+// A new, empty flow on the canvas. Unsaved changes are lost, so it asks first.
+$("newFlow").onclick = () => {
+  if (
+    dirty &&
+    !confirm(
+      `Start a new flow?
+
+“${$("flowName").value || flow.name}” has unsaved changes: they will be lost. Cancel, then Save (or Export) to keep them.`,
+    )
+  )
+    return;
+  resetDeletedFlow();
+  toast("New flow: drag nodes from the left onto the canvas. Saved flows are under ▤.");
 };
 $("import").onclick = () => $("fileInput").click();
 $("fileInput").onchange = attempt(async () => {

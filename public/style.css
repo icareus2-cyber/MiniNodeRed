@@ -759,6 +759,21 @@ details.advanced > label:first-of-type {
   gap: 6px;
   margin: 6px 0 0 27px;
 }
+.sim-analog {
+  align-items: center;
+  margin-right: 10px;
+}
+.sim-analog .sim-adc {
+  flex: 1;
+  min-width: 40px;
+  width: auto;
+  margin: 0;
+}
+.sim-analog .sim-adc-value {
+  min-width: 4ch;
+  font: 11px ui-monospace, monospace;
+  color: #46574a;
+}
 .sim-controls button {
   margin: 0;
   min-width: 46px;
@@ -4432,6 +4447,16 @@ body.emulating #nodes .flow-node.selected {
 }
 .example-item.other-board {
   opacity: 0.6;
+}
+/* Shows / hides the examples for other boards. */
+.example-more {
+  width: 100%;
+  margin: 8px 0 4px;
+  padding: 4px 6px;
+  font-size: 12px;
+  text-align: left;
+  background: transparent;
+  border: 1px dashed #b9c7bd;
 }
 /* Examples of one pane: Peripheral devices | CPU program */
 .example-sides {

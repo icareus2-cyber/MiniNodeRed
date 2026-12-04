@@ -229,6 +229,9 @@ function renderBoardTests() {
   box.append(all);
 }
 
+// The examples follow the board selected in the Device panel; those for other boards
+// (or that do not fit this one) are folded away under a button.
+let exampleOthers = false;
 async function renderExampleFlows() {
   const box = $("exampleFlows");
   const board = selectedBoard()?.id || "";
@@ -236,7 +239,25 @@ async function renderExampleFlows() {
   box.replaceChildren(el("div", "group-label", `EXAMPLE FLOWS · ${shortBoard(board).toUpperCase()}`));
   // The ones that run on the selected board first (by number); the others open on a board they fit.
   list.sort((a, b) => !!a.problem - !!b.problem || (a.number ?? 1e9) - (b.number ?? 1e9));
+  const others = list.filter((e) => e.problem).length;
+  if (others === list.length) box.append(el("p", "muted", "No examples for this board yet."));
+  let folded = false;
   for (const e of list) {
+    if (e.problem && !folded) {
+      folded = true;
+      const more = el(
+        "button",
+        "example-more",
+        `${exampleOthers ? "▾ Hide" : "▸ Show"} ${others} example${others > 1 ? "s" : ""} that need another board`,
+      );
+      more.title = "Examples written for another board, or using pins or parts this board lacks (point at one to see why): they open on a board they fit.";
+      more.onclick = () => {
+        exampleOthers = !exampleOthers;
+        renderExampleFlows().catch((err) => toast(err.message));
+      };
+      box.append(more);
+    }
+    if (e.problem && !exampleOthers) continue;
     const item = el("button", `example-item${e.problem ? " other-board" : ""}`);
     item.title = `${exampleNo(e)}${e.problem ? `${e.problem}\n\n` : ""}${e.description}`;
     item.append(

@@ -320,14 +320,22 @@ const readExample = (name) => {
   if (!fs.existsSync(file)) throw notFound("Example");
   return JSON.parse(fs.readFileSync(file, "utf8"));
 };
+// One board in two memory sizes (freenove-s3cam and freenove-s3cam-n16r8).
+const sameBoard = (a, b) => a.replace(/-n16r8$/, "") === b.replace(/-n16r8$/, "");
 function exampleProblem(flow, board) {
-  if (!boards[board] || flow.chips?.length) return null;
-  // Made for a Linux board (Luckfox), or for a microcontroller: the other kind does
-  // not run it (the pins have the same numbers, but not the same meaning).
+  if (!boards[board]) return null;
+  // Several chips: each chip has its board; listed for those boards.
+  if (flow.chips?.length) {
+    const own = [...new Set(flow.chips.map((c) => c.board).filter((b) => boards[b]))];
+    return !own.length || own.some((b) => sameBoard(b, board))
+      ? null
+      : `Made for ${own.map((b) => boards[b].label).join(" and ")}.`;
+  }
+  // Saved with a board: written for that board (its buttons, screen, camera, pins),
+  // so it is listed for that board only, even where it would also compile (the TTGO
+  // examples on another board with a screen). Examples for any board save none.
   const madeFor = boards[flow.board];
-  const linux = (b) => b?.family === "linux";
-  if (madeFor && linux(madeFor) !== linux(boards[board]))
-    return `Made for ${madeFor.label}.`;
+  if (madeFor && !sameBoard(flow.board, board)) return `Made for ${madeFor.label}.`;
   try {
     return analyze(validate(structuredClone(flow)), board).errors[0] || null;
   } catch (e) {
