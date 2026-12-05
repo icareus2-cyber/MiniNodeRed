@@ -1,6 +1,9 @@
 // ── 📱 PWA button (bottom of the Peripheral devices pane): control the board's
-// on/off outputs (relays, LEDs, outputs, buzzers) from a phone, through the phone
-// panel at micrologiclink.com/pwa (phone-panel/ in this project).
+// on/off outputs (relays, LEDs, outputs, buzzers) from a phone, either through the
+// phone panel at micrologiclink.com/pwa (phone-panel/ in this project) and an MQTT
+// broker on the internet, or (local mode) through a panel the board serves itself
+// on the home WiFi, which needs no broker and no internet (Web in / Web out / Web
+// page nodes, lib/webfw.js).
 // Auto logic: the button adds (or updates) the program the panel needs, as in
 // example #56: a PWA node, a C/C++ node keeping the switches (sw[]) that sets each
 // part's Output pin node and sends {"on":[…]} back to the phone (Link out → Link in
@@ -45,19 +48,36 @@ function phoneOutputs() {
     })
     .filter(Boolean);
 }
-// The program the button made before (its C/C++ node and the PWA node wired into it).
+// The program the button made before: its C/C++ node, and around it the PWA node and
+// the Link out / Link in back to it (cloud), or the Web in, Web out and Web page
+// (local: the board serves the panel itself).
+const PHONE_PAGE_MARK = "<!-- Microflow phone panel (PWA button) -->";
+const PHONE_API = "phone"; // POST /api/phone (Web in), {"phone": …} in GET /api (Web out)
 function phoneLogicNodes() {
   const nodes = chipFlow().nodes;
   const code = nodes.find((n) => n.type === "arduino" && String(n.config?.vars || "").startsWith(PHONE_MARK));
-  const pwa = code && nodes.find((n) => n.type === "pwa" && flow.edges.some((e) => e.from === n.id && e.to === code.id));
-  return { code, pwa: pwa || null };
+  const into = (type) => code && nodes.find((n) => n.type === type && flow.edges.some((e) => e.from === n.id && e.to === code.id));
+  const outOf = (type) => code && nodes.find((n) => n.type === type && flow.edges.some((e) => e.from === code.id && e.to === n.id));
+  const linkOut = outOf("link-out");
+  const linkIn =
+    linkOut && nodes.find((n) => n.type === "link-in" && n.config.link === linkOut.config.link && n.config.link === "phonestate");
+  return {
+    code,
+    pwa: into("pwa") || null,
+    linkOut: linkOut || null,
+    linkIn: linkIn || null,
+    webIn: into("web-in") || null,
+    webOut: outOf("web-out") || null,
+    page: nodes.find((n) => n.type === "web-page" && String(n.config?.html || "").includes(PHONE_PAGE_MARK)) || null,
+  };
 }
 const phoneName = (base) => {
   const taken = takenNames();
   if (!taken.has(base)) return base;
   for (let k = 2; ; k++) if (!taken.has(base + k)) return base + k;
 };
-const phoneSwitchCode = (outs) => ({
+// sinks: the nodes the state goes to (Link out to the PWA node, or Web out).
+const phoneSwitchCode = (outs, sinks) => ({
   vars:
     `${PHONE_MARK}\n` +
     "bool sw[10] = {false}; // the panel's switches (on the chip: the truth)\n" +
@@ -78,14 +98,102 @@ const phoneSwitchCode = (outs) => ({
     "}\n" +
     "// The parts: switch 1 is the first, and so on.\n" +
     outs.map(({ part, node }, i) => `${node.name} = sw[${i}]; // switch ${i + 1}: ${part.name}`).join("\n") +
-    "\nSTATE = panelState(); // back to the phone",
+    "\n" +
+    sinks.map((s) => `${s.name} = panelState(); // back to the phone`).join("\n"),
   loop: "",
   error: "",
 });
 
-// Adds or updates the phone program for these parts (one undo step). Returns the
-// PWA node (its id is the panel id in the topics) and what was added.
-function addPhoneLogic(outs, title, wsUrl) {
+// The panel the board serves itself (local mode): switches that POST to /api/phone
+// and read {"phone":{"on":[…]}} from /api. Relative addresses: it also works in the
+// simulator (/sim/ on this PC).
+function phoneLocalPage(title, names) {
+  const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  // In a <script>: JSON, with < escaped so a name cannot end the script.
+  const js = (v) => JSON.stringify(v).replace(/</g, "\\u003c");
+  return `<!doctype html>
+${PHONE_PAGE_MARK}
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#2f5d46">
+<title>${esc(title)}</title>
+<style>
+body { margin: 0; font: 17px system-ui, sans-serif; background: #eef2ec; color: #1f2a22; }
+header { background: #2f5d46; color: #fff; padding: 14px 16px; }
+h1 { margin: 0 0 4px; font-size: 20px; }
+#st { font-size: 13px; opacity: .9; }
+#st::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: #c9b458; }
+#st.ok::before { background: #6fdc8c; }
+#st.bad::before { background: #ff7b6b; }
+main { padding: 12px; display: grid; gap: 10px; }
+.sw { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 16px; border: 1px solid #cdd8cf; border-radius: 12px; background: #fff; font: inherit; color: inherit; text-align: left; }
+.knob { width: 52px; height: 30px; border-radius: 15px; background: #c3cbc5; position: relative; flex: none; transition: background .15s; }
+.knob::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: left .15s; }
+.on .knob { background: #2f9e5b; }
+.on .knob::after { left: 25px; }
+.wait { opacity: .55; }
+footer { padding: 4px 16px 20px; font-size: 12px; color: #5d6b61; }
+</style>
+</head>
+<body>
+<header><h1>${esc(title)}</h1><span id="st">Connecting…</span></header>
+<main id="list"></main>
+<footer>On this WiFi only, no internet needed. Add to Home screen to keep it as an app.</footer>
+<script>
+var NAMES = ${js(names)};
+var rows = [], busy = 0;
+var list = document.getElementById("list"), st = document.getElementById("st");
+NAMES.forEach(function (name, i) {
+  var b = document.createElement("button");
+  b.className = "sw";
+  b.innerHTML = '<span class="name"></span><span class="knob"></span>';
+  b.querySelector(".name").textContent = name;
+  b.onclick = function () { send({ n: i + 1, on: b.classList.contains("on") ? 0 : 1 }, b); };
+  list.appendChild(b);
+  rows.push(b);
+});
+function show(values) {
+  var s = values && values.${PHONE_API};
+  if (!s || !s.on) return;
+  rows.forEach(function (b, i) { b.classList.toggle("on", !!s.on[i]); });
+}
+function status(ok) {
+  st.className = ok ? "ok" : "bad";
+  st.textContent = ok ? "Board connected" : "Board not answering: is the phone on the same WiFi?";
+}
+function send(msg, b) {
+  busy++;
+  if (b) b.classList.add("wait");
+  fetch("api/${PHONE_API}", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(msg) })
+    .then(function (r) { return r.json(); })
+    .then(function (v) { show(v); status(true); })
+    .catch(function () { status(false); })
+    .then(function () { busy--; if (b) b.classList.remove("wait"); });
+}
+function poll() {
+  if (busy) return;
+  fetch("api", { cache: "no-store" })
+    .then(function (r) { return r.json(); })
+    .then(function (v) { show(v); status(true); })
+    .catch(function () { status(false); });
+}
+send({ get: 1 });
+setInterval(poll, 1500);
+</script>
+</body>
+</html>
+`;
+}
+
+// Adds or updates the phone program for these parts (one undo step). mode: "cloud"
+// (PWA node, through a broker) or "local" (the board's own web page). The other
+// mode's nodes are removed. Returns the PWA node (cloud: its id is the panel id in
+// the topics) and what was added and removed.
+function addPhoneLogic(outs, title, mode, wsUrl = "") {
   remember("phone control (PWA)");
   const make = (type, label, x, y, config = {}) => {
     const c = catalog[type];
@@ -104,6 +212,7 @@ function addPhoneLogic(outs, title, wsUrl) {
   const here = flow.nodes.filter((n) => onTab(n));
   const y0 = here.length ? Math.min(650, Math.max(...here.map((n) => n.y)) + 130) : 60;
   const added = [];
+  const removed = [];
   // Each part's Output pin node (one per part: an existing one is reused).
   const wired = outs.map(({ part, sig }, k) => {
     let node = pinNodeUsers(part, sig.key, "out")[0];
@@ -115,50 +224,89 @@ function addPhoneLogic(outs, title, wsUrl) {
     }
     return { part, node };
   });
-  let { code, pwa } = phoneLogicNodes();
-  if (!pwa) {
-    pwa = make("pwa", "PWA", 40, y0);
-    pwa.name = phoneName("PHONE");
-    added.push(pwa.name);
-  }
+  const old = phoneLogicNodes();
+  const drop = (...list) => {
+    const ids = new Set(list.filter(Boolean).map((n) => n.id));
+    if (!ids.size) return;
+    for (const n of flow.nodes) if (ids.has(n.id)) removed.push(n.name);
+    flow.nodes = flow.nodes.filter((n) => !ids.has(n.id));
+    flow.edges = flow.edges.filter((e) => !ids.has(e.from) && !ids.has(e.to));
+  };
+  let code = old.code;
   if (!code) {
     code = make("arduino", "C/C++", 330, y0);
     code.name = phoneName("PHONESW");
-    flow.edges.push({ from: pwa.id, to: code.id });
     added.push(code.name);
   }
-  // The state goes back to the phone: STATE (Link out) → Link in → PWA.
-  const nodes = chipFlow().nodes;
-  let state = nodes.find((n) => n.type === "link-out" && flow.edges.some((e) => e.from === code.id && e.to === n.id));
-  if (!state) {
-    const link = "phonestate";
-    state = make("link-out", "Link out", 330, y0 + 110, { link });
-    state.name = phoneName("STATE");
-    flow.edges.push({ from: code.id, to: state.id });
-    const back = make("link-in", "Link in", 40, y0 + 110, { link });
-    back.name = phoneName("STATEIN");
-    flow.edges.push({ from: back.id, to: pwa.id });
-    added.push(state.name, back.name);
+  let pwa = null;
+  let sinks;
+  let pagePath = null;
+  if (mode === "local") {
+    drop(old.pwa, old.linkOut, old.linkIn);
+    let webIn = old.webIn;
+    if (!webIn) {
+      webIn = make("web-in", "Web in", 40, y0, { name: PHONE_API });
+      webIn.name = phoneName("PHONEWEB");
+      flow.edges.push({ from: webIn.id, to: code.id });
+      added.push(webIn.name);
+    }
+    let webOut = old.webOut;
+    if (!webOut) {
+      webOut = make("web-out", "Web out", 330, y0 + 110, { name: PHONE_API });
+      webOut.name = phoneName("PHONESTATE");
+      added.push(webOut.name);
+    }
+    webIn.config.name = webOut.config.name = PHONE_API;
+    let page = old.page;
+    if (!page) {
+      // The home page, unless another Web page has it: then /phone.
+      const home = chipFlow().nodes.some((n) => n.type === "web-page" && n.config.path === "/");
+      page = make("web-page", "Phone panel", 40, y0 + 110, { path: home ? "/phone" : "/" });
+      page.name = phoneName("PHONEPAGE");
+      added.push(page.name);
+    }
+    page.config.html = phoneLocalPage(title, outs.map((x) => x.part.name.slice(0, 30)));
+    sinks = [webOut];
+    pagePath = page.config.path;
+  } else {
+    drop(old.webIn, old.webOut, old.page);
+    pwa = old.pwa;
+    if (!pwa) {
+      pwa = make("pwa", "PWA", 40, y0);
+      pwa.name = phoneName("PHONE");
+      flow.edges.push({ from: pwa.id, to: code.id });
+      added.push(pwa.name);
+    }
+    // The state goes back to the phone: STATE (Link out) → Link in → PWA.
+    let state = old.linkOut;
+    if (!state) {
+      const link = "phonestate";
+      state = make("link-out", "Link out", 330, y0 + 110, { link });
+      state.name = phoneName("STATE");
+      const back = make("link-in", "Link in", 40, y0 + 110, { link });
+      back.name = phoneName("STATEIN");
+      flow.edges.push({ from: back.id, to: pwa.id });
+      added.push(state.name, back.name);
+    }
+    const rows = [];
+    for (let i = 0; i < wired.length; i += 5) rows.push(wired.slice(i, i + 5).map((_, k) => `S${i + k + 1}`));
+    Object.assign(pwa.config, {
+      title: title.slice(0, 40),
+      layout: "custom",
+      keys: JSON.stringify(rows),
+      sends: "json",
+      wsUrl,
+    });
+    sinks = [state];
   }
-  // STATE is the name the code sends to: keep it in step with the Link out.
-  Object.assign(code.config, phoneSwitchCode(wired));
-  code.config.message = code.config.message.replace(/^STATE = /m, `${state.name} = `);
-  // The code's wires: its Output pin nodes and the Link out, nothing else.
-  flow.edges = flow.edges.filter((e) => e.from !== code.id || e.to === state.id);
+  Object.assign(code.config, phoneSwitchCode(wired, sinks));
+  // The code's wires: its Output pin nodes and where the state goes, nothing else.
+  flow.edges = flow.edges.filter((e) => e.from !== code.id);
   for (const { node } of wired) flow.edges.push({ from: code.id, to: node.id });
-  const rows = [];
-  for (let i = 0; i < wired.length; i += 5)
-    rows.push(wired.slice(i, i + 5).map((_, k) => `S${i + k + 1}`));
-  Object.assign(pwa.config, {
-    title: title.slice(0, 40),
-    layout: "custom",
-    keys: JSON.stringify(rows),
-    sends: "json",
-    wsUrl,
-  });
+  for (const s of sinks) flow.edges.push({ from: code.id, to: s.id });
   changed();
   render();
-  return { pwa, added };
+  return { pwa, added, removed, path: pagePath };
 }
 
 // The phone panel's setup link (panelcore.js setupLink): base64url JSON, no password.
@@ -168,20 +316,40 @@ function phoneSetupLink(c) {
   return `${PHONE_HOME}#setup=${b64}`;
 }
 
-// Puts the broker and the Device ID in the Device panel (the board's firmware).
+// Local mode: no broker at all. The board serves the panel on the home WiFi
+// (http://<device id>.local/ or its IP address); it keeps working without internet.
+const PHONE_LOCAL = "local";
+const PHONE_LOCAL_LABEL = "This board, on your WiFi (no internet needed)";
+// Nodes besides the phone's that need the MQTT broker (local mode keeps it then).
+const phoneNeedsMqtt = () =>
+  chipFlow().nodes.some(
+    (n) => n.type === "pwa" || ((n.type === "mqtt-in" || n.type === "mqtt-out") && (n.config.protocol || "mqtt") === "mqtt"),
+  ) ||
+  ($("ota").checked && $("otaVia").value === "mqtt");
+const tick = (id, on) => {
+  if ($(id).checked === on) return;
+  $(id).checked = on;
+  $(id).dispatchEvent(new Event("change"));
+};
+
+// Puts the broker (or none) and the Device ID in the Device panel (the firmware).
 function phoneDeviceSettings({ broker: brokerId, host, user, pass, device }) {
-  const b = PHONE_BROKERS[brokerId];
-  const to = b.board(host);
-  if (!$("netOn").checked) {
-    $("netOn").checked = true;
-    $("netOn").dispatchEvent(new Event("change"));
-  }
-  if (!$("mqttOn").checked) {
-    $("mqttOn").checked = true;
-    $("mqttOn").dispatchEvent(new Event("change"));
-  }
+  tick("netOn", true);
   $("usbTest").checked = false;
   $("deviceId").value = device;
+  if (brokerId === PHONE_LOCAL) {
+    // No broker: the board answers the phone itself. MQTT stays on only when
+    // something else in the flow needs it.
+    const keep = phoneNeedsMqtt();
+    tick("mqttOn", keep);
+    saveSettings();
+    dirty = true;
+    $("saveState").textContent = "Unsaved changes";
+    return keep;
+  }
+  const b = PHONE_BROKERS[brokerId];
+  const to = b.board(host);
+  tick("mqttOn", true);
   $("host").value = to.host;
   $("mqttPort").value = String(to.port);
   $("brokerUrl").value = `${b.tls ? "mqtts" : "mqtt"}://${to.host}:${to.port}`;
@@ -191,12 +359,20 @@ function phoneDeviceSettings({ broker: brokerId, host, user, pass, device }) {
   saveSettings();
   dirty = true;
   $("saveState").textContent = "Unsaved changes";
+  return true;
 }
 
 const randomDeviceId = (base) => {
   const tail = Array.from(crypto.getRandomValues(new Uint8Array(4)), (x) => x.toString(36).padStart(2, "0")).join("").slice(0, 6);
   return `${base}-${tail}`;
 };
+// What the board is set up for now: local when the button made its web page.
+function phoneModeNow(tlsOk) {
+  const { page, pwa } = phoneLogicNodes();
+  if (page && !pwa) return PHONE_LOCAL;
+  const was = Object.entries(PHONE_BROKERS).find(([, b]) => b.board($("host").value).host === $("host").value && (!b.tls || tlsOk));
+  return was?.[0] || "hivemq-public";
+}
 
 // The window: settings first, then the QR code and the steps.
 function phoneControl() {
@@ -209,8 +385,10 @@ function phoneControl() {
   const field = (label, input, hint) => {
     const l = el("label", "", label);
     l.append(input);
-    if (hint) l.append(el("small", "muted", hint));
+    const small = hint !== undefined ? el("small", "muted", hint) : null;
+    if (small) l.append(small);
     form.append(l);
+    l.hint = small;
     return l;
   };
   const shown = outs.slice(0, PHONE_MAX);
@@ -229,17 +407,26 @@ function phoneControl() {
   });
   field("Panel title", title);
   const brokerPick = el("select");
-  for (const [id, b] of Object.entries(PHONE_BROKERS)) {
+  const group = (label, items) => {
+    const g = el("optgroup");
+    g.label = label;
+    g.append(...items);
+    return g;
+  };
+  const clouds = Object.entries(PHONE_BROKERS).map(([id, b]) => {
     const o = Object.assign(el("option", "", b.label), { value: id });
     if (b.tls && !tlsOk) {
       o.disabled = true;
       o.textContent += ` (not on ${board?.label || "this board"}: needs TLS)`;
     }
-    brokerPick.append(o);
-  }
-  const was = Object.entries(PHONE_BROKERS).find(([id, b]) => b.board($("host").value).host === $("host").value && (!b.tls || tlsOk));
-  brokerPick.value = was?.[0] || "hivemq-public";
-  field("Broker", brokerPick, "The phone and the board meet there (MQTT).");
+    return o;
+  });
+  brokerPick.append(
+    group("Anywhere: through a broker on the internet", clouds),
+    group("At home: no internet needed", [Object.assign(el("option", "", PHONE_LOCAL_LABEL), { value: PHONE_LOCAL })]),
+  );
+  brokerPick.value = phoneModeNow(tlsOk);
+  const brokerRow = field("How the phone reaches the board", brokerPick, "");
   const host = Object.assign(el("input"), { value: "", placeholder: "abc123.s1.eu.hivemq.cloud", maxLength: 120 });
   if (brokerPick.value === "hivemq") host.value = $("host").value;
   const hostRow = field("Cluster address", host, "HiveMQ Cloud → your cluster → Overview.");
@@ -251,18 +438,26 @@ function phoneControl() {
     value: $("deviceId").value.trim() || randomDeviceId(board?.id?.startsWith("esp8266") ? "relay" : "board"),
     maxLength: 32,
     required: true,
-    pattern: "[A-Za-z0-9_\\-]{1,32}",
   });
-  field("Device ID", device, "Letters, digits, - and _. On a public broker anyone who knows it can switch the board: keep it hard to guess.");
+  const deviceRow = field("Device ID", device, "");
   const warn = el("p", "pwa-warn");
   form.append(warn);
   const show = () => {
-    const b = PHONE_BROKERS[brokerPick.value];
+    const local = brokerPick.value === PHONE_LOCAL;
+    const b = PHONE_BROKERS[brokerPick.value] || {};
     hostRow.hidden = userRow.hidden = passRow.hidden = !b.login;
     host.required = user.required = !!b.login;
-    warn.textContent = b.login
-      ? ""
-      : "Public broker: fine for trying it out, but anyone can see these messages. For a relay on mains, use HiveMQ Cloud (an ESP32 board) or your own broker.";
+    brokerRow.hint.textContent = local
+      ? "The board shows the panel itself. The phone must be on the same WiFi; it works when the internet is down. No broker, no login."
+      : "The phone and the board meet at an MQTT broker: the phone works from anywhere, but both need the internet.";
+    deviceRow.hint.textContent = local
+      ? "Also the board's name on your WiFi: http://<Device ID>.local/. Letters, digits and -."
+      : "Letters, digits, - and _. On a public broker anyone who knows it can switch the board: keep it hard to guess.";
+    warn.textContent = local
+      ? "Anyone on your WiFi can open the panel: keep your WiFi password private."
+      : b.login
+        ? ""
+        : "Public broker: fine for trying it out, but anyone can see these messages. For a relay on mains, use HiveMQ Cloud (an ESP32 board), or this board on your WiFi.";
     warn.hidden = !warn.textContent;
   };
   brokerPick.onchange = show;
@@ -280,44 +475,52 @@ function phoneControl() {
   form.onsubmit = (e) => {
     e.preventDefault();
     attempt(() => {
-      const b = PHONE_BROKERS[brokerPick.value];
+      const local = brokerPick.value === PHONE_LOCAL;
+      const b = PHONE_BROKERS[brokerPick.value] || {};
       const h = host.value.trim().replace(/^(wss?|mqtts?|https?):\/\//i, "").replace(/[:/].*$/, "");
       if (b.login && !/^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(h))
         throw Error("Enter the cluster address, e.g. abc123.s1.eu.hivemq.cloud.");
-      if (!/^[A-Za-z0-9_-]{1,32}$/.test(device.value.trim())) throw Error("The Device ID: letters, digits, - and _.");
-      const s = { broker: brokerPick.value, host: h, user: user.value.trim(), pass: pass.value, device: device.value.trim() };
-      const { pwa, added } = addPhoneLogic(shown, title.value.trim(), b.ws(h));
-      phoneDeviceSettings(s);
+      const id = device.value.trim();
+      if (local ? !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,30}[A-Za-z0-9])?$/.test(id) : !/^[A-Za-z0-9_-]{1,32}$/.test(id))
+        throw Error(
+          local
+            ? "The Device ID is the board's name on your WiFi: letters, digits and - (not first or last)."
+            : "The Device ID: letters, digits, - and _.",
+        );
+      const s = { broker: brokerPick.value, host: h, user: user.value.trim(), pass: pass.value, device: id };
+      const names = shown.map((x) => x.part.name);
+      const made = addPhoneLogic(shown, title.value.trim(), local ? "local" : "cloud", local ? "" : b.ws(h));
+      const mqtt = phoneDeviceSettings(s);
+      if (local) return phoneInstallLocal({ ...made, device: id, mqtt });
       const link = phoneSetupLink({
         title: title.value.trim().slice(0, 40),
         style: "switch",
         count: shown.length,
-        names: shown.map((x) => x.part.name.slice(0, 20)),
+        names: names.map((n) => n.slice(0, 20)),
         broker: s.broker,
         host: b.login ? h : "",
         url: "",
         user: b.login ? s.user : "",
-        device: s.device,
-        panel: pwa.id,
+        device: id,
+        panel: made.pwa.id,
       });
-      phoneInstall(link, { login: !!b.login, added, pwa });
+      phoneInstall(link, { login: !!b.login, ...made });
     })();
   };
   modal("📱 Phone control (PWA)", form);
 }
 
-// The QR code and the steps to install the panel on the phone.
-function phoneInstall(link, { login, added, pwa }) {
-  const box = el("div", "phone-install");
-  box.append(
-    el(
-      "p",
-      "muted",
-      added.length
-        ? `Added to the CPU program: ${added.join(", ")}. Undo takes it back.`
-        : `The CPU program already had it: ${pwa.name} and its switches are up to date.`,
-    ),
-  );
+// What the button did to the CPU program, in one line.
+const phoneChanges = ({ added, removed }) =>
+  [
+    added.length && `Added to the CPU program: ${added.join(", ")}.`,
+    removed.length && `Removed: ${removed.join(", ")}.`,
+    added.length || removed.length ? "Undo takes it back." : "The CPU program already had it: its switches are up to date.",
+  ]
+    .filter(Boolean)
+    .join(" ");
+// A QR code with Copy link and Open here.
+function phoneQr(link) {
   const qrBox = el("div", "pwa-qr");
   if (typeof qrcode === "function") {
     const qr = qrcode(0, "M");
@@ -340,13 +543,19 @@ function phoneInstall(link, { login, added, pwa }) {
   const row = el("div", "step-row");
   row.append(copy, open);
   qrBox.append(row);
-  box.append(qrBox);
+  return qrBox;
+}
+
+// The QR code and the steps to install the panel on the phone.
+function phoneInstall(link, made) {
+  const box = el("div", "phone-install");
+  box.append(el("p", "muted", phoneChanges(made)), phoneQr(link));
   const steps = el("ol", "phone-steps");
   const step = (t) => steps.append(el("li", "", t));
   step("Save the flow, then ⬆ Upload it over USB (WiFi and MQTT are ticked; the Device panel has the broker).");
   step("Scan the QR code with the phone's camera (or send it the link): micrologiclink.com/pwa opens, set up for this board.");
   step(
-    login
+    made.login
       ? "Login from the menu: the panel opens ⚙ Setup; enter the broker password there and tap Save. It stays on the phone only."
       : "No login is needed on a public broker: the panel connects at once. ⚙ Setup (menu) changes names or the style.",
   );
@@ -354,9 +563,31 @@ function phoneInstall(link, { login, added, pwa }) {
   step("Install it: Android (Chrome) ⋮ → Install app / Add to Home screen; iPhone (Safari) Share → Add to Home Screen.");
   step("The switches show the board's real state; the dot at the top turns green when the board is online.");
   box.append(steps);
-  const done = button("Done", () => $("modal").close(), "primary");
-  box.append(done);
+  box.append(button("Done", () => $("modal").close(), "primary"));
   modal("📱 Install the phone panel", box);
+}
+
+// Local mode: the panel is the board's own page, http://<device id>.local/.
+function phoneInstallLocal(made) {
+  const path = made.path || "/";
+  const link = `http://${made.device.toLowerCase()}.local${path}`;
+  const box = el("div", "phone-install");
+  box.append(el("p", "muted", phoneChanges(made)), phoneQr(link));
+  const steps = el("ol", "phone-steps");
+  const step = (t) => steps.append(el("li", "", t));
+  step(
+    `Save the flow, then ⬆ Upload it over USB. ${made.mqtt ? "WiFi is ticked (MQTT stays on: other parts of this flow use the broker)." : "WiFi is ticked and MQTT is off: the board needs no broker and no internet."}`,
+  );
+  step("Connect the phone to the same WiFi as the board.");
+  step(`Scan the QR code with the phone's camera: ${link} opens the panel, served by the board.`);
+  step(
+    `If the phone can't open the name (some Android phones don't know .local names), use the board's IP address instead: the board prints “Web page: http://192.168…” on USB serial when it joins the WiFi, and your router lists it. Give the board a fixed IP in the router so the address stays the same.`,
+  );
+  step("Keep it on the phone: Android (Chrome) ⋮ → Add to Home screen; iPhone (Safari) Share → Add to Home Screen.");
+  step("The switches show the board's real state (it checks every 1.5 s). There is no login: anyone on your WiFi can use it.");
+  box.append(steps);
+  box.append(button("Done", () => $("modal").close(), "primary"));
+  modal("📱 Phone panel on your WiFi", box);
 }
 
 $("periPwa").onclick = attempt(phoneControl);

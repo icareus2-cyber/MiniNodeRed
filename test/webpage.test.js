@@ -189,3 +189,17 @@ test("the ESP32-S3 web page example builds for WiFi and Ethernet", () => {
     assert.match(source, /camera\/cam\.png/);
   }
 });
+
+// The 📱 PWA button's local mode: an ESP8266 serves the phone panel on the home WiFi,
+// also by name (http://<device id>.local/), without MQTT.
+test("ESP8266 web pages answer by name too: mDNS, kept alive from loop()", () => {
+  const { source } = build(flowOf(page()), { board: "esp8266", ssid: "net", password: "pw", deviceId: "relay-ab12", mqtt: false });
+  assert.match(source, /#include <ESP8266mDNS\.h>/);
+  assert.ok(!source.includes("ESPmDNS.h"));
+  assert.match(source, /MDNS\.update\(\);/);
+  assert.match(source, /MDNS\.begin\(mfId\.c_str\(\)\)/);
+  assert.ok(!source.includes("PubSubClient"), "no broker needed");
+  const esp32 = build(flowOf(page()), s3).source;
+  assert.match(esp32, /#include <ESPmDNS\.h>/);
+  assert.ok(!esp32.includes("MDNS.update()"));
+});
