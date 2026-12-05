@@ -61,7 +61,7 @@ function maintenance(url) {
         <h1>Under maintenance</h1>
         <p class="lead">Microflow is offline for a short while. This page checks again every 30 seconds and opens the app as soon as it is back.</p>
         <p class="status down"><span></span>Offline</p>
-        <p><a class="button ghost" href="${APP}/welcome">About Microflow</a></p>
+        <p><a class="button ghost" href="${APP}/welcome">About Microflow</a> <a class="button ghost" href="${APP}/manual/">Operation manual</a></p>
       </main>`,
     ),
     503,
@@ -86,6 +86,7 @@ function intro(up) {
         }
       </p>
       <p class="note">No account needed: guests design, compile and download firmware, and keep their flows in their own browser. Log in to save on the server and upload to the boards here.</p>
+      <p class="note"><a href="/manual/">Operation manual</a> · <a href="/pwa/">Phone panel</a></p>
     </header>
     <section class="steps">
       <article><b>1</b><h2>Design</h2><p>Drag nodes for pins, timers, logic, displays, sensors and MQTT, and wire them into a flow.</p></article>
@@ -138,6 +139,7 @@ h1, h2 { font-family: "Space Grotesk", system-ui, sans-serif; line-height: 1.2; 
 .button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
 .button.ghost.light { color: var(--hero-ink); border-color: #ffffff55; margin-left: 8px; }
 .note { max-width: 520px; margin: 16px auto 0; font-size: 14px; opacity: 0.75; }
+.hero .note a { color: var(--lime); }
 .steps { max-width: 1000px; margin: -32px auto 0; padding: 0 16px; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .steps article, .boards, .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 22px; }
 .steps b { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: var(--card); font-size: 14px; }

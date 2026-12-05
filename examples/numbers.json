@@ -53,5 +53,12 @@
   "esp32s3-two-chip-mqtt-loopback": 52,
   "esp32s3-two-chip-espnow-remote": 53,
   "esp32s3-two-chip-espnow-mqtt-json": 54,
-  "freenove-s3-wifi-camera": 55
+  "freenove-s3-wifi-camera": 55,
+  "esp32c3-phone-panel": 56,
+  "esp8266-starter": 57,
+  "esp32-starter": 58,
+  "esp32c3-starter": 59,
+  "esp32c6-starter": 60,
+  "esp32p4-starter": 61,
+  "esp8266-esp32-i2c-link-test": 62
 }

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#173a30" />
+    <title>Microflow panel</title>
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icon.svg" />
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <header>
+      <h1 id="title">Microflow panel</h1>
+      <button id="openSetup" class="icon" title="Setup" aria-label="Setup">⚙</button>
+    </header>
+    <div id="status" class="status">
+      <span class="pair"><span class="dot" id="brokerDot"></span><span id="brokerText">Not connected</span></span>
+      <span class="pair"><span class="dot" id="chipDot"></span><span id="chipText">Board: unknown</span></span>
+    </div>
+
+    <main id="panel">
+      <div id="controls" class="controls"></div>
+      <p id="boardText" class="board-text" hidden></p>
+    </main>
+
+    <!-- Setup: saved on this phone only. -->
+    <section id="setup" hidden>
+      <form id="setupForm" autocomplete="off">
+        <h2>Setup</h2>
+        <label>Panel title<input id="fTitle" maxlength="40" /></label>
+
+        <fieldset>
+          <legend>Style</legend>
+          <div class="styles" id="fStyles"></div>
+        </fieldset>
+
+        <label
+          >How many (1–10)
+          <span class="count">
+            <button type="button" id="countMinus" aria-label="One less">−</button>
+            <input id="fCount" type="number" min="1" max="10" inputmode="numeric" />
+            <button type="button" id="countPlus" aria-label="One more">+</button>
+          </span>
+        </label>
+        <div id="fNames" class="names"></div>
+
+        <fieldset>
+          <legend>MQTT broker</legend>
+          <select id="fBroker"></select>
+          <label id="hostRow">Cluster address<input id="fHost" placeholder="abc123.s1.eu.hivemq.cloud" inputmode="url" /></label>
+          <label id="urlRow">WebSocket URL<input id="fUrl" placeholder="wss://broker.example.com:8884/mqtt" inputmode="url" /></label>
+          <div class="two">
+            <label>Username<input id="fUser" autocapitalize="off" /></label>
+            <label>Password<input id="fPass" type="password" /></label>
+          </div>
+          <p class="hint" id="brokerHint"></p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Board</legend>
+          <label>Device ID<input id="fDevice" placeholder="c3panel" autocapitalize="off" /></label>
+          <details>
+            <summary>Advanced</summary>
+            <label>Panel ID (the PWA node's id)<input id="fPanel" autocapitalize="off" /></label>
+          </details>
+          <div class="chip-box" id="chipBox"></div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Setup PIN</legend>
+          <label>PIN to open this setup (optional)<input id="fPin" type="password" inputmode="numeric" placeholder="unchanged" /></label>
+          <label class="check"><input id="fPinOff" type="checkbox" /> No PIN</label>
+        </fieldset>
+
+        <p id="problems" class="problems" hidden></p>
+        <div class="actions">
+          <button type="submit" class="primary">Save and connect</button>
+          <button type="button" id="cancelSetup">Cancel</button>
+        </div>
+        <div class="actions">
+          <button type="button" id="copyLink">Copy setup link (no password)</button>
+        </div>
+      </form>
+    </section>
+
+    <dialog id="pinDialog">
+      <form method="dialog">
+        <p>Enter the setup PIN</p>
+        <input id="pinInput" type="password" inputmode="numeric" autocomplete="off" />
+        <p id="pinWrong" class="problems" hidden>Wrong PIN.</p>
+        <div class="actions">
+          <button value="ok" class="primary">Open setup</button><button value="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="toast" class="toast" hidden></div>
+
+    <script src="panelcore.js"></script>
+    <script src="vendor/mqtt.min.js"></script>
+    <script src="panel.js"></script>
+  </body>
+</html>

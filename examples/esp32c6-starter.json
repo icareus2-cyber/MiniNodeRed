@@ -1,0 +1,133 @@
+{
+ "description": "Starter example for the ESP32-C6 SuperMini. Its RGB LED (WS2812) is GPIO 8 and blinks green; the BOOT button is GPIO 9; USB is the chip's own. Nothing to wire and no WiFi: upload it and open the serial monitor (115200). The onboard LED blinks; each press of the button switches it blink → on → off; the terminal command \"led blink\", \"led on\" or \"led off\" does the same. Every 10 s the board reports \"alive · uptime … · LED … · presses …\" in Debug REPORT.",
+ "flow": {
+  "name": "ESP32-C6 starter",
+  "board": "esp32c6-mini",
+  "mqtt": false,
+  "nodes": [
+   {
+    "id": "tick",
+    "type": "inject",
+    "label": "Every 0.5 s",
+    "name": "TICK",
+    "x": 40,
+    "y": 40,
+    "config": {
+     "payload": "tick",
+     "interval": 500
+    }
+   },
+   {
+    "id": "cmd",
+    "type": "terminal",
+    "label": "Terminal led",
+    "name": "LEDCMD",
+    "x": 40,
+    "y": 140,
+    "config": {
+     "command": "led"
+    }
+   },
+   {
+    "id": "bt",
+    "type": "pin-in",
+    "label": "BOOT button (GPIO 9)",
+    "name": "BUTTON",
+    "x": 40,
+    "y": 240,
+    "config": {
+     "pin": 9,
+     "signal": "level",
+     "mode": "change"
+    }
+   },
+   {
+    "id": "code",
+    "type": "arduino",
+    "label": "Starter",
+    "name": "TEST",
+    "x": 330,
+    "y": 120,
+    "config": {
+     "vars": "// Starter: the onboard LED blinks. Each press of the button, or the terminal\n// command \"led blink\", \"led on\" or \"led off\", changes what it does.\nint mode = 0; // 0 blink, 1 on, 2 off\nbool lit = false;\nunsigned long ticks = 0, presses = 0;\nconst char* MODES[] = {\"blink\", \"on\", \"off\"};",
+     "setup": "message(\"ESP32-C6 starter: running. Press the button or type: led blink | led on | led off\");",
+     "message": "if (from == \"TICK\") {\n  ticks++;\n  if (ticks % 20 == 0) send(String(\"alive · uptime \") + (millis() / 1000) + \" s · LED \" + MODES[mode] + \" · presses \" + presses);\n}\nif (from == \"BUTTON\" && !BUTTON) { // pressed: the button pulls its pin LOW\n  presses++;\n  mode = (mode + 1) % 3;\n  send(String(\"button pressed (\") + presses + \"): LED \" + MODES[mode]);\n}\nif (from == \"LEDCMD\") {\n  for (int i = 0; i < 3; i++) if (value == MODES[i]) mode = i;\n  send(String(\"LED \") + MODES[mode]);\n}\nif (mode == 0) { if (from == \"TICK\") lit = !lit; }\nelse lit = (mode == 1);\nLED = lit ? \"green\" : \"off\";",
+     "loop": "",
+     "error": ""
+    }
+   },
+   {
+    "id": "out",
+    "type": "debug",
+    "label": "Debug",
+    "name": "REPORT",
+    "x": 620,
+    "y": 200,
+    "config": {}
+   },
+   {
+    "id": "ledo",
+    "type": "pin-out",
+    "label": "Output pin",
+    "name": "LED",
+    "x": 620,
+    "y": 60,
+    "config": {
+     "kind": "rgbled",
+     "signal": "color",
+     "pin": 8
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "tick",
+    "to": "code"
+   },
+   {
+    "from": "cmd",
+    "to": "code"
+   },
+   {
+    "from": "bt",
+    "to": "code"
+   },
+   {
+    "from": "code",
+    "to": "ledo"
+   },
+   {
+    "from": "code",
+    "to": "out"
+   }
+  ],
+  "parts": [
+   {
+    "id": "led",
+    "type": "rgbled",
+    "name": "Onboard RGB LED (GPIO 8)",
+    "pins": {
+     "pin": 8
+    },
+    "config": {
+     "count": 1,
+     "order": "GRB",
+     "brightness": 30
+    }
+   },
+   {
+    "id": "btn",
+    "type": "button",
+    "name": "BOOT button (GPIO 9)",
+    "pins": {
+     "pin": 9
+    },
+    "config": {
+     "pull": "pullup",
+     "debounce": 50
+    }
+   }
+  ]
+ },
+ "tests": []
+}

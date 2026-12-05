@@ -5,3 +5,6 @@ builds/
 captures/
 __pycache__/
 *.pyc
+site/assets/*
+!site/assets/manual/
+site/.wrangler/

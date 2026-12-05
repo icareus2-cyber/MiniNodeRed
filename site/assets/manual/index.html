@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; base-uri 'none'; form-action 'none'" />
+<meta name="referrer" content="no-referrer" />
+<meta name="description" content="How to use Microflow: build a flow, simulate it, upload it to an ESP8266 or ESP32 board and test it. Includes what is new in the December 2026 update." />
+<title>Microflow operation manual</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23193d32'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='%23c3e7aa'%3E%CE%BC%3C/text%3E%3C/svg%3E" />
+<style>
+:root {
+  --bg: #f4f7f2; --card: #ffffff; --ink: #172f27; --muted: #52665b;
+  --accent: #236c55; --hero: #193d32; --hero-ink: #eaf5e3; --lime: #c3e7aa;
+  --line: #d5e0d7; --soft: #e9f1e6; --warn: #8a5a12; --warn-bg: #fbf1df;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f1d18; --card: #16271f; --ink: #e3eee6; --muted: #9db3a6; --line: #26392f;
+          --accent: #7cc69d; --soft: #1c3128; --warn: #f0c27a; --warn-bg: #2d2516; }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.65 "DM Sans", system-ui, sans-serif; }
+h1, h2, h3 { font-family: "Space Grotesk", system-ui, sans-serif; line-height: 1.25; }
+a { color: var(--accent); }
+code, kbd { font: 0.88em ui-monospace, "Cascadia Mono", Consolas, monospace; background: var(--soft); border-radius: 5px; padding: 1px 5px; }
+kbd { border: 1px solid var(--line); border-bottom-width: 2px; }
+
+.hero { background: radial-gradient(circle at 50% 30%, #24584a, var(--hero) 70%); color: var(--hero-ink); padding: 44px 20px 40px; }
+.hero-in { max-width: 1120px; margin: 0 auto; display: flex; gap: 20px; align-items: center; }
+.logo { flex: none; width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center; background: #122e26; color: var(--lime); font-size: 38px; box-shadow: 0 6px 24px #0005; }
+.hero h1 { margin: 0; font-size: clamp(28px, 5vw, 40px); }
+.hero p { margin: 6px 0 0; opacity: 0.85; }
+.hero a { color: var(--lime); }
+
+.layout { max-width: 1120px; margin: 0 auto; padding: 28px 20px 60px; display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 36px; }
+nav.toc { position: sticky; top: 16px; align-self: start; max-height: calc(100vh - 32px); overflow: auto; font-size: 14.5px; }
+nav.toc b { display: block; font-size: 12px; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 6px; }
+nav.toc ol { margin: 0; padding-left: 20px; }
+nav.toc li { margin: 3px 0; }
+nav.toc a { color: var(--ink); text-decoration: none; }
+nav.toc a:hover { color: var(--accent); text-decoration: underline; }
+@media (max-width: 860px) {
+  .layout { grid-template-columns: 1fr; }
+  nav.toc { position: static; max-height: none; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+}
+
+main section { scroll-margin-top: 16px; }
+main h2 { font-size: 26px; margin: 44px 0 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+main section:first-child h2 { margin-top: 0; border-top: 0; padding-top: 0; }
+main h3 { font-size: 18px; margin: 26px 0 8px; }
+.num { display: inline-grid; place-items: center; min-width: 30px; height: 30px; margin-right: 8px; border-radius: 8px; background: var(--hero); color: var(--lime); font-size: 15px; vertical-align: 3px; }
+.lead { color: var(--muted); margin-top: 0; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; margin: 16px 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.card h3 { margin: 0 0 4px; font-size: 16px; }
+.card p { margin: 0; font-size: 14.5px; color: var(--muted); }
+.card .tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: var(--accent); margin-bottom: 4px; }
+
+ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 12px 0; }
+ol.steps > li { counter-increment: s; position: relative; padding: 2px 0 10px 42px; }
+ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--lime); color: #12301f; font-weight: 700; display: grid; place-items: center; font-size: 14px; }
+
+table { width: 100%; border-collapse: collapse; margin: 12px 0 18px; font-size: 14.5px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+th { background: var(--soft); font-weight: 700; }
+tr:last-child td { border-bottom: 0; }
+.wrap { overflow-x: auto; }
+
+.note, .warn { border-radius: 10px; padding: 10px 14px; margin: 14px 0; font-size: 15px; }
+.note { background: var(--soft); border-left: 4px solid var(--accent); }
+.warn { background: var(--warn-bg); border-left: 4px solid var(--warn); }
+
+/* The editor screen, drawn as boxes. */
+.screen { display: grid; grid-template-columns: 44px 150px 1fr 1fr 170px; grid-template-rows: auto auto 170px auto; gap: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; font-size: 12.5px; line-height: 1.35; margin: 16px 0 6px; }
+.screen > div { border-radius: 7px; padding: 6px 8px; background: var(--soft); border: 1px solid var(--line); }
+.screen b { display: block; font-size: 12px; color: var(--accent); }
+.s-rail { grid-row: 1 / 5; background: var(--hero) !important; color: var(--lime); text-align: center; font-size: 15px; line-height: 1.9; }
+.s-top { grid-column: 2 / 6; }
+.s-tool { grid-column: 2 / 6; }
+.s-pal { grid-row: 3 / 5; }
+.s-right { grid-row: 3 / 5; grid-column: 5; }
+.s-bottom { grid-column: 3 / 5; }
+.legend { font-size: 13.5px; color: var(--muted); margin: 0 0 12px; }
+@media (max-width: 700px) {
+  .screen { grid-template-columns: 1fr 1fr; grid-template-rows: none; }
+  .screen > div { grid-column: auto !important; grid-row: auto !important; }
+  .s-rail { line-height: 1.4; }
+}
+
+footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; color: var(--muted); font-size: 14px; }
+@media print {
+  nav.toc, .hero a { display: none; }
+  .layout { display: block; }
+  .hero { background: none; color: var(--ink); padding: 0 0 12px; }
+  .logo { box-shadow: none; }
+  main h2 { break-after: avoid; }
+  table, .card, .screen { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="hero-in">
+    <div class="logo">&mu;</div>
+    <div>
+      <h1>Microflow operation manual</h1>
+      <p>Build a flow, simulate it, upload it to a board and test it. Updated for the December 2026 release (editor v2.0).</p>
+      <p><a href="/">Open Microflow</a> · <a href="/pwa/">Phone panel</a></p>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+<nav class="toc" aria-label="Contents">
+  <b>CONTENTS</b>
+  <ol>
+    <li><a href="#new">What's new</a></li>
+    <li><a href="#start">Getting started</a></li>
+    <li><a href="#screen">The screen</a></li>
+    <li><a href="#build">Build a flow</a></li>
+    <li><a href="#parts">Parts and pins</a></li>
+    <li><a href="#cpp">C/C++ nodes</a></li>
+    <li><a href="#simulate">Simulate on the PC</a></li>
+    <li><a href="#upload">Compile and upload</a></li>
+    <li><a href="#test">Test and debug a board</a></li>
+    <li><a href="#files">Save, open and share</a></li>
+    <li><a href="#phone">Phone panel and cloud MQTT</a></li>
+    <li><a href="#examples">Starter examples</a></li>
+    <li><a href="#keys">Keyboard shortcuts</a></li>
+    <li><a href="#trouble">Troubleshooting</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<!-- 1 -->
+<section id="new">
+  <h2><span class="num">1</span>What's new in this update</h2>
+  <p class="lead">The main changes since the November release, newest first.</p>
+  <div class="cards">
+    <div class="card"><span class="tag">PHONE</span><h3>Phone switch panel</h3><p>A ready-made phone app with 1–10 switches, toggle or push buttons, hosted free at <a href="/pwa/">/pwa/</a>. Board side: example #56. <a href="#phone">How to use it</a></p></div>
+    <div class="card"><span class="tag">MQTT</span><h3>Cloud brokers over TLS</h3><p>ESP32 boards connect with TLS when the firmware broker port is <code>8883</code>, as HiveMQ Cloud requires.</p></div>
+    <div class="card"><span class="tag">EXAMPLES</span><h3>Starter examples</h3><p>One per board family (#57–#61), with nothing to wire, plus an ESP8266 ↔ ESP32 I2C link test (#62).</p></div>
+    <div class="card"><span class="tag">PARTS</span><h3>SD card</h3><p>Log values to a microSD card with no code, or read and write files from C/C++ nodes. Works in the simulator too.</p></div>
+    <div class="card"><span class="tag">FILES</span><h3>Open: flows in your browser</h3><p>Keep up to 5 flows in this browser under a name, next to Save. Handy for guests.</p></div>
+    <div class="card"><span class="tag">DEVICE</span><h3>🔍 Chip info</h3><p>Reads the chip on the USB port (type, cores, flash, PSRAM, MAC, usable I2C pins) and lists the boards that fit.</p></div>
+    <div class="card"><span class="tag">I2C</span><h3>I2C scan and second bus</h3><p><code>i2c scan</code> finds displays on any pin pair. ESP32 / S2 / S3 can use a second I2C bus: up to four OLEDs.</p></div>
+    <div class="card"><span class="tag">EDITOR</span><h3>Undo everything</h3><p><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes any edit of the flow, up to 100 steps, even after a save. New button starts an empty flow.</p></div>
+    <div class="card"><span class="tag">C/C++</span><h3>C/C++ in the simulator</h3><p>C/C++ nodes run in ▶ Simulate. New <code>onError()</code> handles lost WiFi or MQTT, low memory and restarts.</p></div>
+    <div class="card"><span class="tag">UPLOAD</span><h3>USB without a broker</h3><p>✓ Compile no longer needs a broker. The upload window offers “Upload without MQTT (USB only)”.</p></div>
+    <div class="card"><span class="tag">BOARDS</span><h3>Board fixes</h3><p>ESP32-C3 uploads through its own USB, ESP32-CAM upload help, Pico GP25 LED usable in flows.</p></div>
+    <div class="card"><span class="tag">SIMULATE</span><h3>ADC slider</h3><p>Analog inputs get a slider for the reading while simulating, in step with the VIRTUAL PINS strip.</p></div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section id="start">
+  <h2><span class="num">2</span>Getting started</h2>
+  <h3>Open Microflow</h3>
+  <ol class="steps">
+    <li>Go to <a href="/">micrologiclink.com</a>.</li>
+    <li>Choose <b>Try it as a guest</b> (no account) or <b>Log in</b>. There is no sign-up: the administrator creates accounts.</li>
+    <li>The first time, a short welcome tour opens. <b>Skip ›</b> closes it.</li>
+  </ol>
+  <div class="wrap"><table>
+    <tr><th></th><th>Guest</th><th>Logged in</th></tr>
+    <tr><td>Design, simulate and compile flows</td><td>✓</td><td>✓</td></tr>
+    <tr><td>Download firmware</td><td>✓</td><td>✓</td></tr>
+    <tr><td>Keep flows</td><td>In this browser (<b>Open</b>, <b>Export</b>)</td><td>On the server (<b>Save</b>, History)</td></tr>
+    <tr><td>Other server tools (devices, tests, saved settings)</td><td>—</td><td>✓, each user sees only their own</td></tr>
+  </table></div>
+  <div class="note">If the home page says <b>Under maintenance</b>, the Microflow server is offline for a while. This manual and the phone panel stay available.</div>
+
+  <h3>What you need for a real board</h3>
+  <ul>
+    <li>An ESP8266 or ESP32 board (ESP32, S3, C3, C6, P4, ESP32-CAM, TTGO T-Display, Heltec…), a Raspberry Pi Pico or a Realtek BW16, and a USB <b>data</b> cable.</li>
+    <li>Chrome or Edge, to talk to the board over USB from the browser (Web Serial).</li>
+    <li>For WiFi features: the network name and password, and an MQTT broker the board can reach.</li>
+  </ul>
+</section>
+
+<!-- 3 -->
+<section id="screen">
+  <h2><span class="num">3</span>The screen</h2>
+  <div class="screen" role="img" aria-label="Layout of the Microflow editor">
+    <div class="s-rail">⌘<br>▤<br>⌁<br>⧗<br>⇄<br>🧰<br>⚙<br><small>MF</small></div>
+    <div class="s-top"><b>Header</b>Serial badge: which USB port is connected, ✕ Disconnect</div>
+    <div class="s-tool"><b>Toolbar</b>Flow name · New · Import · Export · Save · Open · History · ⇄ Link · Tests · 🧪 Test window · Delete selected · ✓ Compile · ↥ Upload to board</div>
+    <div class="s-pal"><b>Palette</b>PARTS · NODES · EXAMPLES<br><br>Search box (press <kbd>/</kbd>)</div>
+    <div><b>Peripheral devices</b>The board and what is wired to it: LEDs, buttons, sensors, displays, SD card</div>
+    <div><b>CPU program</b>The flow: nodes and wires. CHIPS row and flow tabs on top</div>
+    <div class="s-right"><b>Right panel</b>Device · Node · Console · Ask AI<br><br>Hide or show: <kbd>Ctrl</kbd>+<kbd>.</kbd></div>
+    <div class="s-bottom"><b>Bottom bar</b>▶ Simulate · ▶ Start real · ■ Stop · ⬒ Split</div>
+  </div>
+  <p class="legend">Left rail, top to bottom: Flow editor, Saved flows, Devices, Builds &amp; uploads, MQTT broker board, Remote Installer, Settings. The MF badge is your account.</p>
+  <div class="wrap"><table>
+    <tr><th>Area</th><th>Use it to</th></tr>
+    <tr><td><b>PARTS</b></td><td>Add hardware: buttons, LEDs, relays, sensors, servos, displays, serial port, SD card. Each part gets its pins and an Input pin or Output pin node.</td></tr>
+    <tr><td><b>NODES</b></td><td>Add logic: Inject, Timer, Map range, Template, C/C++, Radio in/out (MQTT, ESP-NOW, I2C), Web in/out, Debug, Status display…</td></tr>
+    <tr><td><b>EXAMPLES</b></td><td>Load a ready-made flow or board test. Only the examples for the chosen board are listed; the others are folded under a button.</td></tr>
+    <tr><td><b>Device</b> tab</td><td>Board, serial port, WiFi, broker, Device ID, build type (Debug / Release), remote update, 🔍 Chip info, ✓ Verify board.</td></tr>
+    <tr><td><b>Node</b> tab</td><td>Properties of the selected node. ❓ Help example at the bottom shows a small working example.</td></tr>
+    <tr><td><b>Console</b> tab</td><td>Messages from Simulation, Upload or All, the serial monitor strip and the ⌨ Terminal.</td></tr>
+  </table></div>
+</section>
+
+<!-- 4 -->
+<section id="build">
+  <h2><span class="num">4</span>Build a flow</h2>
+  <ol class="steps">
+    <li><b>Choose the board</b> in the Device tab. Examples, pins and checks follow it.</li>
+    <li><b>Add parts</b> from PARTS (e.g. a Button and an LED). Set their pins in Properties; <b>Use this board's usual pins</b> fills in common ones.</li>
+    <li><b>Add nodes</b> from NODES with one click, then drag them where you want.</li>
+    <li><b>Connect</b>: click an output port, then an input port.</li>
+    <li><b>Set properties</b>: select a node and edit it in the Node tab.</li>
+    <li><b>Save</b> (or Open › Save in browser as a guest).</li>
+  </ol>
+  <h3>Editing</h3>
+  <ul>
+    <li><b>Select several:</b> <kbd>Ctrl</kbd>/<kbd>Shift</kbd>+click, or drag a box on empty canvas. Dragging one selected node moves them all.</li>
+    <li><b>Copy, cut, paste, duplicate:</b> <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd> / <kbd>D</kbd>, or right-click.</li>
+    <li><b>Undo:</b> ↶ Undo or <kbd>Ctrl</kbd>+<kbd>Z</kbd>, up to 100 steps. There is no redo.</li>
+    <li><b>Delete:</b> <b>Delete selected</b> or the <kbd>Delete</kbd> key. <b>Clear</b> empties the open tab.</li>
+    <li><b>New</b> starts an empty flow; the board and Device settings stay. It asks first if there are unsaved changes.</li>
+  </ul>
+  <h3>Tabs, chips and links</h3>
+  <ul>
+    <li><b>Flow tabs</b> (+ at the end of the tabs) split one program over several pages. Connect them with <b>Link out</b> / <b>Link in</b> nodes of the same name.</li>
+    <li><b>Chips:</b> <b>+ Add chip</b> adds another board to the project, up to 8. Each chip has its own board, Device ID and port. Chips talk through <b>Radio in / out</b>; <b>⇄ Link</b> shows every Radio in and out in one table and connects them.</li>
+    <li><b>⬒ Split</b> shows two screens, one above the other, to work on two chips at once.</li>
+  </ul>
+  <h3>Limits and rules</h3>
+  <ul>
+    <li>Per chip: 64 nodes, 128 connections, 16 tabs. Flows cannot loop back on themselves.</li>
+    <li>Analog values cannot go straight into Logic or Timer: put a C/C++ <i>Threshold</i> between them. On/off values going to brightness, a servo or a stepper need a <b>Map range</b> (e.g. 0–1 → 0–255). The editor tells you when.</li>
+    <li>Output pins treat <code>0</code>, <code>false</code>, <code>off</code>, <code>no</code> (any capitals) as off, and anything else as on.</li>
+  </ul>
+</section>
+
+<!-- 5 -->
+<section id="parts">
+  <h2><span class="num">5</span>Parts and pins</h2>
+  <p>The <b>Peripheral devices</b> pane shows the board and everything wired to it. Each part in PARTS adds its drawing there and an Input pin or Output pin node in the CPU program.</p>
+  <h3>SD card <small>(new)</small></h3>
+  <ol class="steps">
+    <li>PARTS › PORTS › <b>SD card</b>. ESP32 boards only; the card must be FAT32.</li>
+    <li>Wiring: an SPI module on CS, SCK, MISO, MOSI, or <b>Wiring: SD_MMC</b> for a board's own slot. ESP32-CAM, Freenove ESP32-S3 CAM and Waveshare ESP32-S3-ETH fill in their slot's pins.</li>
+    <li>Wire a value into the SD card's <b>Output pin</b>: each value is added as a line to <code>/log.csv</code>, starting with the seconds since start. A data logger without code.</li>
+    <li>For more, use C/C++ nodes and the <b>Files (SD card)</b> templates (see <a href="#cpp">C/C++ nodes</a>).</li>
+  </ol>
+  <p>The serial monitor reports the card's size at start, or what to check. In ▶ Simulate the files are kept in memory (1 MB) for the run.</p>
+  <h3>Serial port (UART)</h3>
+  <p>PARTS › PORTS › <b>Serial port</b> gives a terminal on two pins you choose (RX, TX), so the USB port stays free. Connect a 3.3 V USB-serial adapter crosswise (TX → RX, RX → TX, GND → GND). Use <b>Received text: Every line</b> for a GPS, a sensor module or another board. Not available on ESP8266.</p>
+  <h3>I2C displays and the second bus</h3>
+  <p>On ESP32, S2 and S3 a second I2C bus is available: up to four OLEDs on two pin pairs, each Output pin aimed at its own display. Not sure which pins a display uses? Run <code>i2c scan</code> in the terminal (<a href="#test">section 9</a>); 🔍 Chip info lists the pins that are free, need care, or should be avoided for I2C.</p>
+  <h3>Board notes</h3>
+  <ul>
+    <li><b>ESP32-C3 with two Type-C sockets:</b> uploads go through the chip's own USB, and Serial moves to that socket. Don't use pins 18/19 in a flow (they are the USB lines); Microflow warns you.</li>
+    <li><b>Raspberry Pi Pico / Pico 2:</b> GP25, the onboard LED, can now be used in flows.</li>
+  </ul>
+</section>
+
+<!-- 6 -->
+<section id="cpp">
+  <h2><span class="num">6</span>C/C++ nodes</h2>
+  <p>The <b>C/C++</b> node runs your own code for calculations and decisions. Inputs arrive as typed variables; <code>send(x)</code> sends a value out. It has no direct hardware access: use parts and pins for that. NODES › FUNCTIONS (C/C++) has ready-made ones: Threshold, Compare, AND / OR / XOR, SR latch, Toggle, On-delay, Off-delay, Pulse, Signal lost, JSON → value.</p>
+  <ul>
+    <li>The code page has line numbers and a <b>Cancel</b> button; <code>setup()</code> is shown once it has code.</li>
+    <li><b>onError()</b> runs when something goes wrong: <code>WiFiLost</code>, <code>MqttLost</code>, <code>LowMemory</code>, <code>RestartedAfterCrash</code>, or an input that stays silent too long. Use <code>error("text")</code> and <code>message("text")</code> to report to the terminal.</li>
+    <li>For security, <code>#include</code>, assembly and compiler attributes are refused.</li>
+  </ul>
+  <h3>SD card file functions</h3>
+  <div class="wrap"><table>
+    <tr><th>Function</th><th>Does</th></tr>
+    <tr><td><code>fileWrite(path, text)</code> · <code>fileAppend(path, text)</code></td><td>Replace a file, or add to its end</td></tr>
+    <tr><td><code>fileRead(path)</code></td><td>Whole file (up to 16 KB)</td></tr>
+    <tr><td><code>fileReadLine(path, n)</code> · <code>fileLines(path)</code></td><td>One line; number of lines</td></tr>
+    <tr><td><code>fileExists</code> · <code>fileSize</code> · <code>fileRemove</code> · <code>fileRename(from, to)</code></td><td>Check, size (−1 when missing), delete, rename</td></tr>
+    <tr><td><code>fileList("/")</code> · <code>sdReady()</code></td><td>List a folder; is the card mounted</td></tr>
+  </table></div>
+</section>
+
+<!-- 7 -->
+<section id="simulate">
+  <h2><span class="num">7</span>Simulate on the PC</h2>
+  <p>No board needed. Press <b>▶ Simulate</b> in the bottom bar: the flow runs on screen exactly as it is, without saving or compiling. With unsaved changes it asks: <b>Save &amp; simulate</b>, <b>Simulate without saving</b> or <b>Cancel</b>.</p>
+  <ul>
+    <li>Click inputs on the nodes: <b>PUSH</b> and <b>OFF / ON</b> on buttons, a <b>slider</b> on analog inputs (potentiometer, Analog sample).</li>
+    <li>Outputs show on the VIRTUAL PINS strip and on the boxes; each box shows the last value it handled.</li>
+    <li>With two or more chips, all of them run at once with a built-in MQTT, so Radio out on one chip reaches Radio in on the others.</li>
+    <li>If you edit while it runs, <b>Edited since ▶ Simulate</b> appears: press <b>↻ Restart</b> to run the new version.</li>
+    <li><b>■ Stop</b> ends the run.</li>
+  </ul>
+</section>
+
+<!-- 8 -->
+<section id="upload">
+  <h2><span class="num">8</span>Compile and upload</h2>
+  <h3>Before the first upload</h3>
+  <ol class="steps">
+    <li>Plug in the board and choose its port in the Device tab (refresh to detect ports). In the browser, Web Serial shows its own port picker.</li>
+    <li>Optional: <b>🔍 Chip info</b> confirms which chip is on the port and which boards fit it.</li>
+    <li>Fill in WiFi and the firmware broker if the flow uses the network. For a single board without network, untick <b>WiFi and MQTT</b>.</li>
+    <li>Choose the build: <b>Debug</b> (live values, terminal, tests) or <b>Release</b> (standalone, smaller).</li>
+  </ol>
+  <h3>Build</h3>
+  <ul>
+    <li><b>⌘ Preview firmware</b> shows the generated Arduino code.</li>
+    <li><b>✓ Compile</b> builds without a board and reports flash and RAM use (amber at 75 %, red at 90 %). It no longer needs a broker.</li>
+    <li><b>↥ Upload to board</b> compiles, checks the board and flashes it. A bar at the top shows each step and the time left.</li>
+  </ul>
+  <h3>Upload methods</h3>
+  <div class="wrap"><table>
+    <tr><th>Method</th><th>Needs</th><th>Notes</th></tr>
+    <tr><td><b>USB cable</b></td><td>Serial port</td><td>Always works; required the first time. When only a Debug build needs the broker, the window offers <b>Upload without MQTT (USB only)</b>.</td></tr>
+    <tr><td><b>Over MQTT</b></td><td>Device ID, broker</td><td>No router ports needed; the firmware is encrypted and signed.</td></tr>
+    <tr><td><b>Over LAN</b></td><td>Board IP</td><td>PC and board on the same network.</td></tr>
+  </table></div>
+  <p>The remote methods work only on a board already running firmware built with <b>Remote update</b> on.</p>
+  <div class="note">Before compiling, a USB upload checks that the port is connected and that the chip matches the chosen board. A different chip stops the upload and offers to switch boards, so nothing is flashed for the wrong board.</div>
+  <h3>After the upload</h3>
+  <p>Microflow verifies the board automatically: it answers over USB, runs the new build, joins WiFi, reaches MQTT. Run <b>✓ Verify board</b> any time; the check stops at the first problem and says how to fix it. Every build is listed under <b>Builds &amp; uploads</b> (rail ⧗).</p>
+</section>
+
+<!-- 9 -->
+<section id="test">
+  <h2><span class="num">9</span>Test and debug a board</h2>
+  <h3>Serial monitor and Chip status</h3>
+  <p>In the Console tab, pick the baud (<b>115200</b> for Microflow firmware) and press <b>▶ Start</b>. While connected, the <b>Chip status</b> card shows the build, WiFi, MQTT, free memory and uptime, and explains problems in plain words. <b>⟲ Reset board</b> works like pressing RST.</p>
+  <h3>⌨ Terminal commands</h3>
+  <p>Send them over USB or MQTT (Debug builds). <kbd>↑</kbd>/<kbd>↓</kbd> recalls earlier commands. A line is at most 512 characters.</p>
+  <div class="wrap"><table>
+    <tr><th>Command</th><th>Does</th></tr>
+    <tr><td><code>help</code> · <code>status</code></td><td>List commands; build, ID, uptime, memory, WiFi and MQTT</td></tr>
+    <tr><td><code>wifi</code> · <code>wifi scan</code></td><td>Current network; nearby networks</td></tr>
+    <tr><td><code>gpio read 4</code> · <code>gpio write 2 1</code> · <code>gpio mode 4 pullup</code></td><td>Test pins</td></tr>
+    <tr><td><code>adc 34</code> · <code>pwm 2 128</code></td><td>Read an analog pin; drive PWM (0–255)</td></tr>
+    <tr><td><code>i2c scan</code></td><td>Find I2C devices on every pin pair; on OLED boards it also powers the screen and retries</td></tr>
+    <tr><td><code>nodes</code> · <code>send &lt;node&gt; &lt;value&gt;</code></td><td>List nodes; push a value into any node</td></tr>
+    <tr><td><code>inject</code> · <code>inject INJ2 hello</code></td><td>List or fire Inject nodes</td></tr>
+    <tr><td><code>sd</code> · <code>sd ls /</code> · <code>sd cat /log.csv</code></td><td>SD card: state, list, show a file</td></tr>
+    <tr><td><code>camera</code> · <code>pub &lt;topic&gt; &lt;text&gt;</code></td><td>Take a picture; publish over MQTT</td></tr>
+    <tr><td><code>echo hi</code> · <code>reboot</code></td><td>Connection check; restart</td></tr>
+  </table></div>
+  <h3>▶ Start real: drive the real board from the PC</h3>
+  <ol class="steps">
+    <li>Upload a <b>Debug</b> build.</li>
+    <li>Press <b>▶ Start real</b>. It checks the port, baud, firmware and flow, and says what to fix if a check fails (<b>↻ Check again</b>).</li>
+    <li>Boxes get a yellow outline and become controls: PUSH / OFF / ON on buttons, sliders on potentiometers, typed values for sensors. <b>REAL</b> hands an input back to its pin.</li>
+    <li>Outputs are real and their boxes show HIGH / LOW / PWM as the board reports them. <b>■ Stop</b> returns all inputs to the pins.</li>
+  </ol>
+  <h3>Other tools</h3>
+  <ul>
+    <li><b>🧪 Test window:</b> every chip on its own USB port, with commands and test scripts across chips.</li>
+    <li><b>Tests:</b> MQTT test cases for the flow, run on the simulator or a real board.</li>
+    <li><b>Devices</b> (rail ⌁): boards seen over MQTT, with <b>Ping</b>.</li>
+  </ul>
+</section>
+
+<!-- 10 -->
+<section id="files">
+  <h2><span class="num">10</span>Save, open and share flows</h2>
+  <div class="wrap"><table>
+    <tr><th>Button</th><th>Where it keeps the flow</th><th>Good for</th></tr>
+    <tr><td><b>Save</b></td><td>On the Microflow server (logged in). Each change keeps a revision (last 50) in <b>History</b>.</td><td>Your normal work</td></tr>
+    <tr><td><b>Open</b> <small>(new)</small></td><td>In this browser, up to 5 flows under a name: Save in browser, Open, replace, ✕ delete. Clearing the browser's site data removes them.</td><td>Guests; quick copies</td></tr>
+    <tr><td><b>Export</b> / <b>Import</b></td><td>A <code>.json</code> file named after the flow and the day. It keeps the board and Use MQTT setting, never passwords.</td><td>Sharing, backups</td></tr>
+    <tr><td><b>Saved flows</b> (rail ▤)</td><td>The server list: open, delete several, <b>Add as tab</b>; admins can <b>Share</b> a flow as a read-only example.</td><td>Organising</td></tr>
+  </table></div>
+</section>
+
+<!-- 11 -->
+<section id="phone">
+  <h2><span class="num">11</span>Phone panel and cloud MQTT</h2>
+  <p>The phone panel is a free app with 1–10 <b>switches</b>, <b>toggle buttons</b> or <b>push buttons</b> that control a board through an MQTT broker. It is hosted at <a href="/pwa/">micrologiclink.com/pwa/</a> and works even while the Microflow server is offline.</p>
+  <h3>1 · Prepare the board</h3>
+  <ol class="steps">
+    <li>Load example <b>#56 Phone switch panel (ESP32-C3)</b> from EXAMPLES.</li>
+    <li>In the Device tab set the firmware broker. For HiveMQ Cloud: host = your cluster address, port <code>8883</code>, and the login you created in the cluster's Access Management.</li>
+    <li>Set a <b>Device ID</b> (e.g. <code>c3panel</code>), then upload. Switch 1 is the onboard blue LED (GPIO 8); switches 2–4 are GPIO 5, 3 and 4.</li>
+  </ol>
+  <h3>2 · Set up the phone</h3>
+  <ol class="steps">
+    <li>Open <a href="/pwa/">micrologiclink.com/pwa/</a> on the phone. <b>Setup</b> opens the first time.</li>
+    <li>Choose the style, how many controls and their names, the broker and its login, and the board's Device ID. An optional <b>Setup PIN</b> stops others from changing it.</li>
+    <li>Press <b>Save and connect</b>. It shows <b>Broker connected</b>, then <b>Board …: online</b>.</li>
+    <li>Browser menu › <b>Add to Home screen</b> installs it as an app.</li>
+    <li>Optional: <b>Copy setup link</b> sets up another phone the same way (the password is not in the link).</li>
+  </ol>
+  <p>A control shows “…” until the board confirms it. If the board doesn't answer within 4 seconds, the control goes back and the panel says so.</p>
+  <h3>Brokers</h3>
+  <div class="wrap"><table>
+    <tr><th>Broker</th><th>Phone (WebSocket)</th><th>Board (Device tab)</th></tr>
+    <tr><td>HiveMQ Cloud (free plan)</td><td><code>wss://&lt;cluster&gt;:8884/mqtt</code></td><td>host <code>&lt;cluster&gt;</code>, port <code>8883</code>, with login</td></tr>
+    <tr><td>HiveMQ public</td><td><code>wss://broker.hivemq.com:8884/mqtt</code></td><td>host <code>broker.hivemq.com</code>, port <code>8883</code></td></tr>
+    <tr><td>EMQX public</td><td><code>wss://broker.emqx.io:8084/mqtt</code></td><td>host <code>broker.emqx.io</code>, port <code>8883</code></td></tr>
+  </table></div>
+  <div class="warn"><b>Public brokers have no login: anyone can switch your board.</b> Use them for tests only. The phone stores the MQTT password in its browser, so use a broker login made only for the panel.</div>
+  <h3>MQTT over TLS (port 8883)</h3>
+  <p>With firmware broker port <code>8883</code>, ESP32 boards connect with TLS and check the broker's certificate (Let's Encrypt, Amazon, DigiCert and Google roots are built in). TLS uses about 40 KB of RAM while connected. ESP8266 and other boards refuse port 8883 with a message; use plain MQTT (1883) on a broker in your own network for them.</p>
+</section>
+
+<!-- 12 -->
+<section id="examples">
+  <h2><span class="num">12</span>Starter examples</h2>
+  <p>New in this update: one starter per board family. They need nothing wired and no WiFi: upload, then open the serial monitor at 115200. Find them under EXAMPLES with the matching board selected. In the LED starters, the onboard button and the terminal commands <code>led blink</code>, <code>led on</code> and <code>led off</code> switch the LED, and the board reports “alive · uptime …” every few seconds.</p>
+  <div class="wrap"><table>
+    <tr><th>#</th><th>Example</th><th>What it shows</th></tr>
+    <tr><td>56</td><td>Phone switch panel (ESP32-C3)</td><td>Switches pins from the <a href="#phone">phone panel</a> over MQTT</td></tr>
+    <tr><td>57</td><td>ESP8266 starter (NodeMCU, D1 mini)</td><td>Blue LED on GPIO 2 (on when LOW), FLASH button on GPIO 0</td></tr>
+    <tr><td>58</td><td>ESP32 starter (DevKit V1 / DevKitC)</td><td>Blue LED on GPIO 2 (on when HIGH), BOOT button on GPIO 0</td></tr>
+    <tr><td>59</td><td>ESP32-C3 SuperMini starter</td><td>LED on GPIO 8 (on when LOW), BOOT on GPIO 9, native USB</td></tr>
+    <tr><td>60</td><td>ESP32-C6 SuperMini starter</td><td>RGB LED (WS2812) on GPIO 8 blinks green, BOOT on GPIO 9</td></tr>
+    <tr><td>61</td><td>Waveshare ESP32-P4-WIFI6 starter</td><td>No LED: reports “alive · uptime” every 5 s, a terminal command tests the CPU</td></tr>
+    <tr><td>62</td><td>ESP8266 ↔ ESP32 I2C link test</td><td>Two chips talk over 3 wires, no WiFi: NodeMCU as controller, ESP32 as peripheral at address 8</td></tr>
+  </table></div>
+  <p>Every node also has a <b>❓ Help example</b> at the bottom of its properties: a small flow you can simulate, then <b>⧉ Copy into my flow</b> or <b>✕ Back to my flow</b>.</p>
+</section>
+
+<!-- 13 -->
+<section id="keys">
+  <h2><span class="num">13</span>Keyboard shortcuts</h2>
+  <div class="wrap"><table>
+    <tr><th>Keys</th><th>Action</th></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo the last edit</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd></td><td>Copy, cut, paste nodes</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>Duplicate the selection</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>A</kbd></td><td>Select every node on the tab</td></tr>
+    <tr><td><kbd>Delete</kbd></td><td>Delete the selection</td></tr>
+    <tr><td><kbd>/</kbd></td><td>Jump to the node search box (<kbd>Enter</kbd> adds the match, <kbd>Esc</kbd> clears)</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>.</kbd></td><td>Hide or show the right panel</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>In a Help example: back to your flow</td></tr>
+  </table></div>
+</section>
+
+<!-- 14 -->
+<section id="trouble">
+  <h2><span class="num">14</span>Troubleshooting</h2>
+  <div class="wrap"><table>
+    <tr><th>Problem</th><th>Try this</th></tr>
+    <tr><td>“Failed to open serial port”</td><td>Another program holds the port: Arduino IDE's monitor, PuTTY, another browser tab or Microflow window. Close it, or press ■ Stop on Microflow's own monitor.</td></tr>
+    <tr><td>No port listed</td><td>Use a data cable, not a charge-only one. Some boards need a USB-serial driver (CH340, CP210x).</td></tr>
+    <tr><td>Upload stops: wrong chip</td><td>The board chosen doesn't match the chip. Use the offered button to switch, or 🔍 Chip info to see which boards fit.</td></tr>
+    <tr><td>ESP32-CAM won't upload</td><td>It has no USB of its own. <b>On the ESP32-CAM-MB base:</b> hold the base's IO0 button, press and release RST on the camera board, release IO0, then upload again; if that fails, use a short cable or a powered hub. <b>On a USB-serial adapter:</b> wire IO0 to GND, press RST, upload, then remove the wire and press RST to run.</td></tr>
+    <tr><td>Unreadable text in the monitor</td><td>Set 115200 baud or use <b>Auto-detect baud</b>. Repeating <code>Fatal exception</code> lines at 74880 mean the chip is crash-looping: reset it and upload again.</td></tr>
+    <tr><td>Board doesn't reach MQTT</td><td><code>127.0.0.1</code> on a board means the board itself: use the broker's LAN address or a cloud broker. For HiveMQ Cloud use port 8883 on an ESP32.</td></tr>
+    <tr><td>Two boards keep disconnecting</td><td>They share a Device ID. Give each board its own, or leave it blank for the automatic one.</td></tr>
+    <tr><td>Display shows nothing</td><td>Run <code>i2c scan</code> to find which pins and address it answers on.</td></tr>
+    <tr><td>Wire refused or drawn red</td><td>Analog into on/off (or the other way): add a C/C++ Threshold or a Map range between them.</td></tr>
+    <tr><td>Site says “Under maintenance”</td><td>The server is offline for a while; the page reloads by itself every 30 s. This manual and the phone panel keep working.</td></tr>
+  </table></div>
+</section>
+
+</main>
+</div>
+
+<footer>Microflow · Small chip. Big ideas. · <a href="/">micrologiclink.com</a></footer>
+</body>
+</html>

@@ -1,0 +1,10 @@
+# Cloudflare Pages: security headers for every file. The page only loads its own files
+# and talks to MQTT brokers over secure WebSockets (wss:).
+/*
+  Content-Security-Policy: default-src 'self'; connect-src 'self' wss:; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+/sw.js
+  Cache-Control: no-cache

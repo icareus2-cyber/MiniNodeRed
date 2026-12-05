@@ -1,6 +1,8 @@
 @echo off
 title MiniNodeRed server
 cd /d "%~dp0"
+rem Microflow needs Node 22 or later: use the portable one first when it is there.
+if exist "%USERPROFILE%\bin\node22\node.exe" set "PATH=%USERPROFILE%\bin\node22;%PATH%"
 rem Publish the server at https://micrologiclink.com through the Cloudflare tunnel.
 set CLOUDFLARED=%USERPROFILE%\bin\cloudflared.exe
 set TUNNEL_CONFIG=%USERPROFILE%\.cloudflared\microflow.yml

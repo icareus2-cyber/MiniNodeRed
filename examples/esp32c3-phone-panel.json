@@ -1,0 +1,226 @@
+{
+ "description": "A phone panel with switches, toggle buttons or push buttons (1 to 10) switches pins on an ESP32-C3 SuperMini over an MQTT broker, such as a free HiveMQ Cloud cluster. The panel is the web app in Microflow's phone-panel/ folder: put that folder on any HTTPS static host (Cloudflare Pages, GitHub Pages, Netlify), open it on the phone and choose the style, the names, the broker, the login and this board's Device ID in ⚙ Setup. The PWA node PHONE (id panel) receives the phone's JSON: {\"n\":1,\"on\":1} for a switch or toggle, {\"n\":1,\"press\":1} and then 0 for a push button, {\"get\":1} when the panel opens. The C/C++ node SWITCHES keeps the 10 states, sets the Output pins OUT1 to OUT4 (switch 1: the onboard blue LED on GPIO 8; switches 2 to 4: GPIO 5, 3 and 4) and sends {\"on\":[1,0,…]} back through Link out / Link in to PHONE, so the phone shows the board's real state. For more pins, wire more Output pins after SWITCHES and add OUT5 = sw[4]; and so on. In the Device panel set a Device ID (e.g. c3panel) and the broker: for HiveMQ Cloud the cluster address as Firmware broker host, port 8883 (TLS) and the username and password; on the phone the same login and Device ID.",
+ "flow": {
+  "name": "Phone switch panel (ESP32-C3)",
+  "board": "esp32c3",
+  "parts": [
+   {
+    "id": "led",
+    "type": "led",
+    "name": "Onboard LED",
+    "pins": {
+     "pin": 8
+    },
+    "config": {
+     "active": "low"
+    }
+   },
+   {
+    "id": "o2",
+    "type": "gpio-out",
+    "name": "Output 2",
+    "pins": {
+     "pin": 5
+    },
+    "config": {}
+   },
+   {
+    "id": "o3",
+    "type": "gpio-out",
+    "name": "Output 3",
+    "pins": {
+     "pin": 3
+    },
+    "config": {}
+   },
+   {
+    "id": "o4",
+    "type": "gpio-out",
+    "name": "Output 4",
+    "pins": {
+     "pin": 4
+    },
+    "config": {}
+   }
+  ],
+  "nodes": [
+   {
+    "id": "panel",
+    "type": "pwa",
+    "label": "PWA",
+    "name": "PHONE",
+    "x": 40,
+    "y": 120,
+    "config": {
+     "title": "Microflow panel",
+     "layout": "custom",
+     "keys": "[[\"S1\",\"S2\",\"S3\",\"S4\",\"S5\"],[\"S6\",\"S7\",\"S8\",\"S9\",\"S10\"]]",
+     "sends": "json"
+    }
+   },
+   {
+    "id": "sw",
+    "type": "arduino",
+    "label": "C/C++",
+    "name": "SWITCHES",
+    "x": 320,
+    "y": 120,
+    "config": {
+     "vars": "bool sw[10] = {false}; // the panel's 10 switches (on the chip: the truth)\n// The state the phone shows: {\"on\":[1,0,0,…]}\nString panelState() {\n  String s = \"{\\\"on\\\":[\";\n  for (int i = 0; i < 10; i++) s += String(i ? \",\" : \"\") + (sw[i] ? \"1\" : \"0\");\n  return s + \"]}\";\n}",
+     "setup": "",
+     "message": "// From the phone: {\"n\":1,\"on\":1} a switch or toggle, {\"n\":1,\"press\":1} a push\n// button (1 pressed, 0 released), {\"get\":1} when the panel opens.\nint n = (int)jsonNumber(value, \"n\");\nif (n >= 1 && n <= 10) {\n  if (jsonHas(value, \"on\")) sw[n - 1] = jsonNumber(value, \"on\") != 0;\n  if (jsonHas(value, \"press\")) sw[n - 1] = jsonNumber(value, \"press\") != 0;\n}\n// The pins: Output pin boxes wired after this node. Wire more and add OUT5 … OUT10.\nOUT1 = sw[0];\nOUT2 = sw[1];\nOUT3 = sw[2];\nOUT4 = sw[3];\nSTATE = panelState(); // back to the phone",
+     "loop": "",
+     "error": ""
+    }
+   },
+   {
+    "id": "l1",
+    "type": "pin-out",
+    "label": "Output pin",
+    "name": "OUT1",
+    "x": 620,
+    "y": 40,
+    "config": {
+     "pin": 8,
+     "signal": "on"
+    }
+   },
+   {
+    "id": "l2",
+    "type": "pin-out",
+    "label": "Output pin",
+    "name": "OUT2",
+    "x": 620,
+    "y": 120,
+    "config": {
+     "pin": 5,
+     "signal": "on"
+    }
+   },
+   {
+    "id": "l3",
+    "type": "pin-out",
+    "label": "Output pin",
+    "name": "OUT3",
+    "x": 620,
+    "y": 200,
+    "config": {
+     "pin": 3,
+     "signal": "on"
+    }
+   },
+   {
+    "id": "l4",
+    "type": "pin-out",
+    "label": "Output pin",
+    "name": "OUT4",
+    "x": 620,
+    "y": 280,
+    "config": {
+     "pin": 4,
+     "signal": "on"
+    }
+   },
+   {
+    "id": "st",
+    "type": "link-out",
+    "label": "Link out",
+    "name": "STATE",
+    "x": 620,
+    "y": 360,
+    "config": {
+     "link": "panelstate"
+    }
+   },
+   {
+    "id": "sti",
+    "type": "link-in",
+    "label": "Link in",
+    "name": "STATEIN",
+    "x": 40,
+    "y": 300,
+    "config": {
+     "link": "panelstate"
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "panel",
+    "to": "sw"
+   },
+   {
+    "from": "sw",
+    "to": "l1"
+   },
+   {
+    "from": "sw",
+    "to": "l2"
+   },
+   {
+    "from": "sw",
+    "to": "l3"
+   },
+   {
+    "from": "sw",
+    "to": "l4"
+   },
+   {
+    "from": "sw",
+    "to": "st"
+   },
+   {
+    "from": "sti",
+    "to": "panel"
+   }
+  ]
+ },
+ "tests": [
+  {
+   "name": "1 Switch 1 on: the board reports it",
+   "steps": [
+    {
+     "op": "publish",
+     "topic": "microflow/{{device}}/pwa/panel/in",
+     "payload": "{\"key\":\"S1\",\"n\":1,\"on\":1}"
+    },
+    {
+     "op": "expect",
+     "topic": "microflow/{{device}}/pwa/panel/out",
+     "match": "contains",
+     "value": "\"on\":[1,0,0,0,0,0,0,0,0,0]",
+     "timeout": 3000
+    }
+   ]
+  },
+  {
+   "name": "2 Push button 3 held, then let go",
+   "steps": [
+    {
+     "op": "publish",
+     "topic": "microflow/{{device}}/pwa/panel/in",
+     "payload": "{\"key\":\"S3\",\"n\":3,\"press\":1}"
+    },
+    {
+     "op": "expect",
+     "topic": "microflow/{{device}}/pwa/panel/out",
+     "match": "contains",
+     "value": "\"on\":[1,0,1,",
+     "timeout": 3000
+    },
+    {
+     "op": "publish",
+     "topic": "microflow/{{device}}/pwa/panel/in",
+     "payload": "{\"key\":\"S3\",\"n\":3,\"press\":0}"
+    },
+    {
+     "op": "expect",
+     "topic": "microflow/{{device}}/pwa/panel/out",
+     "match": "contains",
+     "value": "\"on\":[1,0,0,",
+     "timeout": 3000
+    }
+   ]
+  }
+ ]
+}

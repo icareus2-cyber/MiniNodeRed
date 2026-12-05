@@ -1,0 +1,97 @@
+// Phone panel (phone-panel/, deployed to a static host such as Cloudflare Pages): the
+// settings, brokers and messages it shares with the board.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const P = require("../phone-panel/panelcore");
+
+test("panel settings: 1–10 controls with names, known styles and brokers", () => {
+  const c = P.normalize({ style: "push", count: 14, names: ["Pump", "  "], broker: "nope", host: "wss://abc.s1.eu.hivemq.cloud:8884/mqtt" });
+  assert.equal(c.count, 10);
+  assert.equal(c.names.length, 10);
+  assert.deepEqual(c.names.slice(0, 3), ["Pump", "Switch 2", "Switch 3"]);
+  assert.equal(c.style, "push");
+  assert.equal(c.broker, "hivemq");
+  assert.equal(c.host, "abc.s1.eu.hivemq.cloud"); // a pasted URL becomes the address
+  assert.equal(P.normalize({ count: 0 }).count, 1);
+  assert.equal(P.normalize({ style: "dial" }).style, "switch");
+  assert.equal(P.normalize({}).count, 2); // two switches to start with
+});
+
+test("panel brokers: HiveMQ Cloud needs a cluster and login; the board uses TLS on 8883", () => {
+  const cloud = P.normalize({ broker: "hivemq", host: "abc.s1.eu.hivemq.cloud", user: "u", pass: "p", device: "c3panel" });
+  assert.deepEqual(P.problems(cloud), []);
+  assert.equal(P.brokerUrl(cloud), "wss://abc.s1.eu.hivemq.cloud:8884/mqtt");
+  assert.deepEqual(P.chipBroker(cloud), { host: "abc.s1.eu.hivemq.cloud", port: 8883 });
+  const missing = P.problems(P.normalize({ broker: "hivemq" }));
+  assert.equal(missing.length, 3); // cluster, login, Device ID
+  assert.match(missing.join(" "), /cluster address.*username and password.*Device ID/);
+  const pub = P.normalize({ broker: "emqx-public", device: "c3panel" });
+  assert.deepEqual(P.problems(pub), []);
+  assert.equal(P.brokerUrl(pub), "wss://broker.emqx.io:8084/mqtt");
+  assert.deepEqual(P.chipBroker(pub), { host: "broker.emqx.io", port: 8883 });
+  const custom = P.normalize({ broker: "custom", url: "mqtt://x", device: "d" });
+  assert.match(P.problems(custom).join(" "), /wss:\/\//);
+  assert.equal(P.chipBroker(custom), null);
+  assert.match(P.problems(P.normalize({ broker: "hivemq-public", device: "bad id!" })).join(" "), /Device ID/);
+});
+
+test("panel messages: the PWA node's topics, switch / push / state JSON", () => {
+  const c = P.normalize({ device: "c3panel", panel: "panel" });
+  assert.deepEqual(P.topics(c), {
+    in: "microflow/c3panel/pwa/panel/in",
+    out: "microflow/c3panel/pwa/panel/out",
+    status: "microflow/c3panel/status",
+  });
+  assert.deepEqual(JSON.parse(P.switchMessage(3, true)), { key: "S3", n: 3, on: 1 });
+  assert.deepEqual(JSON.parse(P.pushMessage(2, false)), { key: "S2", n: 2, press: 0 });
+  assert.deepEqual(JSON.parse(P.getMessage()), { key: "?", get: 1 });
+  assert.deepEqual(P.parseState('{"on":[1,0,true,"1"],"text":"hi"}'), { on: [true, false, true, true], text: "hi" });
+  assert.deepEqual(P.parseState("Door open"), { on: null, text: "Door open" });
+  assert.deepEqual(P.parseState('{"text":"only"}'), { on: null, text: "only" });
+});
+
+test("panel setup link: carries everything but the password", () => {
+  const c = P.normalize({ title: "Garage ☀", style: "toggle", count: 3, broker: "hivemq", host: "abc.s1.eu.hivemq.cloud", user: "u", pass: "secret", device: "c3panel" });
+  const link = P.setupLink(c, "https://panel.example.pages.dev/#old");
+  assert.match(link, /^https:\/\/panel\.example\.pages\.dev\/#setup=[A-Za-z0-9_-]+$/);
+  assert.doesNotMatch(Buffer.from(link.split("=")[1], "base64").toString(), /secret/);
+  const back = P.parseSetupLink(new URL(link).hash);
+  assert.equal(back.title, "Garage ☀");
+  assert.equal(back.count, 3);
+  assert.equal(back.pass, "");
+  assert.equal(P.parseSetupLink("#setup=!!!"), null);
+  assert.equal(P.parseSetupLink(""), null);
+});
+
+test("panel files: every file the page and service worker load is there", () => {
+  const dir = path.join(__dirname, "../phone-panel");
+  const html = fs.readFileSync(path.join(dir, "index.html"), "utf8");
+  for (const src of [...html.matchAll(/(?:src|href)="([^"#:]+)"/g)].map((m) => m[1]))
+    assert.ok(fs.existsSync(path.join(dir, src)), src);
+  const sw = fs.readFileSync(path.join(dir, "sw.js"), "utf8");
+  for (const f of JSON.parse(/const FILES = (\[[^\]]*\])/.exec(sw)[1].replace(/'/g, '"')).filter((f) => f !== "./"))
+    assert.ok(fs.existsSync(path.join(dir, f)), f);
+  // Cloudflare's headers: only its own scripts, brokers over wss.
+  assert.match(fs.readFileSync(path.join(dir, "_headers"), "utf8"), /script-src 'self';.*/);
+});
+
+test("micrologiclink.com/pwa/: the Worker's static files are the panel, with its headers under /pwa", () => {
+  const os = require("node:os");
+  const { copyPanel } = require("../site/copy-panel");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mfpanel-"));
+  try {
+    const files = copyPanel(dir);
+    for (const f of ["index.html", "panel.js", "panelcore.js", "panel.css", "sw.js", "manifest.webmanifest", "icon.svg", "vendor/mqtt.min.js"])
+      assert.ok(files.includes(f) && fs.existsSync(path.join(dir, "pwa", f)), f);
+    assert.ok(!files.includes("README.md") && !files.includes("_headers"));
+    const headers = fs.readFileSync(path.join(dir, "_headers"), "utf8");
+    assert.match(headers, /^\/pwa\/\*$/m);
+    assert.match(headers, /^\/pwa\/sw\.js$/m);
+    assert.doesNotMatch(headers, /^\/\*$/m); // never the whole site (the app's pages)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  assert.match(fs.readFileSync(path.join(__dirname, "../site/wrangler.toml"), "utf8"), /\[assets\]\s*\ndirectory = "\.\/assets"/);
+});

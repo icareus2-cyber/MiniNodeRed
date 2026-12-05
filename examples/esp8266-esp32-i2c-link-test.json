@@ -1,0 +1,352 @@
+{
+ "description": "Communication test between an ESP8266 NodeMCU (chip 1, I2C controller) and an ESP32 Dev Module (chip 2, I2C peripheral at address 8), over three wires and without WiFi. Wiring: NodeMCU D2 (GPIO 4, SDA) to ESP32 GPIO 21 (SDA); NodeMCU D1 (GPIO 5, SCL) to ESP32 GPIO 22 (SCL); GND to GND. Both boards use 3.3 V logic, so no level shifter. Add 4.7 kΩ pull-ups from SDA and from SCL to 3.3 V (on either board) for wires longer than about 20 cm; keep the wires under about 1 m. Power each board from its own USB cable (or join their 3V3 pins only if just one board has USB). Upload chip 1 to the NodeMCU and chip 2 to the ESP32 (Device panel: choose the chip, its port, Upload). Every second the ESP8266 writes a numbered ping ({\"seq\":12,\"t\":…}) to the ESP32, which puts it back as its reply; the ESP8266 polls the reply every 100 ms and shows the round trip in Debug RESULT ({\"seq\":12,\"rtt_ms\":…,\"received\":12,\"lost\":0}), and its blue LED changes with each reply. The ESP8266's FLASH button lights the ESP32's LED (GPIO 2); the ESP32's BOOT button shows on the ESP8266 (RESULT); the terminal command \"msg hello\" on the ESP8266 shows on the ESP32 (Debug SHOW) and comes back. With no reply for 3 s the ESP8266 says to check SDA, SCL and GND. The ⇄ Link table lists the link: TOESP32 (chip 1, Radio out, I2C address 8) → FROM8266 (chip 2, Radio in), and REPLY (chip 2) → FROMESP32 (chip 1).",
+ "flow": {
+  "name": "ESP8266 ↔ ESP32 I2C link test",
+  "mqtt": false,
+  "chips": [
+   {
+    "id": "c1",
+    "name": "Chip 1 · ESP8266 (controller)",
+    "board": "esp8266",
+    "deviceId": "link-8266",
+    "serialPort": ""
+   },
+   {
+    "id": "c2",
+    "name": "Chip 2 · ESP32 (peripheral)",
+    "board": "esp32",
+    "deviceId": "link-esp32",
+    "serialPort": ""
+   }
+  ],
+  "tabs": [
+   {
+    "id": "t1",
+    "name": "ESP8266",
+    "chip": "c1"
+   },
+   {
+    "id": "t2",
+    "name": "ESP32",
+    "chip": "c2"
+   }
+  ],
+  "parts": [
+   {
+    "id": "led1",
+    "type": "led",
+    "name": "Onboard LED (GPIO 2)",
+    "chip": "c1",
+    "pins": {
+     "pin": 2
+    },
+    "config": {
+     "active": "low"
+    }
+   },
+   {
+    "id": "btn1",
+    "type": "button",
+    "name": "FLASH button (GPIO 0)",
+    "chip": "c1",
+    "pins": {
+     "pin": 0
+    },
+    "config": {
+     "pull": "pullup",
+     "debounce": 50
+    }
+   },
+   {
+    "id": "led2",
+    "type": "led",
+    "name": "Onboard LED (GPIO 2)",
+    "chip": "c2",
+    "pins": {
+     "pin": 2
+    },
+    "config": {
+     "active": "high"
+    }
+   },
+   {
+    "id": "btn2",
+    "type": "button",
+    "name": "BOOT button (GPIO 0)",
+    "chip": "c2",
+    "pins": {
+     "pin": 0
+    },
+    "config": {
+     "pull": "pullup",
+     "debounce": 50
+    }
+   }
+  ],
+  "nodes": [
+   {
+    "id": "tick",
+    "type": "inject",
+    "label": "Every second",
+    "name": "TICK",
+    "tab": "t1",
+    "x": 40,
+    "y": 40,
+    "config": {
+     "payload": "tick",
+     "interval": 1000
+    }
+   },
+   {
+    "id": "fl",
+    "type": "pin-in",
+    "label": "FLASH button",
+    "name": "FLASH",
+    "tab": "t1",
+    "x": 40,
+    "y": 140,
+    "config": {
+     "pin": 0,
+     "signal": "level",
+     "mode": "change"
+    }
+   },
+   {
+    "id": "say",
+    "type": "terminal",
+    "label": "Terminal msg",
+    "name": "MSG",
+    "tab": "t1",
+    "x": 40,
+    "y": 240,
+    "config": {
+     "command": "msg"
+    }
+   },
+   {
+    "id": "ping",
+    "type": "arduino",
+    "label": "Ping",
+    "name": "PINGER",
+    "tab": "t1",
+    "x": 300,
+    "y": 120,
+    "config": {
+     "vars": "// Each second a numbered ping with this board's time; the FLASH button and the\n// terminal command \"msg <text>\" go to the ESP32 the same way (one I2C address).\nunsigned long seq = 0;",
+     "setup": "",
+     "message": "if (from == \"TICK\") TOESP32 = Json().add(\"seq\", ++seq).add(\"t\", millis());\nif (from == \"FLASH\") TOESP32 = Json().add(\"btn\", FLASH ? 0 : 1); // 1 = pressed\nif (from == \"MSG\") TOESP32 = Json().add(\"msg\", value.substring(0, 30)); // an I2C message holds 120 bytes",
+     "loop": "",
+     "error": ""
+    }
+   },
+   {
+    "id": "tx",
+    "type": "mqtt-out",
+    "label": "Radio out (I2C)",
+    "name": "TOESP32",
+    "tab": "t1",
+    "x": 580,
+    "y": 120,
+    "config": {
+     "protocol": "i2c",
+     "i2cRole": "controller",
+     "address": 8,
+     "sda": 4,
+     "scl": 5
+    }
+   },
+   {
+    "id": "rx",
+    "type": "mqtt-in",
+    "label": "Radio in (I2C)",
+    "name": "FROMESP32",
+    "tab": "t1",
+    "x": 40,
+    "y": 380,
+    "config": {
+     "protocol": "i2c",
+     "i2cRole": "controller",
+     "address": 8,
+     "sda": 4,
+     "scl": 5,
+     "interval": 100
+    }
+   },
+   {
+    "id": "rtt",
+    "type": "arduino",
+    "label": "Round trip",
+    "name": "ROUNDTRIP",
+    "tab": "t1",
+    "x": 300,
+    "y": 380,
+    "config": {
+     "vars": "// The ESP32's reply is one record (last ping, BOOT button, last message), read\n// again on every poll: report only what changed. Round trip of each ping, how\n// many came back and how many were lost; no reply for 3 s is reported once.\nunsigned long got = 0, lost = 0, lastSeq = 0, lastAt = 0, lastM = 0;\nint lastBoot = 0;\nbool silent = false, first = true;",
+     "setup": "",
+     "message": "if (!jsonHas(value, \"seq\")) return; // the ESP32 has not answered yet\nunsigned long s = (unsigned long)jsonNumber(value, \"seq\");\nunsigned long t = (unsigned long)jsonNumber(value, \"t\");\nint b = (int)jsonNumber(value, \"boot\");\nunsigned long m = (unsigned long)jsonNumber(value, \"m\");\nif (first) { first = false; lastBoot = b; lastM = m; } // older news, from before this start\nif (s && s != lastSeq && t <= millis()) { // a new ping came back (a later time: from before a restart)\n  if (lastSeq && s > lastSeq + 1) lost += s - lastSeq - 1;\n  lastSeq = s; got++; lastAt = millis(); silent = false;\n  RESULT = Json().add(\"seq\", s).add(\"rtt_ms\", millis() - t).add(\"received\", got).add(\"lost\", lost);\n  LED1 = (got % 2) == 1; // the LED changes with each reply\n}\nif (b != lastBoot) {\n  lastBoot = b;\n  RESULT = String(\"ESP32 BOOT button: \") + (b ? \"pressed\" : \"released\");\n}\nif (m != lastM) {\n  lastM = m;\n  if (m) RESULT = String(\"ESP32 got: \") + jsonText(value, \"msg\");\n}",
+     "loop": "if (!silent && lastAt && millis() - lastAt > 3000) {\n  silent = true;\n  message(\"No reply from the ESP32 for 3 s: check SDA, SCL and GND between the boards.\");\n  LED1 = false;\n}",
+     "error": ""
+    }
+   },
+   {
+    "id": "res",
+    "type": "debug",
+    "label": "Debug",
+    "name": "RESULT",
+    "tab": "t1",
+    "x": 580,
+    "y": 340,
+    "config": {}
+   },
+   {
+    "id": "l1",
+    "type": "pin-out",
+    "label": "Output pin",
+    "name": "LED1",
+    "tab": "t1",
+    "x": 580,
+    "y": 440,
+    "config": {
+     "pin": 2,
+     "signal": "on"
+    }
+   },
+   {
+    "id": "rx2",
+    "type": "mqtt-in",
+    "label": "Radio in (I2C)",
+    "name": "FROM8266",
+    "tab": "t2",
+    "x": 40,
+    "y": 40,
+    "config": {
+     "protocol": "i2c",
+     "i2cRole": "peripheral",
+     "address": 8,
+     "sda": 21,
+     "scl": 22
+    }
+   },
+   {
+    "id": "boot",
+    "type": "pin-in",
+    "label": "BOOT button",
+    "name": "BOOT",
+    "tab": "t2",
+    "x": 40,
+    "y": 160,
+    "config": {
+     "pin": 0,
+     "signal": "level",
+     "mode": "change"
+    }
+   },
+   {
+    "id": "echo",
+    "type": "arduino",
+    "label": "Echo",
+    "name": "ECHO",
+    "tab": "t2",
+    "x": 300,
+    "y": 100,
+    "config": {
+     "vars": "// An I2C peripheral has one reply, which the ESP8266 reads on every poll: it is\n// a record of the last ping (sent back as it came, so the ESP8266 times the\n// round trip), the BOOT button and the last message with a count.\n// The ESP8266's FLASH button switches this board's LED; its text is shown.\nunsigned long answered = 0, seq = 0, t = 0, msgs = 0;\nint boot = 0;\nString text = \"\";",
+     "setup": "message(\"ESP32 I2C peripheral at address 8 (SDA 21, SCL 22): waiting for the ESP8266\");",
+     "message": "bool changed = false;\nif (from == \"FROM8266\") {\n  if (jsonHas(value, \"seq\")) {\n    seq = (unsigned long)jsonNumber(value, \"seq\");\n    t = (unsigned long)jsonNumber(value, \"t\");\n    changed = true;\n    if (++answered % 10 == 1) SHOW = String(\"pings answered: \") + answered;\n  } else if (jsonHas(value, \"btn\")) {\n    LED2 = jsonNumber(value, \"btn\") == 1;\n    SHOW = String(\"ESP8266 FLASH button: \") + (jsonNumber(value, \"btn\") ? \"pressed\" : \"released\");\n  } else if (jsonHas(value, \"msg\")) {\n    text = jsonText(value, \"msg\").substring(0, 30);\n    msgs++;\n    changed = true;\n    SHOW = String(\"message from the ESP8266: \") + text;\n  }\n}\nif (from == \"BOOT\") { boot = BOOT ? 0 : 1; changed = true; } // 1 = pressed\nif (changed) REPLY = Json().add(\"seq\", seq).add(\"t\", t).add(\"boot\", boot).add(\"m\", msgs).add(\"msg\", text);",
+     "loop": "",
+     "error": ""
+    }
+   },
+   {
+    "id": "tx2",
+    "type": "mqtt-out",
+    "label": "Radio out (I2C reply)",
+    "name": "REPLY",
+    "tab": "t2",
+    "x": 580,
+    "y": 60,
+    "config": {
+     "protocol": "i2c",
+     "i2cRole": "peripheral",
+     "address": 8,
+     "sda": 21,
+     "scl": 22
+    }
+   },
+   {
+    "id": "show",
+    "type": "debug",
+    "label": "Debug",
+    "name": "SHOW",
+    "tab": "t2",
+    "x": 580,
+    "y": 160,
+    "config": {}
+   },
+   {
+    "id": "l2",
+    "type": "pin-out",
+    "label": "Output pin",
+    "name": "LED2",
+    "tab": "t2",
+    "x": 580,
+    "y": 260,
+    "config": {
+     "pin": 2,
+     "signal": "on"
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "tick",
+    "to": "ping"
+   },
+   {
+    "from": "fl",
+    "to": "ping"
+   },
+   {
+    "from": "say",
+    "to": "ping"
+   },
+   {
+    "from": "ping",
+    "to": "tx"
+   },
+   {
+    "from": "rx",
+    "to": "rtt"
+   },
+   {
+    "from": "rtt",
+    "to": "res"
+   },
+   {
+    "from": "rtt",
+    "to": "l1"
+   },
+   {
+    "from": "rx2",
+    "to": "echo"
+   },
+   {
+    "from": "boot",
+    "to": "echo"
+   },
+   {
+    "from": "echo",
+    "to": "tx2"
+   },
+   {
+    "from": "echo",
+    "to": "show"
+   },
+   {
+    "from": "echo",
+    "to": "l2"
+   }
+  ]
+ },
+ "tests": []
+}

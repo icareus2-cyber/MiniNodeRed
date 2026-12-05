@@ -1,8 +1,13 @@
 # Cloudflare Worker in front of the MiniNodeRed server (which runs on this PC and
-# reaches Cloudflare through the "microflow" tunnel). Publish: npx wrangler@4.40.0 deploy (4.40 still runs on Node 20)
+# reaches Cloudflare through the "microflow" tunnel). Publish: npx wrangler deploy (needs Node 22+)
 name = "microflow-site"
 main = "worker.js"
 compatibility_date = "2026-11-01"
 # Also on <name>.<account>.workers.dev: redirects to the app, or shows maintenance.
 workers_dev = true
 routes = [{ pattern = "micrologiclink.com/*", zone_name = "micrologiclink.com" }]
+# The phone panel (phone-panel/) at /pwa/, served by Cloudflare itself so it works while
+# this PC is off. Copy it in first: node site/copy-panel.js. A path with no file here
+# (everything else, also /pwa/<name>/ pages of PWA nodes) runs worker.js as before.
+[assets]
+directory = "./assets"

@@ -1,0 +1,11 @@
+{
+  "name": "Microflow panel",
+  "short_name": "Panel",
+  "description": "Switches and buttons for a Microflow board, over MQTT",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#eef2ee",
+  "theme_color": "#173a30",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

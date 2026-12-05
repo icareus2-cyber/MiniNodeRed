@@ -1,0 +1,405 @@
+// Microflow phone panel: switches, toggle buttons or push buttons (1–10) that control a
+// Microflow board over an MQTT broker (rules and messages in panelcore.js).
+(() => {
+  const P = window.PanelCore;
+  const $ = (id) => document.getElementById(id);
+  const CONFIG = "mfPanel.config";
+  const PIN = "mfPanel.pin"; // SHA-256 of the setup PIN, hex
+  const ANSWER_MS = 4000; // a switch waits this long for the board to confirm
+
+  const load = () => {
+    try {
+      return JSON.parse(localStorage.getItem(CONFIG) || "null");
+    } catch {
+      return null;
+    }
+  };
+  let cfg = P.normalize(load() || {});
+  let client = null;
+  let brokerUp = false;
+  let boardOnline = null; // true / false / null (not known)
+  let confirmed = []; // the board's state, as it reported it
+  let wanted = []; // what the phone asked for, until the board answers
+  let waits = []; // timers per control
+
+  function toast(text, ms = 3500) {
+    const t = $("toast");
+    t.textContent = text;
+    t.hidden = false;
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => (t.hidden = true), ms);
+  }
+  async function sha256(text) {
+    const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+
+  // ── Status line ──
+  function showStatus(text) {
+    $("brokerDot").className = "dot" + (brokerUp ? " on" : text ? " bad" : "");
+    $("brokerText").textContent = brokerUp ? "Broker connected" : text || "Not connected";
+    $("chipDot").className = "dot" + (boardOnline ? " on" : boardOnline === false ? " bad" : "");
+    $("chipText").textContent =
+      boardOnline === null ? `Board ${cfg.device || "?"}: not heard yet` : `Board ${cfg.device}: ${boardOnline ? "online" : "offline"}`;
+  }
+
+  // ── Controls ──
+  function render() {
+    document.title = $("title").textContent = cfg.title;
+    const box = $("controls");
+    box.className = "controls " + cfg.style;
+    box.replaceChildren();
+    cfg.names.forEach((name, i) => {
+      const n = i + 1;
+      if (cfg.style === "switch") {
+        const row = el("div", "row");
+        const s = el("button", "slider");
+        s.setAttribute("role", "switch");
+        s.setAttribute("aria-label", name);
+        s.onclick = () => flip(i);
+        row.append(el("span", "", name), s);
+        box.append(row);
+      } else {
+        const b = el("button", "tile");
+        b.append(el("span", "", name), el("span", "state", ""));
+        if (cfg.style === "toggle") b.onclick = () => flip(i);
+        else {
+          // Push: pressed while held (1), released when let go (0).
+          const down = (e) => {
+            e.preventDefault();
+            if (b.classList.contains("held")) return;
+            b.classList.add("held");
+            press(i, true);
+          };
+          const up = () => {
+            if (!b.classList.contains("held")) return;
+            b.classList.remove("held");
+            press(i, false);
+          };
+          b.addEventListener("pointerdown", down);
+          for (const ev of ["pointerup", "pointercancel", "pointerleave"]) b.addEventListener(ev, up);
+          b.addEventListener("contextmenu", (e) => e.preventDefault());
+        }
+        box.append(b);
+      }
+    });
+    paint();
+  }
+  // Shows each control: what the phone asked for while waiting, else the board's state.
+  function paint() {
+    [...$("controls").children].forEach((c, i) => {
+      const waiting = wanted[i] !== undefined;
+      const on = waiting ? wanted[i] : !!confirmed[i];
+      const known = waiting || confirmed[i] !== undefined;
+      if (cfg.style === "switch") {
+        const s = c.querySelector(".slider");
+        s.setAttribute("aria-checked", String(on));
+        s.classList.toggle("pending", waiting);
+      } else {
+        c.classList.toggle("on", on);
+        c.classList.toggle("pending", waiting);
+        c.querySelector(".state").textContent = !known ? "–" : waiting ? "…" : on ? "ON" : "OFF";
+      }
+    });
+  }
+  function send(json) {
+    if (!client || !brokerUp) {
+      toast("Not connected to the broker.");
+      return false;
+    }
+    client.publish(P.topics(cfg).in, json);
+    return true;
+  }
+  function waitFor(i) {
+    clearTimeout(waits[i]);
+    waits[i] = setTimeout(() => {
+      if (wanted[i] === undefined) return;
+      wanted[i] = undefined;
+      paint();
+      toast(boardOnline === false ? `Board ${cfg.device} is offline.` : `Board ${cfg.device} did not answer.`);
+    }, ANSWER_MS);
+  }
+  function flip(i) {
+    const on = !(wanted[i] !== undefined ? wanted[i] : confirmed[i]);
+    if (!send(P.switchMessage(i + 1, on))) return;
+    wanted[i] = on;
+    paint();
+    waitFor(i);
+  }
+  function press(i, pressed) {
+    if (!send(P.pushMessage(i + 1, pressed))) return;
+    wanted[i] = pressed;
+    paint();
+    waitFor(i);
+  }
+  // The board's report: its state (clears what it confirms) and an optional text.
+  function fromBoard(payload) {
+    const s = P.parseState(payload);
+    if (s.on) {
+      confirmed = s.on;
+      s.on.forEach((on, i) => {
+        if (wanted[i] === on) {
+          wanted[i] = undefined;
+          clearTimeout(waits[i]);
+        }
+      });
+      paint();
+    }
+    $("boardText").hidden = !s.text;
+    $("boardText").textContent = s.text;
+  }
+
+  // ── Broker ──
+  function connect() {
+    if (client) client.end(true);
+    client = null;
+    brokerUp = false;
+    boardOnline = null;
+    const missing = P.problems(cfg);
+    if (missing.length) {
+      showStatus("Setup needed");
+      return;
+    }
+    if (location.protocol === "https:" && P.brokerUrl(cfg).startsWith("ws:")) {
+      showStatus("This https page needs a wss:// broker URL");
+      return;
+    }
+    showStatus("Connecting…");
+    const t = P.topics(cfg);
+    client = mqtt.connect(P.brokerUrl(cfg), {
+      username: cfg.user || undefined,
+      password: cfg.pass || undefined,
+      clientId: "mfpanel-" + Math.random().toString(16).slice(2, 10),
+      reconnectPeriod: 3000,
+      connectTimeout: 10000,
+      clean: true,
+    });
+    client.on("connect", () => {
+      brokerUp = true;
+      showStatus();
+      client.subscribe([t.out, t.status]);
+      client.publish(t.in, P.getMessage()); // the board answers with its state
+    });
+    client.on("reconnect", () => showStatus("Reconnecting…"));
+    client.on("offline", () => {
+      brokerUp = false;
+      showStatus("Offline");
+    });
+    client.on("error", (e) => {
+      brokerUp = false;
+      showStatus(/not authori[sz]ed|bad user/i.test(e.message) ? "The broker refused the username or password" : e.message);
+    });
+    client.on("message", (topic, payload) => {
+      if (topic === t.status) {
+        boardOnline = String(payload) === "online";
+        showStatus();
+        if (boardOnline) client.publish(t.in, P.getMessage());
+      } else if (topic === t.out) fromBoard(payload);
+    });
+  }
+
+  // ── Setup ──
+  let draft = null; // the settings being edited
+  function miniPreview(style) {
+    const m = el("span", "mini " + style);
+    for (let i = 0; i < (style === "switch" ? 2 : 4); i++) m.append(el("i", i % 3 === 0 ? "on" : ""));
+    return m;
+  }
+  function fillSetup() {
+    const c = draft;
+    $("fTitle").value = c.title;
+    $("fStyles").replaceChildren(
+      ...Object.entries(P.STYLES).map(([id, label]) => {
+        const b = el("button");
+        b.type = "button";
+        b.setAttribute("aria-pressed", String(c.style === id));
+        b.append(miniPreview(id), el("span", "", label));
+        b.onclick = () => {
+          readSetup();
+          draft.style = id;
+          fillSetup();
+        };
+        return b;
+      }),
+    );
+    $("fCount").value = c.count;
+    $("fNames").replaceChildren(
+      ...c.names.map((name, i) => {
+        const l = el("label", "", `${i + 1}`);
+        const input = el("input");
+        input.value = name;
+        input.maxLength = 20;
+        input.dataset.i = i;
+        l.append(input);
+        return l;
+      }),
+    );
+    $("fBroker").replaceChildren(
+      ...Object.entries(P.BROKERS).map(([id, b]) => {
+        const o = el("option", "", b.label);
+        o.value = id;
+        return o;
+      }),
+    );
+    $("fBroker").value = c.broker;
+    $("fHost").value = c.host;
+    $("fUrl").value = c.url;
+    $("fUser").value = c.user;
+    $("fPass").value = c.pass;
+    $("fDevice").value = c.device;
+    $("fPanel").value = c.panel;
+    brokerFields();
+  }
+  function readSetup() {
+    const names = [...$("fNames").querySelectorAll("input")].map((i) => i.value);
+    draft = P.normalize({
+      ...draft,
+      title: $("fTitle").value,
+      count: $("fCount").value,
+      names,
+      broker: $("fBroker").value,
+      host: $("fHost").value,
+      url: $("fUrl").value,
+      user: $("fUser").value,
+      pass: $("fPass").value,
+      device: $("fDevice").value,
+      panel: $("fPanel").value,
+    });
+    return draft;
+  }
+  function brokerFields() {
+    const b = P.BROKERS[$("fBroker").value];
+    $("hostRow").hidden = !b.needsHost;
+    $("urlRow").hidden = !b.custom;
+    $("brokerHint").textContent = b.needsHost
+      ? "Create a free cluster at console.hivemq.cloud, then a username and password under Access Management."
+      : b.custom
+        ? "The phone needs the broker's WebSocket address (wss://…)."
+        : "A public broker: anyone who knows the Device ID can switch your board. Use it for tests.";
+    const c = readSetupQuiet();
+    const chip = P.chipBroker(c);
+    const box = $("chipBox");
+    box.replaceChildren();
+    const line = (label, value) => {
+      const p = el("div");
+      p.append(`${label}: `, el("code", "", value));
+      box.append(p);
+    };
+    box.append(el("div", "", "In Microflow (Device panel) for the board:"));
+    if (chip) {
+      line("Firmware broker host", chip.host || "(cluster address)");
+      line("Firmware broker port", String(chip.port));
+    } else box.append(el("div", "", "Firmware broker host / port: the broker's MQTT address (port 8883 for TLS)."));
+    if (b.needsHost) line("Username / Password", "the same as here");
+    line("Device ID", c.device || "(as above)");
+    line("PWA node id", c.panel);
+  }
+  // The settings as typed, without moving the draft (for hints while typing).
+  function readSetupQuiet() {
+    const keep = draft;
+    const c = readSetup();
+    draft = keep;
+    return c;
+  }
+  function openSetup() {
+    draft = P.normalize(cfg);
+    fillSetup();
+    $("fPin").value = "";
+    $("fPinOff").checked = !localStorage.getItem(PIN);
+    $("problems").hidden = true;
+    $("panel").hidden = true;
+    $("status").hidden = true;
+    $("setup").hidden = false;
+    window.scrollTo(0, 0);
+  }
+  function closeSetup() {
+    $("setup").hidden = true;
+    $("panel").hidden = false;
+    $("status").hidden = false;
+  }
+  async function askPin() {
+    const hash = localStorage.getItem(PIN);
+    if (!hash) return true;
+    const d = $("pinDialog");
+    $("pinInput").value = "";
+    $("pinWrong").hidden = true;
+    d.showModal();
+    for (;;) {
+      const answer = await new Promise((ok) => d.addEventListener("close", () => ok(d.returnValue), { once: true }));
+      if (answer !== "ok") return false;
+      if ((await sha256($("pinInput").value)) === hash) return true;
+      $("pinWrong").hidden = false;
+      $("pinInput").value = "";
+      d.showModal();
+    }
+  }
+  $("openSetup").onclick = async () => {
+    if (await askPin()) openSetup();
+  };
+  $("cancelSetup").onclick = () => {
+    if (P.problems(cfg).length) return toast("The panel needs these settings before it can connect.");
+    closeSetup();
+  };
+  $("countMinus").onclick = () => {
+    readSetup();
+    draft = P.normalize({ ...draft, count: draft.count - 1 });
+    fillSetup();
+  };
+  $("countPlus").onclick = () => {
+    readSetup();
+    draft = P.normalize({ ...draft, count: draft.count + 1 });
+    fillSetup();
+  };
+  $("fCount").onchange = () => {
+    readSetup();
+    fillSetup();
+  };
+  $("fBroker").onchange = brokerFields;
+  for (const id of ["fHost", "fDevice", "fPanel"]) $(id).oninput = brokerFields;
+  $("setupForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const c = readSetup();
+    const missing = P.problems(c);
+    $("problems").hidden = !missing.length;
+    $("problems").textContent = missing.join(" ");
+    if (missing.length) return;
+    if ($("fPinOff").checked) localStorage.removeItem(PIN);
+    else if ($("fPin").value) localStorage.setItem(PIN, await sha256($("fPin").value));
+    localStorage.setItem(CONFIG, JSON.stringify(c));
+    cfg = c;
+    confirmed = [];
+    wanted = [];
+    closeSetup();
+    render();
+    connect();
+    toast("Saved on this phone.");
+  };
+  $("copyLink").onclick = async () => {
+    const link = P.setupLink(readSetup(), location.href);
+    try {
+      await navigator.clipboard.writeText(link);
+      toast("Setup link copied: it opens this panel on another phone (the password is entered there).");
+    } catch {
+      prompt("Copy this link:", link);
+    }
+  };
+
+  // ── Start ──
+  const fromLink = P.parseSetupLink(location.hash);
+  if (fromLink) {
+    history.replaceState(null, "", location.pathname + location.search);
+    cfg = P.normalize({ ...fromLink, pass: cfg.pass });
+    localStorage.setItem(CONFIG, JSON.stringify(cfg));
+  }
+  render();
+  showStatus();
+  if (P.problems(cfg).length) openSetup();
+  else connect();
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+})();

@@ -1,0 +1,73 @@
+{
+ "description": "Starter example for the Waveshare ESP32-P4-WIFI6. The board has no user LED or button, so the test is the CPU: every 5 s it reports \"alive · uptime …\" in Debug REPORT, and the terminal command \"primes 100000\" counts the primes below that number and says how long it took. Nothing to wire and no WiFi (the P4's WiFi is on its ESP32-C6 helper chip): upload it and open the serial monitor.",
+ "flow": {
+  "name": "ESP32-P4 starter",
+  "board": "esp32p4-wifi6",
+  "mqtt": false,
+  "parts": [],
+  "nodes": [
+   {
+    "id": "tick",
+    "type": "inject",
+    "label": "Every 5 s",
+    "name": "TICK",
+    "x": 40,
+    "y": 40,
+    "config": {
+     "payload": "tick",
+     "interval": 5000
+    }
+   },
+   {
+    "id": "cmd",
+    "type": "terminal",
+    "label": "Terminal primes",
+    "name": "PRIMES",
+    "x": 40,
+    "y": 160,
+    "config": {
+     "command": "primes"
+    }
+   },
+   {
+    "id": "code",
+    "type": "arduino",
+    "label": "Starter",
+    "name": "TEST",
+    "x": 330,
+    "y": 100,
+    "config": {
+     "vars": "// ESP32-P4 starter: says it is alive every 5 s; the terminal command\n// \"primes 100000\" counts the primes below a number and times it. The count\n// runs in slices of 20 ms in loop(), so the board keeps answering meanwhile.\nunsigned long ticks = 0, began = 0;\nlong limit = 0, next = 0, found = 0; // limit 0: no count running\nbool isPrime(long i) {\n  for (long d = 2; d * d <= i; d++) if (i % d == 0) return false;\n  return true;\n}",
+     "setup": "message(\"ESP32-P4 starter: running. Type: primes 100000\");",
+     "message": "if (from == \"TICK\") send(String(\"alive · uptime \") + (millis() / 1000) + \" s · ticks \" + (++ticks) + (limit ? \" · counting primes\" : \"\"));\nif (from == \"PRIMES\") {\n  long n = value.toInt();\n  if (n < 2 || n > 2000000) { send(\"primes: give a number from 2 to 2000000\"); return; }\n  limit = n; next = 2; found = 0; began = millis();\n  send(String(\"counting the primes below \") + n + \" ...\");\n}",
+     "loop": "if (!limit) return;\nunsigned long sliceEnd = millis() + 20;\nwhile (next < limit && millis() < sliceEnd) { if (isPrime(next)) found++; next++; }\nif (next >= limit) {\n  send(String(found) + \" primes below \" + limit + \" in \" + (millis() - began) + \" ms\");\n  limit = 0;\n}",
+     "error": ""
+    }
+   },
+   {
+    "id": "out",
+    "type": "debug",
+    "label": "Debug",
+    "name": "REPORT",
+    "x": 620,
+    "y": 100,
+    "config": {}
+   }
+  ],
+  "edges": [
+   {
+    "from": "tick",
+    "to": "code"
+   },
+   {
+    "from": "cmd",
+    "to": "code"
+   },
+   {
+    "from": "code",
+    "to": "out"
+   }
+  ]
+ },
+ "tests": []
+}
