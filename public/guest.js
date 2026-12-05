@@ -104,9 +104,24 @@ async function guestApi(url, body, verb) {
       return { ok: false, taken: "board", flowName: flows()[was.flowId]?.name || "another flow", flowId: was.flowId };
     for (const [k, d] of Object.entries(all)) if (d.flowId === body.flowId && d.chip === chip && k !== id) delete all[k];
     const same = was && was.flowId === body.flowId && was.chip === chip;
-    all[id] = { flowId: body.flowId, chip, link: body.link ?? (same ? was.link : null) ?? null, updated: new Date().toISOString() };
+    all[id] = {
+      flowId: body.flowId,
+      chip,
+      link: body.link ?? (same ? was.link : null) ?? null,
+      phones: same ? was.phones || [] : [],
+      updated: new Date().toISOString(),
+    };
     guestWrite(GUEST_DEVICE_IDS, all);
     return { ok: true, id };
+  }
+  const phonesOf = /^device-ids\/(.+)\/phones$/.exec(url);
+  if (phonesOf && verb === "PUT") {
+    const all = guestRead(GUEST_DEVICE_IDS, {});
+    const id = Object.keys(all).find((k) => k.toLowerCase() === decodeURIComponent(phonesOf[1]).toLowerCase());
+    if (!id) throw Object.assign(Error("Device ID not found in this browser."), { status: 404 });
+    all[id].phones = (body.phones || []).slice(0, 20).map((p) => ({ name: String(p.name).slice(0, 30), key: p.key, link: p.link }));
+    guestWrite(GUEST_DEVICE_IDS, all);
+    return { ok: true };
   }
   const freeId = /^device-ids\/(.+)$/.exec(url);
   if (freeId && verb === "DELETE") {

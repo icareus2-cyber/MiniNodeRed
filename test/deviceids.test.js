@@ -42,6 +42,22 @@ test("one board per Device ID: another board of the account must take it over; a
   assert.equal(store.listDeviceIds(ann).find((d) => d.id === "relay-c1").link, "http://relay-c1.local/#k=abc");
   assert.equal(store.claimDeviceId("relay-c1", a1.id, "c2", ann, true).ok, true);
   assert.equal(store.listDeviceIds(ann).find((d) => d.id === "relay-c1").link, null, "another board: not its key");
+  // Each phone has its own key and QR link; only the owner sets them, and they go
+  // when the ID moves to another board.
+  const two = [
+    { name: "Ann's phone", key: "aaaaaaaaaaaa1", link: "http://relay-c1.local/#k=aaaaaaaaaaaa1" },
+    { name: "Tom's phone", key: "bbbbbbbbbbbb2", link: "http://relay-c1.local/#k=bbbbbbbbbbbb2" },
+  ];
+  assert.equal(store.setPhones("relay-c1", bob, two), false);
+  assert.equal(store.setPhones("relay-c1", ann, two), true);
+  const kept = store.listDeviceIds(ann).find((d) => d.id === "relay-c1").phones;
+  assert.deepEqual(kept.map((p) => [p.name, p.key]), [["Ann's phone", "aaaaaaaaaaaa1"], ["Tom's phone", "bbbbbbbbbbbb2"]]);
+  assert.equal(store.setPhones("relay-c1", ann, two.slice(1)), true, "one removed");
+  const left = store.listDeviceIds(ann).find((d) => d.id === "relay-c1").phones;
+  assert.deepEqual(left.map((p) => p.key), ["bbbbbbbbbbbb2"]);
+  assert.equal(left[0].created, kept[1].created, "a kept phone keeps its date");
+  assert.equal(store.claimDeviceId("relay-c1", a2.id, "", ann, true).ok, true);
+  assert.deepEqual(store.listDeviceIds(ann).find((d) => d.id === "relay-c1").phones, [], "another board: not its phones");
   // Freed: only by its owner.
   assert.equal(store.releaseDeviceId("relay-c1", bob), false);
   assert.equal(store.releaseDeviceId("relay-c1", ann), true);
@@ -87,6 +103,20 @@ test("the API: each account sees and claims its own Device IDs", async () => {
     // Not on someone else's flow, and only sensible IDs.
     assert.equal((await ask("POST", "/api/device-ids", { cookie: eve, body: { id: "eve-1", flowId: flow.id } })).status, 404);
     assert.equal((await ask("POST", "/api/device-ids", { cookie: eve, body: { id: "bad id!", flowId: evesFlow.id } })).status, 400);
+    // Its phones: one key each, checked; only Dee's.
+    const phones = (list) => ask("PUT", "/api/device-ids/pump-7x/phones", { cookie: dee, body: { phones: list } });
+    const p1 = { name: "Dee", key: "k1k1k1k1k1k1k1", link: "https://micrologiclink.com/pwa/#setup=abc" };
+    const p2 = { name: "Sam", key: "k2k2k2k2k2k2k2", link: "http://pump-7x.local/#k=k2k2k2k2k2k2k2" };
+    assert.deepEqual((await phones([p1, p2])).json, { ok: true });
+    assert.deepEqual((await ask("GET", "/api/device-ids", { cookie: dee })).json[0].phones.map((p) => p.name), ["Dee", "Sam"]);
+    assert.equal((await phones([p1, { ...p2, key: p1.key }])).status, 400, "the same key twice");
+    assert.equal((await phones([{ ...p1, key: "a,b" + "c".repeat(12) }])).status, 400, "a comma would open the list");
+    assert.equal((await phones([{ ...p1, key: "short" }])).status, 400);
+    assert.equal((await phones([{ ...p1, name: "  " }])).status, 400);
+    assert.equal((await phones([{ ...p1, link: "javascript:alert(1)" }])).status, 400);
+    assert.equal((await phones(Array.from({ length: 21 }, (_, i) => ({ ...p1, key: `key${i}`.padEnd(12, "x") })))).status, 400);
+    assert.equal((await ask("PUT", "/api/device-ids/pump-7x/phones", { cookie: eve, body: { phones: [p1] } })).status, 404);
+    assert.equal((await ask("GET", "/api/device-ids", { cookie: dee })).json[0].phones.length, 2, "unchanged");
     assert.equal((await ask("DELETE", "/api/device-ids/pump-7x", { cookie: eve })).json.deleted, false);
     assert.equal((await ask("DELETE", "/api/device-ids/pump-7x", { cookie: dee })).json.deleted, true);
     // Guests have none on the server (theirs stay in the browser).

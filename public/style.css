@@ -5140,3 +5140,24 @@ button.tw-connected {
   text-align: left;
   vertical-align: top;
 }
+/* PWA button: the phones that may switch the board, one QR code each */
+.phone-list {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+.phone-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+}
+.phone-row .muted {
+  font-size: 11px;
+}
+.phone-picker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}

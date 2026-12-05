@@ -525,6 +525,30 @@ app.post(
     return store.claimDeviceId(String(id), String(flowId), chip, req.user, !!move, link);
   }),
 );
+// The phones that may switch the board: [{ name, key, link }] (each its own access
+// key; the board's firmware lists them). Replaces the list.
+const PHONE_KEY = /^[a-z0-9]{12,40}$/;
+const PHONE_LINK = /^(https:\/\/|http:\/\/[a-z0-9-]+\.local\/)/i;
+app.put(
+  "/api/device-ids/:id/phones",
+  route((req) => {
+    const list = req.body?.phones;
+    if (!Array.isArray(list) || list.length > 20) throw Error("Up to 20 phones per board.");
+    const phones = list.map((p) => ({
+      name: String(p?.name ?? "").replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, 30),
+      key: String(p?.key ?? ""),
+      link: String(p?.link ?? ""),
+    }));
+    for (const p of phones) {
+      if (!p.name) throw Error("Give each phone a name.");
+      if (!PHONE_KEY.test(p.key)) throw Error("Bad phone key.");
+      if (p.link.length > 4000 || !PHONE_LINK.test(p.link)) throw Error("Bad link.");
+    }
+    if (new Set(phones.map((p) => p.key)).size !== phones.length) throw Error("Each phone needs its own key.");
+    if (!store.setPhones(req.params.id, req.user, phones)) throw notFound("Device ID");
+    return { ok: true };
+  }),
+);
 app.delete(
   "/api/device-ids/:id",
   route((req) => ({ deleted: store.releaseDeviceId(req.params.id, req.user) })),

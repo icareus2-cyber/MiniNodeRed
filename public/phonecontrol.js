@@ -76,17 +76,27 @@ const phoneName = (base) => {
   if (!taken.has(base)) return base;
   for (let k = 2; ; k++) if (!taken.has(base + k)) return base + k;
 };
-// The access key: random, in the board's code and in the QR code only. A phone
-// without it can't switch the board.
-const PHONE_KEY = /String PANEL_KEY = "([A-Za-z0-9_-]+)";/;
-const phoneKeyOf = (code) => PHONE_KEY.exec(code?.config?.vars || "")?.[1] || "";
+// The access keys: one per phone, random, in the board's code (PANEL_KEYS, the list)
+// and in that phone's QR code only. A phone without one can't switch the board, and
+// removing a phone's key locks out that phone alone. Boards set up before had one
+// key for all phones (PANEL_KEY): it becomes the first phone's.
+const PHONE_KEYS = /String PANEL_KEYS = "([^"]*)";/;
+const PHONE_KEY_OLD = /String PANEL_KEY = "([A-Za-z0-9_-]+)";/;
+function phoneKeysOf(code) {
+  const vars = code?.config?.vars || "";
+  const list = PHONE_KEYS.exec(vars);
+  if (list) return list[1].split(",").filter(Boolean);
+  const one = PHONE_KEY_OLD.exec(vars);
+  return one ? [one[1]] : [];
+}
+const PHONE_KEY_OK = /^[a-z0-9]{12,40}$/;
 const newPhoneKey = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(15)), (x) => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join("");
 // sinks: the nodes the state goes to (Link out to the PWA node, or Web out).
-const phoneSwitchCode = (outs, sinks, key) => ({
+const phoneSwitchCode = (outs, sinks, keys) => ({
   vars:
     `${PHONE_MARK}\n` +
-    `String PANEL_KEY = "${key}"; // the access key in the board's QR code (Microflow, behind its login)\n` +
+    `String PANEL_KEYS = ",${keys.join(",")},"; // the phones' access keys, one per phone (Microflow → PWA button, behind its login)\n` +
     "bool sw[10] = {false}; // the panel's switches (on the chip: the truth)\n" +
     '// The state the phone shows: {"on":[1,0,0,…]}\n' +
     "String panelState() {\n" +
@@ -98,9 +108,10 @@ const phoneSwitchCode = (outs, sinks, key) => ({
   message:
     '// From the phone: {"n":1,"on":1,"k":"…"} a switch or toggle, {"n":1,"press":1,"k":"…"}\n' +
     '// a push button (1 pressed, 0 released), {"get":1,"k":"…"} when the panel opens.\n' +
-    "// Without the access key nothing happens (and nothing is sent: the phones that have\n" +
-    "// the key keep seeing the real state).\n" +
-    'if (jsonText(value, "k") != PANEL_KEY) return;\n' +
+    "// Only a phone with its own key (one in PANEL_KEYS): otherwise nothing happens, and\n" +
+    "// nothing is sent (the phones with a key keep seeing the real state).\n" +
+    'String k = jsonText(value, "k");\n' +
+    "if (k.length() < 12 || k.indexOf(',') >= 0 || PANEL_KEYS.indexOf(String(\",\") + k + \",\") < 0) return;\n" +
     'int n = (int)jsonNumber(value, "n");\n' +
     "if (n >= 1 && n <= 10) {\n" +
     '  if (jsonHas(value, "on")) sw[n - 1] = jsonNumber(value, "on") != 0;\n' +
@@ -215,7 +226,7 @@ setInterval(poll, 1500);
 // (PWA node, through a broker) or "local" (the board's own web page). The other
 // mode's nodes are removed. Returns the PWA node (cloud: its id is the panel id in
 // the topics) and what was added and removed.
-function addPhoneLogic(outs, title, mode, wsUrl = "", key = "") {
+function addPhoneLogic(outs, title, mode, wsUrl = "", keys = []) {
   remember("phone control (PWA)");
   const make = (type, label, x, y, config = {}) => {
     const c = catalog[type];
@@ -321,7 +332,7 @@ function addPhoneLogic(outs, title, mode, wsUrl = "", key = "") {
     });
     sinks = [state];
   }
-  Object.assign(code.config, phoneSwitchCode(wired, sinks, key || newPhoneKey()));
+  Object.assign(code.config, phoneSwitchCode(wired, sinks, keys.length ? keys : [newPhoneKey()]));
   // The code's wires: its Output pin nodes and where the state goes, nothing else.
   flow.edges = flow.edges.filter((e) => e.from !== code.id);
   for (const { node } of wired) flow.edges.push({ from: code.id, to: node.id });
@@ -444,10 +455,10 @@ async function claimDeviceId(id) {
   return !!r.ok;
 }
 
-// The board's QR link (it carries the access key) is kept under the account, so its
-// owner can show it again to add phones (Account → My boards → QR).
-const keepBoardLink = (id, link) =>
-  api("device-ids", { id, flowId: flow.id, chip: phoneChip(), link }).catch(() => {});
+// The board's phones (each its own key and QR link) are kept under the account, so
+// its owner can show a phone's QR code again (Account → My boards → 📱 QR).
+const keepPhones = (id, phones) =>
+  api(`device-ids/${encodeURIComponent(id)}/phones`, { phones: phones.map(({ name, key, link }) => ({ name, key, link })) }, "PUT");
 
 // The Account window's list: the account's boards and their Device IDs.
 async function myBoardsSection() {
@@ -473,12 +484,17 @@ async function myBoardsSection() {
     });
     tr.append(
       el("td", "mono", d.id),
-      el("td", "", d.flowName ? `${d.flowName}${d.chip ? ` · ${d.chip}` : ""}` : "(flow deleted)"),
+      el(
+        "td",
+        "",
+        (d.flowName ? `${d.flowName}${d.chip ? ` · ${d.chip}` : ""}` : "(flow deleted)") +
+          (d.phones?.length ? ` · ${d.phones.length} phone${d.phones.length > 1 ? "s" : ""}` : ""),
+      ),
       el("td", "", ""),
     );
-    if (d.link) {
+    if (d.phones?.length || d.link) {
       const qr = el("button", "", "📱 QR");
-      qr.title = "Show this board's QR code again, to add a phone (it carries the access key: show it only to people who may switch the board)";
+      qr.title = "Show a phone's QR code again (it carries that phone's access key: show it only to its owner)";
       qr.onclick = () => phoneQrAgain(d);
       tr.lastChild.append(qr, " ");
     }
@@ -549,20 +565,54 @@ async function phoneControl() {
   const userRow = field("Username", user, "Access Management in HiveMQ Cloud.");
   const pass = Object.assign(el("input"), { type: "password", value: $("mqttPassword").value, autocomplete: "new-password" });
   const passRow = field("Password", pass, "Goes into the board's firmware and into the QR code, so phones need no typing.");
-  const offer = phoneDeviceIdFor(await myDeviceIds(), board?.id?.startsWith("esp8266") ? "relay" : "board");
+  const ids = await myDeviceIds();
+  const offer = phoneDeviceIdFor(ids, board?.id?.startsWith("esp8266") ? "relay" : "board");
   const device = Object.assign(el("input"), { value: offer.id, maxLength: 32, required: true });
   const deviceRow = field("Device ID", device, "");
   if (offer.note) form.append(el("p", "pwa-note", offer.note));
-  // The access key: kept when the board has one (phones keep working), or a new one
-  // (phones with the old QR code are locked out after the upload).
-  const oldKey = phoneKeyOf(phoneLogicNodes().code);
-  let renew = null;
-  if (oldKey) {
-    const l = el("label", "product-replace");
-    renew = Object.assign(el("input"), { type: "checkbox" });
-    l.append(renew, " New access key: phones with the old QR code stop working after the upload");
-    form.append(l);
-  }
+  // The phones: each gets its own key and QR code. The board's own list under the
+  // account, else the keys in its code (a board set up before: one key), else one.
+  const own = flow.id && ids.find((d) => d.flowId === flow.id && d.chip === phoneChip());
+  const inCode = phoneKeysOf(phoneLogicNodes().code);
+  const before = own?.phones?.length
+    ? own.phones.filter((p) => inCode.includes(p.key)).map((p) => ({ name: p.name, key: p.key }))
+    : inCode.map((key, i) => ({ name: `Phone ${i + 1}`, key }));
+  const phones = before.length ? before.map((p) => ({ ...p })) : [{ name: "Phone 1", key: null }];
+  form.append(el("div", "group-label", "PHONES · EACH GETS ITS OWN QR CODE"));
+  const phoneList = el("div", "phone-list");
+  const addPhone = el("button", "", "＋ Add a phone");
+  addPhone.type = "button";
+  const drawPhones = () => {
+    phoneList.replaceChildren(
+      ...phones.map((p, i) => {
+        const row = el("div", "phone-row");
+        const name = Object.assign(el("input"), { value: p.name, maxLength: 30, required: true, placeholder: "e.g. Mum's phone" });
+        name.oninput = () => (p.name = name.value);
+        const drop = el("button", "", "Remove");
+        drop.type = "button";
+        drop.title = "This phone can't switch the board any more after the next upload; the other phones keep working";
+        drop.disabled = phones.length === 1;
+        drop.onclick = () => {
+          phones.splice(i, 1);
+          drawPhones();
+        };
+        row.append(name, el("span", "muted", p.key ? "has a key" : "new"), drop);
+        return row;
+      }),
+    );
+    addPhone.disabled = phones.length >= 20;
+  };
+  addPhone.onclick = () => {
+    phones.push({ name: `Phone ${phones.length + 1}`, key: null });
+    drawPhones();
+    phoneList.lastChild.querySelector("input").select();
+  };
+  drawPhones();
+  form.append(
+    phoneList,
+    addPhone,
+    el("small", "muted", "Adding or removing a phone changes the board's firmware: upload it again after. Phones that stay keep their QR code."),
+  );
   const warn = el("p", "pwa-warn");
   form.append(warn);
   const show = () => {
@@ -614,16 +664,24 @@ async function phoneControl() {
       if (!(await claimDeviceId(id))) return device.focus();
       const s = { broker: brokerPick.value, host: h, user: user.value.trim(), pass: pass.value, device: id };
       const names = shown.map((x) => x.part.name);
-      const key = !oldKey || renew?.checked ? newPhoneKey() : oldKey;
-      const made = addPhoneLogic(shown, title.value.trim(), local ? "local" : "cloud", local ? "" : b.ws(h), key);
+      const named = phones.map((p) => ({ name: p.name.trim(), key: p.key || newPhoneKey() }));
+      if (named.some((p) => !p.name)) throw Error("Give each phone a name, e.g. Mum's phone.");
+      const made = addPhoneLogic(shown, title.value.trim(), local ? "local" : "cloud", local ? "" : b.ws(h), named.map((p) => p.key));
       const mqtt = phoneDeviceSettings(s);
-      const info = { ...made, device: id, mqtt, renewed: !!oldKey && key !== oldKey };
-      if (local) {
-        const link = `http://${id.toLowerCase()}.local${made.path || "/"}#k=${key}`;
-        await keepBoardLink(id, link);
-        return phoneInstallLocal(link, info);
-      }
-      const link = phoneSetupLink({
+      const kept = new Set(named.map((p) => p.key));
+      const info = {
+        ...made,
+        device: id,
+        mqtt,
+        login: !!b.login,
+        newPhones: named.filter((p) => !before.some((x) => x.key === p.key)).map((p) => p.name),
+        goners: before.filter((p) => !kept.has(p.key)).map((p) => p.name),
+      };
+      const linkFor = (key) =>
+        local
+          ? `http://${id.toLowerCase()}.local${made.path || "/"}#k=${key}`
+          : phoneSetupLink({ ...setup, key });
+      const setup = {
         title: title.value.trim().slice(0, 40),
         style: "switch",
         count: shown.length,
@@ -633,12 +691,12 @@ async function phoneControl() {
         url: "",
         user: b.login ? s.user : "",
         device: id,
-        panel: made.pwa.id,
-        key,
+        panel: made.pwa?.id,
         ...(b.login && s.pass ? { pass: s.pass } : {}),
-      });
-      await keepBoardLink(id, link);
-      phoneInstall(link, { ...info, login: !!b.login });
+      };
+      const withLinks = named.map((p) => ({ ...p, link: linkFor(p.key) }));
+      await keepPhones(id, withLinks);
+      (local ? phoneInstallLocal : phoneInstall)(withLinks, info);
     })();
   };
   modal("📱 Phone control (PWA)", form);
@@ -680,45 +738,61 @@ function phoneQr(link) {
   return qrBox;
 }
 
-// The QR code and the steps to install the panel on the phone.
-// The QR code is the key to the board: who scans it can switch it.
+// The QR code and the steps to install the panel on the phones.
+// Each QR code is one phone's key to the board: who scans it can switch it.
 const phoneKeyNote = (made) =>
   el(
     "p",
     "pwa-note",
-    `This QR code is the key to the board: it carries its access key${made.login ? " and the broker password" : ""}, so any phone that scans it can switch the board, with nothing to type. Show it only to people who may. It stays under your login (Account → My boards → 📱 QR) to add phones later.${made.renewed ? " New key: phones with the old QR code stop working once you upload." : ""}`,
+    `Each phone has its own QR code: it carries that phone's access key${made.login ? " and the broker password" : ""}, so the phone switches the board with nothing to type. Scan each code on its own phone only. The codes stay under your login (Account → My boards → 📱 QR).` +
+      (made.newPhones?.length ? ` New: ${made.newPhones.join(", ")} (works after the upload).` : "") +
+      (made.goners?.length ? ` Removed: ${made.goners.join(", ")} (locked out after the upload; the other phones keep working).` : ""),
   );
-function phoneInstall(link, made) {
+// A choice of phone, and the QR code of the one chosen.
+function phonePicker(phones) {
+  const box = el("div", "phone-picker");
+  const pick = el("select");
+  phones.forEach((p, i) => pick.append(Object.assign(el("option", "", `QR code: ${p.name}`), { value: i })));
+  const qrBox = el("div");
+  const show = () => qrBox.replaceChildren(phoneQr(phones[pick.value].link));
+  pick.onchange = show;
+  show();
+  if (phones.length > 1) box.append(pick);
+  else box.append(el("b", "", phones[0].name));
+  box.append(qrBox);
+  return box;
+}
+function phoneInstall(phones, made) {
   const box = el("div", "phone-install");
-  box.append(el("p", "muted", phoneChanges(made)), phoneQr(link), phoneKeyNote(made));
+  box.append(el("p", "muted", phoneChanges(made)), phonePicker(phones), phoneKeyNote(made));
   const steps = el("ol", "phone-steps");
   const step = (t) => steps.append(el("li", "", t));
   step("Save the flow, then ⬆ Upload it over USB (WiFi and MQTT are ticked; the Device panel has the broker).");
-  step("Scan the QR code with each phone's camera: micrologiclink.com/pwa opens, set up for this board, and connects at once.");
+  step("On each phone, scan its own QR code with the camera: micrologiclink.com/pwa opens, set up for this board, and connects at once.");
   step("Optional: in ⚙ Setup set a PIN, so nobody else changes the settings on that phone.");
   step("Install it: Android (Chrome) ⋮ → Install app / Add to Home screen; iPhone (Safari) Share → Add to Home Screen.");
-  step("To lock a phone out later: press the PWA button again, tick New access key, upload, and scan the new code on the phones that may stay.");
+  step("To lock one phone out later: press the PWA button again, Remove that phone, and upload. The other phones keep working.");
   box.append(steps);
   box.append(button("Done", () => $("modal").close(), "primary"));
   modal("📱 Install the phone panel", box);
 }
 
 // Local mode: the panel is the board's own page, http://<device id>.local/.
-function phoneInstallLocal(link, made) {
+function phoneInstallLocal(phones, made) {
   const box = el("div", "phone-install");
-  box.append(el("p", "muted", phoneChanges(made)), phoneQr(link), phoneKeyNote(made));
+  box.append(el("p", "muted", phoneChanges(made)), phonePicker(phones), phoneKeyNote(made));
   const steps = el("ol", "phone-steps");
   const step = (t) => steps.append(el("li", "", t));
   step(
     `Save the flow, then ⬆ Upload it over USB. ${made.mqtt ? "WiFi is ticked (MQTT stays on: other parts of this flow use the broker)." : "WiFi is ticked and MQTT is off: the board needs no broker and no internet."}`,
   );
   step("Connect the phone to the same WiFi as the board.");
-  step(`Scan the QR code with each phone's camera: http://${made.device.toLowerCase()}.local/ opens the panel, served by the board, and the phone keeps the key.`);
+  step(`On each phone, scan its own QR code with the camera: http://${made.device.toLowerCase()}.local/ opens the panel, served by the board, and the phone keeps its key.`);
   step(
     `If the phone can't open the name (some Android phones don't know .local names), open the board's IP address once with the key: http://<IP>${made.path || "/"}#k=… (the end of the link above). The board prints “Web page: http://192.168…” on USB serial when it joins the WiFi, and your router lists it. Give the board a fixed IP in the router.`,
   );
   step("Keep it on the phone: Android (Chrome) ⋮ → Add to Home screen; iPhone (Safari) Share → Add to Home Screen.");
-  step("The switches show the board's real state (it checks every 1.5 s). Anyone on your WiFi can see the page, but only phones with the key can switch.");
+  step("The switches show the board's real state (it checks every 1.5 s). Anyone on your WiFi can see the page, but only phones with a key can switch. To lock one out: PWA button → Remove → upload.");
   box.append(steps);
   box.append(button("Done", () => $("modal").close(), "primary"));
   modal("📱 Phone panel on your WiFi", box);
@@ -726,14 +800,16 @@ function phoneInstallLocal(link, made) {
 
 // Account → My boards → 📱 QR: the board's QR code again, to add a phone.
 function phoneQrAgain(d) {
+  const phones = d.phones?.length ? d.phones : [{ name: "All phones", link: d.link }];
   const box = el("div", "phone-install");
   box.append(
     el("p", "", `Board ${d.id}${d.flowName ? ` · ${d.flowName}` : ""}.`),
-    phoneQr(d.link),
-    phoneKeyNote({ login: /#setup=/.test(d.link) && /"pass"/.test(phoneLinkJson(d.link)) }),
+    phonePicker(phones),
+    phoneKeyNote({ login: phones.some((p) => /"pass"/.test(phoneLinkJson(p.link))) }),
+    el("p", "muted", "To add or remove a phone: open the board's flow, press 📱 PWA · phone control, then upload."),
   );
   box.append(button("Close", () => $("modal").close(), "primary"));
-  modal("📱 Add a phone", box);
+  modal("📱 Phones of this board", box);
 }
 const phoneLinkJson = (link) => {
   try {
@@ -753,7 +829,7 @@ function phoneSecurityNow() {
   if (page && !pwa)
     return {
       risky: false,
-      text: `This board: on your WiFi only (Device ID ${id}), with ${phoneKeyOf(code) ? "an access key: only phones that scanned its QR code can switch it" : "no access key yet: press the PWA button again to add one"}. Nothing goes over the internet.`,
+      text: `This board: on your WiFi only (Device ID ${id}), with ${phoneKeysOf(code).length ? `${phoneKeysOf(code).length} phone key${phoneKeysOf(code).length > 1 ? "s" : ""}: only those phones can switch it` : "no access key yet: press the PWA button again to add one"}. Nothing goes over the internet.`,
     };
   const host = $("host").value.trim();
   const entry = Object.entries(PHONE_BROKERS).find(([, b]) => !b.login && b.board().host === host);
@@ -764,7 +840,7 @@ function phoneSecurityNow() {
     };
   return {
     risky: false,
-    text: `This board: broker ${host || "(not set)"} with ${$("username").value.trim() ? "a login" : "no login"} on port ${$("mqttPort").value} (Device ID ${id}), and ${phoneKeyOf(code) ? "an access key: only phones that scanned its QR code can switch it" : "no access key yet: press the PWA button again to add one"}.`,
+    text: `This board: broker ${host || "(not set)"} with ${$("username").value.trim() ? "a login" : "no login"} on port ${$("mqttPort").value} (Device ID ${id}), and ${phoneKeysOf(code).length ? `${phoneKeysOf(code).length} phone key${phoneKeysOf(code).length > 1 ? "s" : ""}: only those phones can switch it` : "no access key yet: press the PWA button again to add one"}.`,
   };
 }
 function phoneSecurity() {
@@ -781,9 +857,9 @@ function phoneSecurity() {
   const table = el("table");
   const rows = [
     ["", "Who can switch the board", "Works from", "Boards"],
-    ["Your WiFi only", "Phones on your WiFi that scanned the QR code (the key)", "Home, no internet needed", "ESP8266, ESP32"],
-    ["HiveMQ Cloud", "Phones that scanned the QR code (key and broker password); all traffic encrypted (TLS)", "Anywhere", "ESP32 only (ESP8266 has no TLS)"],
-    ["Public broker", "Phones with the QR code, but also anyone listening on the broker: the key travels in plain sight", "Anywhere", "ESP8266, ESP32: for tests only"],
+    ["Your WiFi only", "Phones on your WiFi that scanned their own QR code (key)", "Home, no internet needed", "ESP8266, ESP32"],
+    ["HiveMQ Cloud", "Phones that scanned their own QR code (key and broker password); all traffic encrypted (TLS)", "Anywhere", "ESP32 only (ESP8266 has no TLS)"],
+    ["Public broker", "Phones with a QR code, but also anyone listening on the broker: keys travel in plain sight", "Anywhere", "ESP8266, ESP32: for tests only"],
   ];
   rows.forEach((r, i) => {
     const tr = el("tr");
@@ -791,11 +867,11 @@ function phoneSecurity() {
     table.append(tr);
   });
   box.append(table);
-  section("The QR code is the key", [
-    "Each board has a random access key, in its firmware and in its QR code. The board ignores every command without it, so a phone needs the QR code, not just the address or the Device ID.",
-    "The QR code also carries the broker password (HiveMQ Cloud), so family phones just scan it: nothing to type. Anyone who scans it, or gets a photo of it, can switch the board: show it only to people who may.",
-    "Only you see it: Microflow shows it behind your login, and keeps it under your account (Account → My boards → 📱 QR) to add phones later. A link copied from a phone's ⚙ Setup has no key and no password.",
-    "To lock a phone out: press the PWA button, tick New access key, upload, and scan the new code on the phones that stay. Sharing the flow with others shares its key too: make a new one after.",
+  section("One QR code per phone", [
+    "Each phone gets its own random access key, in the board's firmware (the list of phones) and in that phone's QR code. The board ignores every command without a key on its list, so a phone needs its QR code, not just the address or the Device ID.",
+    "The QR code also carries the broker password (HiveMQ Cloud), so phones just scan it: nothing to type. Anyone who scans a code, or gets a photo of it, can switch the board: scan each code on its own phone only.",
+    "Only you see them: Microflow shows the codes behind your login and keeps them under your account (Account → My boards → 📱 QR). A link copied from a phone's ⚙ Setup has no key and no password.",
+    "To lock one phone out (lost, sold, or a visitor's): press the PWA button, Remove that phone, and upload. The other phones keep working with their codes. Sharing the flow shares its keys too: remove and re-add the phones after.",
     "⚙ Setup on each phone can be locked with a PIN, so nobody changes the broker or the names on it.",
   ]);
   section("Device IDs: one per board", [

@@ -398,8 +398,9 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li>Click <b>📱 PWA · phone control</b> at the bottom of the PERIPHERAL DEVICES pane. Each relay or output becomes a switch (up to 10).</li>
     <li>Check the panel title, choose the broker and the <b>Device ID</b> (a hard-to-guess one is suggested), then <b>Set up phone control</b>. Microflow adds the logic to the CPU program (a PWA node, a C/C++ node with the switches, and the state sent back to the phone), ticks WiFi and MQTT and fills in the broker. Undo takes it back.</li>
     <li>Enter your WiFi in the Device tab, save, and upload over USB.</li>
-    <li>Scan the QR code with the phone's camera: <a href="/pwa/">micrologiclink.com/pwa/</a> opens set up for this board.</li>
-    <li>Nothing to type: the QR code carries the board's access key, and with HiveMQ Cloud the broker password too. Scan it on every phone that may switch the board. A <b>Setup PIN</b> locks each phone's ⚙ Setup.</li>
+    <li>Under <b>Phones</b>, name each phone that may switch the board (<b>＋ Add a phone</b>). Each gets its own QR code.</li>
+    <li>On each phone, scan its own QR code (pick it in the list) with the camera: <a href="/pwa/">micrologiclink.com/pwa/</a> opens set up for this board.</li>
+    <li>Nothing to type: the QR code carries that phone's access key, and with HiveMQ Cloud the broker password too. A <b>Setup PIN</b> locks each phone's ⚙ Setup.</li>
     <li>Install it: Android (Chrome) ⋮ › <b>Install app</b>; iPhone (Safari) Share › <b>Add to Home Screen</b>.</li>
   </ol>
   <p>ESP8266 boards can't use TLS, so for them the button offers the free public brokers (the board uses port 1883). For a relay on mains, use an ESP32 board with HiveMQ Cloud, or the board on your WiFi (below). Relays switched from the terminal don't show on the phone until the phone switches them again.</p>
@@ -407,17 +408,18 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <p>Choose <b>This board, on your WiFi (no internet needed)</b> in the button's window. The board then serves the phone panel itself: no broker, no cloud, no login. It keeps working when your internet is down, as long as the phone is on the same WiFi as the board.</p>
   <ol class="steps">
     <li>Microflow adds a Web in, a Web out and a Web page node (the panel) instead of the PWA node, ticks WiFi and turns MQTT off (unless something else in the flow needs it).</li>
-    <li>Upload, then scan the QR code: it opens <code>http://&lt;Device ID&gt;.local/</code>, the board's own page.</li>
+    <li>Upload, then scan each phone's own QR code: it opens <code>http://&lt;Device ID&gt;.local/</code>, the board's own page.</li>
     <li>If the phone can't open the <code>.local</code> name (some Android phones), use the board's IP address: the board prints <code>Web page: http://192.168…</code> on USB serial, and your router lists it. Give the board a fixed IP in the router.</li>
     <li>Browser menu › <b>Add to Home screen</b> keeps it on the phone.</li>
   </ol>
   <div class="warn">Anyone on your WiFi can see the page and the relays' state, but only phones that scanned the QR code (the key) can switch them. Keep the WiFi password private.</div>
-  <h3 id="qrkey">The QR code is the key <small>(new)</small></h3>
-  <p>Every board set up with the PWA button has a random <b>access key</b>, in its firmware and in its QR code. The board ignores every command without it. The QR code also carries the broker password (HiveMQ Cloud), so family phones just scan it: nothing to type, no PIN to remember.</p>
+  <h3 id="qrkey">One QR code per phone: each is a key <small>(new)</small></h3>
+  <p>Every phone you list in the PWA button's window gets its own random <b>access key</b> and its own QR code. The board's firmware lists the keys, and the board ignores every command without one of them. The QR code also carries the broker password (HiveMQ Cloud), so family phones just scan it: nothing to type, no PIN to remember.</p>
   <ul>
-    <li><b>Only you see it:</b> Microflow shows the QR code behind your login, and keeps it under your account: <b>Account › My boards › 📱 QR</b> shows it again to add a phone. A link copied from a phone's ⚙ Setup has no key and no password.</li>
+    <li><b>Only you see it:</b> Microflow shows the QR codes behind your login, and keeps them under your account: <b>Account › My boards › 📱 QR</b> shows each phone's code again. A link copied from a phone's ⚙ Setup has no key and no password.</li>
     <li><b>Treat it like a house key:</b> anyone who scans it, or gets a photo of it, can switch the board.</li>
-    <li><b>To lock a phone out:</b> press the PWA button, tick <b>New access key</b>, upload, and scan the new code on the phones that stay.</li>
+    <li><b>To lock a phone out</b> (lost, sold, or a visitor's): press the PWA button, <b>Remove</b> that phone, and upload. Only that phone stops working; the others keep their codes.</li>
+    <li><b>To add a phone:</b> press the PWA button, <b>＋ Add a phone</b>, upload, and scan its new code.</li>
     <li><b>Public brokers:</b> the key travels in plain sight there, so anyone listening can still switch the board. Use them for tests only.</li>
   </ul>
   <h3 id="deviceids">One Device ID per board <small>(new)</small></h3>
