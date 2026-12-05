@@ -48,7 +48,7 @@ test("a flow keeps the product it was made for; a multi-chip flow keeps it per c
 // The relay products: the terminal and the on-screen switches set exactly the relays
 // asked for (active LOW: on = 0 V), a wrong command changes none, and the report text
 // never reaches the relay pins (send() would: any text is "on").
-for (const n of [1, 2, 4]) {
+for (const n of [1, 2, 4, 8]) {
   test(`ESP8266 + ${n}-channel relay module: commands switch the right relays`, async () => {
     const { FlowRuntime } = require("../lib/runtime");
     const p = products.find((x) => x.name === `esp8266-relay-${n}ch`);

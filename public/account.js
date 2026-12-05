@@ -51,7 +51,7 @@ function backupButtons(guest) {
   return [save, load];
 }
 
-function openAccount() {
+async function openAccount() {
   const u = currentUser();
   const area = el("div", "account");
   if (!u && accountMe?.guest) {
@@ -74,6 +74,7 @@ function openAccount() {
     };
     actions.append(login, ...backupButtons(true));
     area.append(actions);
+    if (typeof myBoardsSection === "function") area.append(await myBoardsSection());
     return modal("Guest", area);
   }
   if (!u) {
@@ -85,6 +86,7 @@ function openAccount() {
       ),
     );
     area.append(userForm(true));
+    if (typeof myBoardsSection === "function") area.append(await myBoardsSection());
     return modal("Create the admin", area);
   }
   area.append(
@@ -127,6 +129,8 @@ function openAccount() {
   });
   actions.append(out);
   area.append(actions);
+  // The account's boards and their Device IDs (📱 PWA button, phonecontrol.js).
+  if (typeof myBoardsSection === "function") area.append(await myBoardsSection());
   modal("Account", area);
 }
 

@@ -142,7 +142,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <h2><span class="num">1</span>What's new in this update</h2>
   <p class="lead">The main changes since the November release.</p>
   <div class="cards">
-    <div class="card"><span class="tag">PRODUCTS</span><h3>Start from a product</h3><p>A complete circuit, e.g. an ESP8266 with a 1-, 2- or 4-channel relay module: board, wired parts, wiring steps and a starter flow. In the Device tab, Product replaces Board. <a href="#product">How to use it</a></p></div>
+    <div class="card"><span class="tag">PRODUCTS</span><h3>Start from a product</h3><p>A complete circuit, e.g. an ESP8266 with a 1-, 2-, 4- or 8-channel relay module: board, wired parts, wiring steps and a starter flow. In the Device tab, Product replaces Board. <a href="#product">How to use it</a></p></div>
     <div class="card"><span class="tag">PHONE</span><h3>📱 PWA button</h3><p>At the bottom of Peripheral devices: one click adds the phone logic for the relays, sets the broker and shows a QR code for <a href="/pwa/">/pwa/</a>. <a href="#pwabutton">How to use it</a></p></div>
     <div class="card"><span class="tag">PHONE</span><h3>Phone switch panel</h3><p>A ready-made phone app with 1–10 switches, toggle or push buttons, hosted free at <a href="/pwa/">/pwa/</a>. Board side: example #56. <a href="#phone">How to use it</a></p></div>
     <div class="card"><span class="tag">MQTT</span><h3>Cloud brokers over TLS</h3><p>ESP32 boards connect with TLS when the firmware broker port is <code>8883</code>, as HiveMQ Cloud requires.</p></div>
@@ -215,7 +215,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 <section id="build">
   <h2><span class="num">4</span>Build a flow</h2>
   <h3 id="product">Start from a product <small>(new)</small></h3>
-  <p>A <b>product</b> is a complete circuit: a board with its parts already wired, step-by-step wiring and a starter flow. The first ones are <b>ESP8266 NodeMCU + 1-, 2- or 4-channel relay module</b> (#63–#65).</p>
+  <p>A <b>product</b> is a complete circuit: a board with its parts already wired, step-by-step wiring and a starter flow. The first ones are <b>ESP8266 NodeMCU + 1-, 2-, 4- or 8-channel relay module</b> (#63–#66).</p>
   <ol class="steps">
     <li>Open the <b>PRODUCTS</b> tab in the palette (left).</li>
     <li>Open <b>Wiring</b> under a product to see the connections and the safety notes, and wire the circuit.</li>
@@ -412,6 +412,9 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li>Browser menu › <b>Add to Home screen</b> keeps it on the phone.</li>
   </ol>
   <div class="warn">Anyone on your WiFi can open the panel and switch the relays. Keep the WiFi password private.</div>
+  <h3 id="deviceids">One Device ID per board <small>(new)</small></h3>
+  <p>The PWA button gives every board its own Device ID and keeps it under your login (the <b>Account</b> window, round badge at the bottom left, lists them under <b>My boards</b>). If the Device tab still shows the ID of another of your boards, the button offers a new one, and it asks before moving an ID from one board to another, so one phone never switches two boards. Another account on the server can never use your IDs. Guests keep theirs in the browser.</p>
+  <p><b>🔒 Security</b>, next to the PWA button, explains who can switch the board in each mode and shows what this board uses now.</p>
   <h3>By hand: example #56</h3>
   <h3>1 · Prepare the board</h3>
   <ol class="steps">
@@ -454,6 +457,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <tr><td>61</td><td>Waveshare ESP32-P4-WIFI6 starter</td><td>No LED: reports “alive · uptime” every 5 s, a terminal command tests the CPU</td></tr>
     <tr><td>62</td><td>ESP8266 ↔ ESP32 I2C link test</td><td>Two chips talk over 3 wires, no WiFi: NodeMCU as controller, ESP32 as peripheral at address 8</td></tr>
     <tr><td>63–65</td><td>ESP8266 NodeMCU + 1-, 2- or 4-channel relay module <small>(PRODUCTS tab)</small></td><td>Relays on D1, D2, D5, D6, switched from the terminal or on-screen switches (<a href="#product">see above</a>)</td></tr>
+    <tr><td>66</td><td>ESP8266 NodeMCU + 8-channel relay module <small>(PRODUCTS tab)</small></td><td>Relays on D0–D7 (D8 stays free: it stops the board from booting), relays powered by their own 5 V supply</td></tr>
   </table></div>
   <p>Every node also has a <b>❓ Help example</b> at the bottom of its properties: a small flow you can simulate, then <b>⧉ Copy into my flow</b> or <b>✕ Back to my flow</b>.</p>
 </section>

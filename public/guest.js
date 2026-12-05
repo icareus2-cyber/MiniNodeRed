@@ -15,6 +15,7 @@ function isGuest() {
 
 const GUEST_FLOWS = "microflow.guest.flows"; // { id: flow document }
 const GUEST_SETTINGS = "microflow.guest.settings"; // WiFi, language, custom nodes
+const GUEST_DEVICE_IDS = "microflow.guest.deviceIds"; // 📱 PWA button: Device ID → board
 
 function guestRead(key, fallback) {
   try {
@@ -85,6 +86,35 @@ async function guestApi(url, body, verb) {
     const next = { ...guestRead(GUEST_SETTINGS, {}), ...body };
     guestWrite(GUEST_SETTINGS, next);
     return next;
+  }
+  // Device IDs (📱 PWA button): the same rules as the server's (lib/store.js
+  // claimDeviceId), for this browser's boards: { id: { flowId, chip, updated } }.
+  if (url === "device-ids" && verb === "GET")
+    return Object.entries(guestRead(GUEST_DEVICE_IDS, {})).map(([id, d]) => ({
+      id,
+      ...d,
+      flowName: flows()[d.flowId]?.name || null,
+    }));
+  if (url === "device-ids" && verb === "POST") {
+    const all = guestRead(GUEST_DEVICE_IDS, {});
+    const id = Object.keys(all).find((k) => k.toLowerCase() === String(body.id).toLowerCase()) || body.id;
+    const chip = body.chip || "";
+    const was = all[id];
+    if (was && was.flowId && (was.flowId !== body.flowId || was.chip !== chip) && !body.move)
+      return { ok: false, taken: "board", flowName: flows()[was.flowId]?.name || "another flow", flowId: was.flowId };
+    for (const [k, d] of Object.entries(all)) if (d.flowId === body.flowId && d.chip === chip && k !== id) delete all[k];
+    all[id] = { flowId: body.flowId, chip, updated: new Date().toISOString() };
+    guestWrite(GUEST_DEVICE_IDS, all);
+    return { ok: true, id };
+  }
+  const freeId = /^device-ids\/(.+)$/.exec(url);
+  if (freeId && verb === "DELETE") {
+    const all = guestRead(GUEST_DEVICE_IDS, {});
+    const id = decodeURIComponent(freeId[1]);
+    const ok = id in all;
+    delete all[id];
+    guestWrite(GUEST_DEVICE_IDS, all);
+    return { deleted: ok };
   }
   // Examples: a copy in this browser instead of the server's saved flows.
   const example = /^examples\/([a-z0-9-]+)$/.exec(url);

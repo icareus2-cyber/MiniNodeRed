@@ -1,0 +1,395 @@
+{
+  "title": "ESP8266 NodeMCU + 8-channel relay module",
+  "description": "An ESP8266 NodeMCU switching an 8-channel 5 V relay module (the common blue modules with optocouplers, active LOW), relays 1 to 8 on D0 to D7. D8 stays free: it must be LOW while the board starts, and the module's inputs pull it HIGH, so the board would not boot. D3 and D4 must be HIGH at start, which the module's inputs do, so the board boots and all relays start off. Upload it over USB and open the serial monitor (115200): type \"relay 3 on\", \"relay 8 toggle\", \"relay all off\" or \"relay status\". In Simulate, the switches on the screen work the relays too. The 📱 PWA button (Peripheral devices) puts all 8 on a phone.",
+  "wiring": [
+    "Take the JD-VCC jumper off: 8 relay coils need about 600 mA, more than the NodeMCU can pass on from USB",
+    "5 V supply (1 A or more) + → module JD-VCC, its − → the GND next to JD-VCC",
+    "NodeMCU 3V3 → module VCC (the inputs' side: 3.3 V switches the relays fully off)",
+    "NodeMCU GND → module GND (the pin row with IN1 to IN8)",
+    "D0 (GPIO 16) → IN1",
+    "D1 (GPIO 5) → IN2",
+    "D2 (GPIO 4) → IN3",
+    "D3 (GPIO 0) → IN4",
+    "D4 (GPIO 2) → IN5",
+    "D5 (GPIO 14) → IN6",
+    "D6 (GPIO 12) → IN7",
+    "D7 (GPIO 13) → IN8",
+    "Leave D8 (GPIO 15) unconnected: a relay input on it stops the board from booting"
+  ],
+  "safety": "The relay contacts (COM, NO, NC) may switch mains voltage: wire them with the power off, keep them out of reach, and let a qualified person do mains wiring. Relay 5 (D4) shares its pin with the NodeMCU's blue LED, which lights while it is on, and holding the FLASH button switches relay 4 (D3) on: don't press it while relay 4 controls something.",
+  "flow": {
+    "name": "ESP8266 + 8-channel relay module",
+    "board": "esp8266",
+    "mqtt": false,
+    "nodes": [
+      {
+        "id": "cmd",
+        "type": "terminal",
+        "label": "Terminal relay",
+        "name": "RELAYCMD",
+        "x": 40,
+        "y": 40,
+        "config": {
+          "command": "relay"
+        }
+      },
+      {
+        "id": "sw1",
+        "type": "test-switch",
+        "label": "Switch 1",
+        "name": "SW1",
+        "x": 40,
+        "y": 140,
+        "config": {}
+      },
+      {
+        "id": "sw2",
+        "type": "test-switch",
+        "label": "Switch 2",
+        "name": "SW2",
+        "x": 40,
+        "y": 230,
+        "config": {}
+      },
+      {
+        "id": "sw3",
+        "type": "test-switch",
+        "label": "Switch 3",
+        "name": "SW3",
+        "x": 40,
+        "y": 320,
+        "config": {}
+      },
+      {
+        "id": "sw4",
+        "type": "test-switch",
+        "label": "Switch 4",
+        "name": "SW4",
+        "x": 40,
+        "y": 410,
+        "config": {}
+      },
+      {
+        "id": "sw5",
+        "type": "test-switch",
+        "label": "Switch 5",
+        "name": "SW5",
+        "x": 40,
+        "y": 500,
+        "config": {}
+      },
+      {
+        "id": "sw6",
+        "type": "test-switch",
+        "label": "Switch 6",
+        "name": "SW6",
+        "x": 40,
+        "y": 590,
+        "config": {}
+      },
+      {
+        "id": "sw7",
+        "type": "test-switch",
+        "label": "Switch 7",
+        "name": "SW7",
+        "x": 40,
+        "y": 680,
+        "config": {}
+      },
+      {
+        "id": "sw8",
+        "type": "test-switch",
+        "label": "Switch 8",
+        "name": "SW8",
+        "x": 40,
+        "y": 770,
+        "config": {}
+      },
+      {
+        "id": "code",
+        "type": "arduino",
+        "label": "Relays",
+        "name": "RELAYS",
+        "x": 330,
+        "y": 140,
+        "config": {
+          "vars": "// The 8 relays of the module: what they should be (the chip keeps the truth).\nconst int N = 8;\nbool relay[N] = {false};\nString relayState() {\n  String s = \"relays:\";\n  for (int i = 0; i < N; i++) s += String(\" \") + (i + 1) + (relay[i] ? \" ON\" : \" off\");\n  return s;\n}",
+          "setup": "message(\"Relay module: all off. Type: relay <1-8|all> <on|off|toggle>, relay status\");",
+          "message": "// Terminal: \"relay 1 on\", \"relay 2 toggle\", \"relay all off\", \"relay status\".\nif (from == \"RELAYCMD\") {\n  String v = value;\n  v.trim();\n  v.toLowerCase();\n  int sp = v.indexOf(' ');\n  String who = sp < 0 ? v : v.substring(0, sp);\n  String what = sp < 0 ? \"\" : v.substring(sp + 1);\n  what.trim();\n  bool on = what == \"on\" || what == \"1\";\n  bool off = what == \"off\" || what == \"0\";\n  bool flip = what == \"toggle\";\n  int n = who.toInt();\n  if (who != \"status\") {\n    if (!(on || off || flip) || !(who == \"all\" || (n >= 1 && n <= N))) {\n      message(\"Use: relay <1-8|all> <on|off|toggle>, relay status\");\n    } else {\n      for (int i = 0; i < N; i++)\n        if (who == \"all\" || i == n - 1) relay[i] = flip ? !relay[i] : on;\n    }\n  }\n}\n// On-screen switches (Simulate, or a Debug build with Start real).\nif (from == \"SW1\") relay[0] = SW1;\nif (from == \"SW2\") relay[1] = SW2;\nif (from == \"SW3\") relay[2] = SW3;\nif (from == \"SW4\") relay[3] = SW4;\nif (from == \"SW5\") relay[4] = SW5;\nif (from == \"SW6\") relay[5] = SW6;\nif (from == \"SW7\") relay[6] = SW7;\nif (from == \"SW8\") relay[7] = SW8;\n// The relays: Output pin boxes wired after this node.\nR1 = relay[0];\nR2 = relay[1];\nR3 = relay[2];\nR4 = relay[3];\nR5 = relay[4];\nR6 = relay[5];\nR7 = relay[6];\nR8 = relay[7];\nREPORT = relayState(); // only to the Debug box: send() would reach the relays too",
+          "loop": "",
+          "error": ""
+        }
+      },
+      {
+        "id": "r1",
+        "type": "pin-out",
+        "label": "Output pin",
+        "name": "R1",
+        "x": 620,
+        "y": 40,
+        "config": {
+          "pin": 16,
+          "signal": "on"
+        }
+      },
+      {
+        "id": "r2",
+        "type": "pin-out",
+        "label": "Output pin",
+        "name": "R2",
+        "x": 620,
+        "y": 120,
+        "config": {
+          "pin": 5,
+          "signal": "on"
+        }
+      },
+      {
+        "id": "r3",
+        "type": "pin-out",
+        "label": "Output pin",
+        "name": "R3",
+        "x": 620,
+        "y": 200,
+        "config": {
+          "pin": 4,
+          "signal": "on"
+        }
+      },
+      {
+        "id": "r4",
+        "type": "pin-out",
+        "label": "Output pin",
+        "name": "R4",
+        "x": 620,
+        "y": 280,
+        "config": {
+          "pin": 0,
+          "signal": "on"
+        }
+      },
+      {
+        "id": "r5",
+        "type": "pin-out",
+        "label": "Output pin",
+        "name": "R5",
+        "x": 620,
+        "y": 360,
+        "config": {
+          "pin": 2,
+          "signal": "on"
+        }
+      },
+      {
+        "id": "r6",
+        "type": "pin-out",
+        "label": "Output pin",
+        "name": "R6",
+        "x": 620,
+        "y": 440,
+        "config": {
+          "pin": 14,
+          "signal": "on"
+        }
+      },
+      {
+        "id": "r7",
+        "type": "pin-out",
+        "label": "Output pin",
+        "name": "R7",
+        "x": 620,
+        "y": 520,
+        "config": {
+          "pin": 12,
+          "signal": "on"
+        }
+      },
+      {
+        "id": "r8",
+        "type": "pin-out",
+        "label": "Output pin",
+        "name": "R8",
+        "x": 620,
+        "y": 600,
+        "config": {
+          "pin": 13,
+          "signal": "on"
+        }
+      },
+      {
+        "id": "log",
+        "type": "debug",
+        "label": "Debug",
+        "name": "REPORT",
+        "x": 620,
+        "y": 680,
+        "config": {}
+      }
+    ],
+    "edges": [
+      {
+        "from": "cmd",
+        "to": "code"
+      },
+      {
+        "from": "sw1",
+        "to": "code"
+      },
+      {
+        "from": "sw2",
+        "to": "code"
+      },
+      {
+        "from": "sw3",
+        "to": "code"
+      },
+      {
+        "from": "sw4",
+        "to": "code"
+      },
+      {
+        "from": "sw5",
+        "to": "code"
+      },
+      {
+        "from": "sw6",
+        "to": "code"
+      },
+      {
+        "from": "sw7",
+        "to": "code"
+      },
+      {
+        "from": "sw8",
+        "to": "code"
+      },
+      {
+        "from": "code",
+        "to": "r1"
+      },
+      {
+        "from": "code",
+        "to": "r2"
+      },
+      {
+        "from": "code",
+        "to": "r3"
+      },
+      {
+        "from": "code",
+        "to": "r4"
+      },
+      {
+        "from": "code",
+        "to": "r5"
+      },
+      {
+        "from": "code",
+        "to": "r6"
+      },
+      {
+        "from": "code",
+        "to": "r7"
+      },
+      {
+        "from": "code",
+        "to": "r8"
+      },
+      {
+        "from": "code",
+        "to": "log"
+      }
+    ],
+    "parts": [
+      {
+        "id": "relay1",
+        "type": "relay",
+        "name": "Relay 1 (D0)",
+        "pins": {
+          "pin": 16
+        },
+        "config": {
+          "active": "low"
+        }
+      },
+      {
+        "id": "relay2",
+        "type": "relay",
+        "name": "Relay 2 (D1)",
+        "pins": {
+          "pin": 5
+        },
+        "config": {
+          "active": "low"
+        }
+      },
+      {
+        "id": "relay3",
+        "type": "relay",
+        "name": "Relay 3 (D2)",
+        "pins": {
+          "pin": 4
+        },
+        "config": {
+          "active": "low"
+        }
+      },
+      {
+        "id": "relay4",
+        "type": "relay",
+        "name": "Relay 4 (D3)",
+        "pins": {
+          "pin": 0
+        },
+        "config": {
+          "active": "low"
+        }
+      },
+      {
+        "id": "relay5",
+        "type": "relay",
+        "name": "Relay 5 (D4)",
+        "pins": {
+          "pin": 2
+        },
+        "config": {
+          "active": "low"
+        }
+      },
+      {
+        "id": "relay6",
+        "type": "relay",
+        "name": "Relay 6 (D5)",
+        "pins": {
+          "pin": 14
+        },
+        "config": {
+          "active": "low"
+        }
+      },
+      {
+        "id": "relay7",
+        "type": "relay",
+        "name": "Relay 7 (D6)",
+        "pins": {
+          "pin": 12
+        },
+        "config": {
+          "active": "low"
+        }
+      },
+      {
+        "id": "relay8",
+        "type": "relay",
+        "name": "Relay 8 (D7)",
+        "pins": {
+          "pin": 13
+        },
+        "config": {
+          "active": "low"
+        }
+      }
+    ]
+  },
+  "tests": []
+}

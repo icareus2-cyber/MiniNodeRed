@@ -503,6 +503,29 @@ app.delete(
     return { deleted: store.deleteProduct(req.params.name) };
   }),
 );
+// Device IDs the 📱 PWA button gives boards, kept per account (lib/store.js
+// device_ids): one board each, unique on this server, so phones never reach the
+// wrong board. Guests keep theirs in the browser (public/guest.js).
+const DEVICE_ID = /^[A-Za-z0-9_-]{1,32}$/;
+app.get(
+  "/api/device-ids",
+  route((req) => store.listDeviceIds(req.user)),
+);
+// { id, flowId, chip, move } → { ok: true, id } or { ok: false, taken, flowName }.
+app.post(
+  "/api/device-ids",
+  route((req) => {
+    const { id, flowId, chip = "", move = false } = req.body || {};
+    if (!DEVICE_ID.test(String(id))) throw Error("Device ID: letters, digits, - and _ (up to 32).");
+    if (typeof chip !== "string" || chip.length > 64) throw Error("Bad chip.");
+    if (!flowId || !store.canWriteFlow(String(flowId), req.user)) throw notFound("Flow");
+    return store.claimDeviceId(String(id), String(flowId), chip, req.user, !!move);
+  }),
+);
+app.delete(
+  "/api/device-ids/:id",
+  route((req) => ({ deleted: store.releaseDeviceId(req.params.id, req.user) })),
+);
 // One example as it is (guests keep it in their browser instead of saving it).
 app.get(
   "/api/examples/:name",

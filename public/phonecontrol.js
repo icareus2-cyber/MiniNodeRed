@@ -374,8 +374,90 @@ function phoneModeNow(tlsOk) {
   return was?.[0] || "hivemq-public";
 }
 
+// ── Device IDs per account (server: /api/device-ids, lib/store.js device_ids) ──
+// Each board (a chip of a flow) gets its own ID, kept under the logged-in account
+// (a guest's in this browser), so two boards never answer the same phone.
+const phoneChip = () => (flow.chips?.length ? currentChipId() : "");
+const sameId = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+async function myDeviceIds() {
+  try {
+    return await api("device-ids");
+  } catch {
+    return []; // an older server: no registry
+  }
+}
+// The ID to offer: this board's own, else the Device panel's when no other board
+// has it, else a new one. note: why it is not the Device panel's.
+function phoneDeviceIdFor(ids, base) {
+  const chip = phoneChip();
+  const own = flow.id && ids.find((d) => d.flowId === flow.id && d.chip === chip);
+  const current = $("deviceId").value.trim();
+  if (own) return { id: own.id, note: sameId(own.id, current) || !current ? "" : `This board's Device ID is “${own.id}” (yours).` };
+  const other = current && ids.find((d) => sameId(d.id, current) && d.flowId);
+  if (!other) return { id: current || randomDeviceId(base), note: "" };
+  let id;
+  do id = randomDeviceId(base);
+  while (ids.some((d) => sameId(d.id, id)));
+  return {
+    id,
+    note: `“${current}” is already the Device ID of your board in “${other.flowName || "another flow"}”: this board gets its own, so a phone never reaches the wrong one.`,
+  };
+}
+// Keeps the ID for this board under the account. False when it was not given.
+async function claimDeviceId(id) {
+  if (!flow.id) await saveFlow(); // the ID belongs to a saved flow
+  const ask = (move) => api("device-ids", { id, flowId: flow.id, chip: phoneChip(), move });
+  let r = await ask(false);
+  if (r.taken === "account")
+    throw Error(`The Device ID “${id}” belongs to another account on this server: choose another one.`);
+  if (r.taken === "board") {
+    if (
+      !confirm(
+        `“${id}” is already the Device ID of your board in “${r.flowName}”. Two boards with one ID get mixed up (the same phone switches both).\n\nOK: give it to this board instead (then “${r.flowName}” needs a new one).\nCancel: choose another ID.`,
+      )
+    )
+      return false;
+    r = await ask(true);
+  }
+  return !!r.ok;
+}
+
+// The Account window's list: the account's boards and their Device IDs.
+async function myBoardsSection() {
+  const box = el("div", "my-boards");
+  box.append(el("div", "group-label", "MY BOARDS · DEVICE IDS"));
+  const ids = await myDeviceIds();
+  if (!ids.length) {
+    box.append(el("p", "muted", "None yet: the 📱 PWA button (Peripheral devices) gives each board its own Device ID and keeps it here."));
+    return box;
+  }
+  const table = el("table", "users-table");
+  const head = el("tr");
+  for (const h of ["Device ID", "Board (flow)", ""]) head.append(el("th", "", h));
+  table.append(head);
+  for (const d of ids) {
+    const tr = el("tr");
+    const free = el("button", "", "Free");
+    free.title = "Forget this ID: it can then be given to another board";
+    free.onclick = attempt(async () => {
+      if (!confirm(`Free the Device ID “${d.id}”? A board still running with it keeps it until you upload it again.`)) return;
+      await api("device-ids/" + encodeURIComponent(d.id), undefined, "DELETE");
+      tr.remove();
+    });
+    tr.append(
+      el("td", "mono", d.id),
+      el("td", "", d.flowName ? `${d.flowName}${d.chip ? ` · ${d.chip}` : ""}` : "(flow deleted)"),
+      el("td", "", ""),
+    );
+    tr.lastChild.append(free);
+    table.append(tr);
+  }
+  box.append(table);
+  return box;
+}
+
 // The window: settings first, then the QR code and the steps.
-function phoneControl() {
+async function phoneControl() {
   const outs = phoneOutputs();
   if (!outs.length)
     return toast("No on/off outputs on this board yet: add a relay, LED or output from PARTS (left), or open a product.");
@@ -434,12 +516,10 @@ function phoneControl() {
   const userRow = field("Username", user, "Access Management in HiveMQ Cloud. The phone asks for the password (⚙ Setup).");
   const pass = Object.assign(el("input"), { type: "password", value: $("mqttPassword").value, autocomplete: "new-password" });
   const passRow = field("Password (for the board)", pass, "Goes into the firmware only: never into the QR code.");
-  const device = Object.assign(el("input"), {
-    value: $("deviceId").value.trim() || randomDeviceId(board?.id?.startsWith("esp8266") ? "relay" : "board"),
-    maxLength: 32,
-    required: true,
-  });
+  const offer = phoneDeviceIdFor(await myDeviceIds(), board?.id?.startsWith("esp8266") ? "relay" : "board");
+  const device = Object.assign(el("input"), { value: offer.id, maxLength: 32, required: true });
   const deviceRow = field("Device ID", device, "");
+  if (offer.note) form.append(el("p", "pwa-note", offer.note));
   const warn = el("p", "pwa-warn");
   form.append(warn);
   const show = () => {
@@ -474,7 +554,7 @@ function phoneControl() {
   form.append(row);
   form.onsubmit = (e) => {
     e.preventDefault();
-    attempt(() => {
+    attempt(async () => {
       const local = brokerPick.value === PHONE_LOCAL;
       const b = PHONE_BROKERS[brokerPick.value] || {};
       const h = host.value.trim().replace(/^(wss?|mqtts?|https?):\/\//i, "").replace(/[:/].*$/, "");
@@ -487,6 +567,8 @@ function phoneControl() {
             ? "The Device ID is the board's name on your WiFi: letters, digits and - (not first or last)."
             : "The Device ID: letters, digits, - and _.",
         );
+      // Kept under the account: no other board may have it.
+      if (!(await claimDeviceId(id))) return device.focus();
       const s = { broker: brokerPick.value, host: h, user: user.value.trim(), pass: pass.value, device: id };
       const names = shown.map((x) => x.part.name);
       const made = addPhoneLogic(shown, title.value.trim(), local ? "local" : "cloud", local ? "" : b.ws(h));
@@ -590,4 +672,74 @@ function phoneInstallLocal(made) {
   modal("📱 Phone panel on your WiFi", box);
 }
 
+// ── 🔒 Security (next to the PWA button): how phone control is kept safe, and what
+// this board uses now.
+function phoneSecurityNow() {
+  const { code, pwa, page } = phoneLogicNodes();
+  const id = $("deviceId").value.trim() || "(not set)";
+  if (!code) return { risky: false, text: "This board has no phone control yet: press 📱 PWA · phone control to add it." };
+  if (page && !pwa)
+    return {
+      risky: false,
+      text: `This board: on your WiFi only (Device ID ${id}). Nothing goes over the internet; anyone on your WiFi can open its page.`,
+    };
+  const host = $("host").value.trim();
+  const entry = Object.entries(PHONE_BROKERS).find(([, b]) => !b.login && b.board().host === host);
+  if (entry)
+    return {
+      risky: true,
+      text: `This board: ${PHONE_BROKERS[entry[0]].label.replace(/ \(.*\)$/, "")} (Device ID ${id}). A public broker has no login: anyone who learns the Device ID can switch it. Fine for tests; for real use choose HiveMQ Cloud or your WiFi only.`,
+    };
+  return {
+    risky: false,
+    text: `This board: broker ${host || "(not set)"} with ${$("username").value.trim() ? "a login" : "no login"} on port ${$("mqttPort").value} (Device ID ${id}).`,
+  };
+}
+function phoneSecurity() {
+  const box = el("div", "phone-security");
+  const now = phoneSecurityNow();
+  box.append(el("p", now.risky ? "now risky" : "now", now.text));
+  const section = (title, items) => {
+    box.append(el("h3", "", title));
+    const ul = el("ul");
+    for (const t of items) ul.append(el("li", "", t));
+    box.append(ul);
+  };
+  box.append(el("h3", "", "The three ways, compared"));
+  const table = el("table");
+  const rows = [
+    ["", "Who can switch the board", "Works from", "Boards"],
+    ["Your WiFi only", "Anyone on your WiFi (it has no login)", "Home, no internet needed", "ESP8266, ESP32"],
+    ["HiveMQ Cloud", "Only phones with your broker login; all traffic encrypted (TLS)", "Anywhere", "ESP32 only (ESP8266 has no TLS)"],
+    ["Public broker", "Anyone who learns the Device ID: it has no login and anyone can listen", "Anywhere", "ESP8266, ESP32: for tests only"],
+  ];
+  rows.forEach((r, i) => {
+    const tr = el("tr");
+    for (const c of r) tr.append(el(i ? "td" : "th", "", c));
+    table.append(tr);
+  });
+  box.append(table);
+  section("Passwords and logins", [
+    "The broker password goes into the board's firmware (Device panel) and is entered on the phone in ⚙ Setup. It is never in the QR code or the setup link, so a photo of the code gives nothing away.",
+    "The phone keeps the password in its own browser only. Use a broker login made just for the panel, so it can be changed without touching anything else.",
+    "⚙ Setup can be locked with a PIN on each phone, so nobody else changes the broker or the names on it.",
+  ]);
+  section("Device IDs: one per board", [
+    "Every message names the board's Device ID (microflow/<Device ID>/…), and each phone panel has its own random panel id.",
+    "The PWA button gives each board its own Device ID and keeps it under your account (Account window → My boards), so two boards never answer the same phone. Another account on this server can never use your IDs.",
+    "A new ID is random (e.g. relay-2v3h5p), so it can't be guessed. On a public broker that is the only protection: anyone listening there can still see it.",
+  ]);
+  section("Your WiFi only", [
+    "The board serves the panel itself at http://<Device ID>.local/ (or its IP address). Nothing leaves your home network.",
+    "Keep the WiFi password private and use WPA2 or WPA3: anyone who joins your WiFi can open the page. A guest WiFi for visitors keeps them away from it.",
+  ]);
+  section("Relays on mains voltage", [
+    "Use your WiFi only, or HiveMQ Cloud with an ESP32: never a public broker.",
+    "Let a qualified person do the mains wiring, and keep a manual switch where a wrong command could hurt someone.",
+  ]);
+  box.append(button("Close", () => $("modal").close(), "primary"));
+  modal("🔒 Phone control security", box);
+}
+
 $("periPwa").onclick = attempt(phoneControl);
+$("periSecurity").onclick = attempt(phoneSecurity);
