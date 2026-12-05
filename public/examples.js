@@ -362,15 +362,19 @@ function showExamplesSide(side) {
 for (const b of document.querySelectorAll(".example-side"))
   b.onclick = () => showExamplesSide(b.dataset.side);
 
-// The two tabs at the top of the left column.
+// The tabs at the top of the left column.
 function showPaletteTab(name) {
   for (const t of document.querySelectorAll(".palette-tab"))
     t.setAttribute("aria-selected", String(t.dataset.tab === name));
   $("libraryPane").hidden = name !== "library";
   $("examplesPane").hidden = name !== "examples";
   $("partsPane").hidden = name !== "parts";
+  $("productsPane").hidden = name !== "products";
   if (name === "parts" && typeof buildPartPalette === "function") buildPartPalette();
   if (name === "examples") showExamplesSide(examplesSide);
+  if (name === "products" && typeof renderProducts === "function")
+    renderProducts().catch((e) => toast(e.message)); // products.js
+  if (typeof filterTab === "function") filterTab(); // palettesearch.js: the search follows the tab
 }
 for (const t of document.querySelectorAll(".palette-tab"))
   t.onclick = () => showPaletteTab(t.dataset.tab);

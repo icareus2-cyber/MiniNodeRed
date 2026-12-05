@@ -1,0 +1,106 @@
+{
+  "title": "ESP8266 NodeMCU + 1-channel relay module",
+  "description": "An ESP8266 NodeMCU switching a 1-channel 5 V relay module (the common blue modules with optocouplers, active LOW). Relays on D1: pins that stay quiet while the board starts, so the relays don't click at reset. Upload it over USB and open the serial monitor (115200): all relays start off; type \"relay 1 on\", \"relay 1 toggle\" or \"relay status\". In Simulate, the switches on the screen work the relays too. For control from a phone or another board, add a Radio in or a PWA node and wire it into Relays.",
+  "wiring": [
+    "NodeMCU VIN (5 V from USB) → module VCC",
+    "NodeMCU GND → module GND",
+    "D1 (GPIO 5) → IN1",
+    "Keep the module's JD-VCC jumper on (the relays take their 5 V from VCC)"
+  ],
+  "safety": "The relay contacts (COM, NO, NC) may switch mains voltage: wire them with the power off, keep them out of reach, and let a qualified person do mains wiring. If a relay doesn't switch off, the module needs 5 V logic: use a module for 3.3 V logic or one with a HIGH-level trigger (then set its parts to Active HIGH).",
+  "flow": {
+    "name": "ESP8266 + 1-channel relay module",
+    "board": "esp8266",
+    "mqtt": false,
+    "nodes": [
+      {
+        "id": "cmd",
+        "type": "terminal",
+        "label": "Terminal relay",
+        "name": "RELAYCMD",
+        "x": 40,
+        "y": 40,
+        "config": {
+          "command": "relay"
+        }
+      },
+      {
+        "id": "sw1",
+        "type": "test-switch",
+        "label": "Switch 1",
+        "name": "SW1",
+        "x": 40,
+        "y": 140,
+        "config": {}
+      },
+      {
+        "id": "code",
+        "type": "arduino",
+        "label": "Relays",
+        "name": "RELAYS",
+        "x": 330,
+        "y": 140,
+        "config": {
+          "vars": "// The 1 relay of the module: what they should be (the chip keeps the truth).\nconst int N = 1;\nbool relay[N] = {false};\nString relayState() {\n  String s = \"relays:\";\n  for (int i = 0; i < N; i++) s += String(\" \") + (i + 1) + (relay[i] ? \" ON\" : \" off\");\n  return s;\n}",
+          "setup": "message(\"Relay module: all off. Type: relay <1> <on|off|toggle>, relay status\");",
+          "message": "// Terminal: \"relay 1 on\", \"relay 2 toggle\", \"relay status\".\nif (from == \"RELAYCMD\") {\n  String v = value;\n  v.trim();\n  v.toLowerCase();\n  int sp = v.indexOf(' ');\n  String who = sp < 0 ? v : v.substring(0, sp);\n  String what = sp < 0 ? \"\" : v.substring(sp + 1);\n  what.trim();\n  bool on = what == \"on\" || what == \"1\";\n  bool off = what == \"off\" || what == \"0\";\n  bool flip = what == \"toggle\";\n  int n = who.toInt();\n  if (who != \"status\") {\n    if (!(on || off || flip) || !(who == \"all\" || (n >= 1 && n <= N))) {\n      message(\"Use: relay <1> <on|off|toggle>, relay status\");\n    } else {\n      for (int i = 0; i < N; i++)\n        if (who == \"all\" || i == n - 1) relay[i] = flip ? !relay[i] : on;\n    }\n  }\n}\n// On-screen switches (Simulate, or a Debug build with Start real).\nif (from == \"SW1\") relay[0] = SW1;\n// The relays: Output pin boxes wired after this node.\nR1 = relay[0];\nREPORT = relayState(); // only to the Debug box: send() would reach the relays too",
+          "loop": "",
+          "error": ""
+        }
+      },
+      {
+        "id": "r1",
+        "type": "pin-out",
+        "label": "Output pin",
+        "name": "R1",
+        "x": 620,
+        "y": 40,
+        "config": {
+          "pin": 5,
+          "signal": "on"
+        }
+      },
+      {
+        "id": "log",
+        "type": "debug",
+        "label": "Debug",
+        "name": "REPORT",
+        "x": 620,
+        "y": 120,
+        "config": {}
+      }
+    ],
+    "edges": [
+      {
+        "from": "cmd",
+        "to": "code"
+      },
+      {
+        "from": "sw1",
+        "to": "code"
+      },
+      {
+        "from": "code",
+        "to": "r1"
+      },
+      {
+        "from": "code",
+        "to": "log"
+      }
+    ],
+    "parts": [
+      {
+        "id": "relay1",
+        "type": "relay",
+        "name": "Relay 1 (D1)",
+        "pins": {
+          "pin": 5
+        },
+        "config": {
+          "active": "low"
+        }
+      }
+    ]
+  },
+  "tests": []
+}

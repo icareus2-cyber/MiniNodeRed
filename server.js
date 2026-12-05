@@ -33,6 +33,7 @@ const {
   uploadFailure,
 } = require("./lib/boards");
 const { openStore } = require("./lib/store");
+const products = require("./lib/products");
 const { setupAuth, proxied, loopback, localHost } = require("./lib/auth");
 const webfw = require("./lib/webfw");
 const { matches } = require("./lib/runtime");
@@ -432,6 +433,74 @@ app.get(
         return { name, number: numbers["parts/" + name] ?? null, title: e.title, description: e.description, parts: e.parts };
       })
       .sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9));
+  }),
+);
+// Products: a complete circuit (a board with its parts wired, wiring steps, a safety
+// note and a starter flow), kept in the store's products table (lib/products.js). The
+// ones in examples/products/*.json are added once; an admin saves more from the editor.
+// The PRODUCTS tab opens one as a new flow; the Device panel's Product choice sets its
+// board and adds its parts.
+const added = store.seedProducts(products.shippedProducts(EXAMPLES));
+if (added) console.log(`Products: added ${added} from examples/products to the database.`);
+const productOrThrow = (name) => {
+  const p = products.NAME.test(name) ? store.getProduct(name) : null;
+  if (!p) throw notFound("Product");
+  return p;
+};
+// Saving, changing and deleting products: an admin (or this PC before any account).
+const productAdmin = (req) => {
+  if (req.user?.admin || (!req.user && req.openMode && !proxied(req) && loopback(req))) return;
+  throw Object.assign(Error("Only an admin can save products."), { status: 403 });
+};
+app.get(
+  "/api/products",
+  route(() => store.listProducts().map(products.summary)),
+);
+app.get(
+  "/api/products/:name",
+  route((req) => {
+    const p = productOrThrow(req.params.name);
+    return { ...products.summary(p), flow: p.flow, tests: p.tests };
+  }),
+);
+// Opens a product as a new saved flow (its starter flow), like an example.
+app.post(
+  "/api/products/:name",
+  route((req) => {
+    const product = productOrThrow(req.params.name);
+    const flow = store.saveFlow(
+      upgradeForSave({ ...structuredClone(product.flow), product: product.name }),
+      req.user,
+    );
+    for (const test of product.tests) store.saveTest(flow.id, validateTest(test));
+    return flow;
+  }),
+);
+// Saves the flow on screen as a new product: { title, description, wiring, safety, flow }.
+app.post(
+  "/api/products",
+  route((req) => {
+    productAdmin(req);
+    return products.summary(store.saveProduct(products.checkProduct(req.body), req.user));
+  }),
+);
+// Changes a product: its texts, and its circuit and flow when a flow is sent (else
+// the stored one stays).
+app.put(
+  "/api/products/:name",
+  route((req) => {
+    productAdmin(req);
+    const was = productOrThrow(req.params.name);
+    const p = products.checkProduct({ ...req.body, flow: req.body?.flow || was.flow });
+    return products.summary(store.saveProduct({ ...p, tests: req.body?.flow ? [] : was.tests }, req.user, was.name));
+  }),
+);
+app.delete(
+  "/api/products/:name",
+  route((req) => {
+    productAdmin(req);
+    productOrThrow(req.params.name);
+    return { deleted: store.deleteProduct(req.params.name) };
   }),
 );
 // One example as it is (guests keep it in their browser instead of saving it).

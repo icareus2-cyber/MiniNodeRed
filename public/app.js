@@ -4320,6 +4320,7 @@ function showBoard() {
   const b = boards.find((b) => b.id === $("board").value);
   if (!b) return;
   if (typeof renderBoardTests === "function") renderBoardTests(); // examples.js
+  if (typeof syncProduct === "function") syncProduct(); // products.js: Product follows the board
   // Board name, chip and drawing on the card (boardview.js).
   if (typeof showBoardCard === "function") showBoardCard();
   else $("chipName").textContent = b.family.toUpperCase();
@@ -4518,6 +4519,7 @@ async function openedFlow() {
     delete flow.converted;
   }
   panel(false); // the Device panel shows what the flow runs on
+  if (typeof syncProduct === "function") syncProduct(); // products.js: the flow's product
   $("properties").replaceChildren(
     el("p", "muted", "Select a node on the canvas to configure it."),
   );

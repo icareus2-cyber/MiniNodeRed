@@ -11,7 +11,8 @@ const numbers = JSON.parse(fs.readFileSync(path.join(dir, "numbers.json"), "utf8
 test("every example and board design has a number, and no number is used twice", () => {
   const flows = fs.readdirSync(dir).filter((f) => f.endsWith(".json") && f !== "numbers.json").map((f) => f.slice(0, -5));
   const designs = fs.readdirSync(path.join(dir, "parts")).filter((f) => f.endsWith(".json")).map((f) => "parts/" + f.slice(0, -5));
-  const all = [...flows, ...designs];
+  const products = fs.readdirSync(path.join(dir, "products")).filter((f) => f.endsWith(".json")).map((f) => "products/" + f.slice(0, -5));
+  const all = [...flows, ...designs, ...products];
   const next = Math.max(0, ...Object.values(numbers)) + 1;
   for (const name of all)
     assert.ok(Number.isInteger(numbers[name]) && numbers[name] > 0, `${name} has no number: add "${name}": ${next} to examples/numbers.json`);

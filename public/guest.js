@@ -92,6 +92,12 @@ async function guestApi(url, body, verb) {
     const e = await api(url, undefined, "GET");
     return guestApi("flows", e.flow, "POST");
   }
+  // Products: their starter flow, the same way (and which product it came from).
+  const product = /^products\/([a-z0-9-]+)$/.exec(url);
+  if (product && verb === "POST") {
+    const p = await api(url, undefined, "GET");
+    return guestApi("flows", { ...p.flow, product: product[1] }, "POST");
+  }
   return undefined;
 }
 

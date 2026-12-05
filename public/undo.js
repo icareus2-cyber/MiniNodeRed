@@ -4,7 +4,7 @@
 // field, or several edits of it in a row, is one step. remember(what), called before an
 // edit, makes a step with a name of its own; the edit that follows joins it.
 const UNDO_KEYS = ["nodes", "edges", "tabs", "chips", "parts"];
-const UNDO_DEVICE = ["board", "deviceId", "serialPort"]; // of a chip: the Device panel's, not undone
+const UNDO_DEVICE = ["board", "product", "deviceId", "serialPort"]; // of a chip: the Device panel's, not undone
 const UNDO_STEPS = 100;
 const UNDO_CHARS = 30e6; // of all steps together (a large project's steps are large)
 const UNDO_PAUSE = 2000; // ms: edits of the same field closer together are one step

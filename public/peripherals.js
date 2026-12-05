@@ -27,6 +27,7 @@ const peri = {
   wires: $("periWires"),
   sub: $("periSub"),
   float: $("periFloat"),
+  foot: $("periFoot"),
 };
 function saveDesign() {
   try {
@@ -108,7 +109,7 @@ function floatPeripherals() {
   doc.body.className = "peri-window";
   const holder = doc.createElement("div");
   holder.className = "design-pane peri-pane floated";
-  holder.append(peri.head, peri.body); // moved, with their handlers
+  holder.append(peri.head, peri.body, peri.foot); // moved, with their handlers
   doc.body.replaceChildren(holder);
   peri.float.textContent = "◧ Dock";
   peri.float.title = "Bring this pane back into the main window";
@@ -122,7 +123,7 @@ function dockPeripherals() {
   const win = design.floated;
   if (!win) return;
   design.floated = null;
-  peri.pane.append(peri.head, peri.body);
+  peri.pane.append(peri.head, peri.body, peri.foot);
   peri.float.textContent = "⧉ Float";
   peri.float.title =
     "Open this pane in its own window (e.g. on a second monitor); close that window to bring it back";
@@ -837,7 +838,9 @@ function buildPartPalette() {
 // The library follows the pane you work in: PARTS for the board, NODE LIBRARY for
 // the program. With EXAMPLES open, the examples of that pane (examples.js).
 peri.body.addEventListener("pointerdown", () => {
-  if (!$("examplesPane").hidden) {
+  if (!$("productsPane").hidden) {
+    // PRODUCTS stays open: it is for either pane (products.js).
+  } else if (!$("examplesPane").hidden) {
     if (examplesSide !== "peripheral") showExamplesSide("peripheral");
   } else if ($("partsPane").hidden) showPaletteTab("parts");
   examplesSide = "peripheral";

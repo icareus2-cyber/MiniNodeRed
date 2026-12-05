@@ -140,8 +140,10 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 <!-- 1 -->
 <section id="new">
   <h2><span class="num">1</span>What's new in this update</h2>
-  <p class="lead">The main changes since the November release, newest first.</p>
+  <p class="lead">The main changes since the November release.</p>
   <div class="cards">
+    <div class="card"><span class="tag">PRODUCTS</span><h3>Start from a product</h3><p>A complete circuit, e.g. an ESP8266 with a 1-, 2- or 4-channel relay module: board, wired parts, wiring steps and a starter flow. In the Device tab, Product replaces Board. <a href="#product">How to use it</a></p></div>
+    <div class="card"><span class="tag">PHONE</span><h3>📱 PWA button</h3><p>At the bottom of Peripheral devices: one click adds the phone logic for the relays, sets the broker and shows a QR code for <a href="/pwa/">/pwa/</a>. <a href="#pwabutton">How to use it</a></p></div>
     <div class="card"><span class="tag">PHONE</span><h3>Phone switch panel</h3><p>A ready-made phone app with 1–10 switches, toggle or push buttons, hosted free at <a href="/pwa/">/pwa/</a>. Board side: example #56. <a href="#phone">How to use it</a></p></div>
     <div class="card"><span class="tag">MQTT</span><h3>Cloud brokers over TLS</h3><p>ESP32 boards connect with TLS when the firmware broker port is <code>8883</code>, as HiveMQ Cloud requires.</p></div>
     <div class="card"><span class="tag">EXAMPLES</span><h3>Starter examples</h3><p>One per board family (#57–#61), with nothing to wire, plus an ESP8266 ↔ ESP32 I2C link test (#62).</p></div>
@@ -190,7 +192,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <div class="s-rail">⌘<br>▤<br>⌁<br>⧗<br>⇄<br>🧰<br>⚙<br><small>MF</small></div>
     <div class="s-top"><b>Header</b>Serial badge: which USB port is connected, ✕ Disconnect</div>
     <div class="s-tool"><b>Toolbar</b>Flow name · New · Import · Export · Save · Open · History · ⇄ Link · Tests · 🧪 Test window · Delete selected · ✓ Compile · ↥ Upload to board</div>
-    <div class="s-pal"><b>Palette</b>PARTS · NODES · EXAMPLES<br><br>Search box (press <kbd>/</kbd>)</div>
+    <div class="s-pal"><b>Palette</b>PARTS · NODES<br>EXAMPLES · PRODUCTS<br><br>Search box (press <kbd>/</kbd>)</div>
     <div><b>Peripheral devices</b>The board and what is wired to it: LEDs, buttons, sensors, displays, SD card</div>
     <div><b>CPU program</b>The flow: nodes and wires. CHIPS row and flow tabs on top</div>
     <div class="s-right"><b>Right panel</b>Device · Node · Console · Ask AI<br><br>Hide or show: <kbd>Ctrl</kbd>+<kbd>.</kbd></div>
@@ -202,7 +204,8 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <tr><td><b>PARTS</b></td><td>Add hardware: buttons, LEDs, relays, sensors, servos, displays, serial port, SD card. Each part gets its pins and an Input pin or Output pin node.</td></tr>
     <tr><td><b>NODES</b></td><td>Add logic: Inject, Timer, Map range, Template, C/C++, Radio in/out (MQTT, ESP-NOW, I2C), Web in/out, Debug, Status display…</td></tr>
     <tr><td><b>EXAMPLES</b></td><td>Load a ready-made flow or board test. Only the examples for the chosen board are listed; the others are folded under a button.</td></tr>
-    <tr><td><b>Device</b> tab</td><td>Board, serial port, WiFi, broker, Device ID, build type (Debug / Release), remote update, 🔍 Chip info, ✓ Verify board.</td></tr>
+    <tr><td><b>PRODUCTS</b></td><td>Start from a complete circuit: a board with its parts wired, wiring steps and a starter flow (<a href="#product">below</a>).</td></tr>
+    <tr><td><b>Device</b> tab</td><td>Product (or a bare board), serial port, WiFi, broker, Device ID, build type (Debug / Release), remote update, 🔍 Chip info, ✓ Verify board.</td></tr>
     <tr><td><b>Node</b> tab</td><td>Properties of the selected node. ❓ Help example at the bottom shows a small working example.</td></tr>
     <tr><td><b>Console</b> tab</td><td>Messages from Simulation, Upload or All, the serial monitor strip and the ⌨ Terminal.</td></tr>
   </table></div>
@@ -211,8 +214,20 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 <!-- 4 -->
 <section id="build">
   <h2><span class="num">4</span>Build a flow</h2>
+  <h3 id="product">Start from a product <small>(new)</small></h3>
+  <p>A <b>product</b> is a complete circuit: a board with its parts already wired, step-by-step wiring and a starter flow. The first ones are <b>ESP8266 NodeMCU + 1-, 2- or 4-channel relay module</b> (#63–#65).</p>
   <ol class="steps">
-    <li><b>Choose the board</b> in the Device tab. Examples, pins and checks follow it.</li>
+    <li>Open the <b>PRODUCTS</b> tab in the palette (left).</li>
+    <li>Open <b>Wiring</b> under a product to see the connections and the safety notes, and wire the circuit.</li>
+    <li>Click the product: it opens as a new flow on its board, with its parts in Peripheral devices and a working program.</li>
+    <li>Upload over USB, open the serial monitor (115200) and type <code>relay 1 on</code>, <code>relay 2 toggle</code>, <code>relay all off</code> or <code>relay status</code>. In ▶ Simulate, the switches on the screen work the relays too.</li>
+  </ol>
+  <p>In the <b>Device</b> tab, <b>Product</b> replaces Board. Choosing a product sets its board and adds the parts the board on screen still lacks; bare boards are in the same list. The board itself is under <b>Change board</b>, for another variant.</p>
+  <div class="note"><b>For admins:</b> build a board with its parts and a flow, then <b>＋ Save this flow as a product</b> at the top of the PRODUCTS tab. Give it a title, a description, wiring steps (drafted from the parts' pins) and a safety note. <b>✎ Edit</b> and <b>Delete</b> are under each product. Products are kept in Microflow's database; everyone else can open them.</div>
+  <div class="warn">Relay contacts may switch mains voltage. Wire them with the power off, keep them out of reach, and let a qualified person do mains wiring.</div>
+  <h3>Or build it yourself</h3>
+  <ol class="steps">
+    <li><b>Choose the product or board</b> in the Device tab. Examples, pins and checks follow it.</li>
     <li><b>Add parts</b> from PARTS (e.g. a Button and an LED). Set their pins in Properties; <b>Use this board's usual pins</b> fills in common ones.</li>
     <li><b>Add nodes</b> from NODES with one click, then drag them where you want.</li>
     <li><b>Connect</b>: click an output port, then an input port.</li>
@@ -377,6 +392,18 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 <section id="phone">
   <h2><span class="num">11</span>Phone panel and cloud MQTT</h2>
   <p>The phone panel is a free app with 1–10 <b>switches</b>, <b>toggle buttons</b> or <b>push buttons</b> that control a board through an MQTT broker. It is hosted at <a href="/pwa/">micrologiclink.com/pwa/</a> and works even while the Microflow server is offline.</p>
+  <h3 id="pwabutton">The quick way: the 📱 PWA button <small>(new)</small></h3>
+  <ol class="steps">
+    <li>Open a product (e.g. <b>#64 ESP8266 + 2-channel relay module</b>) or add relays, LEDs or outputs from PARTS.</li>
+    <li>Click <b>📱 PWA · phone control</b> at the bottom of the PERIPHERAL DEVICES pane. Each relay or output becomes a switch (up to 10).</li>
+    <li>Check the panel title, choose the broker and the <b>Device ID</b> (a hard-to-guess one is suggested), then <b>Set up phone control</b>. Microflow adds the logic to the CPU program (a PWA node, a C/C++ node with the switches, and the state sent back to the phone), ticks WiFi and MQTT and fills in the broker. Undo takes it back.</li>
+    <li>Enter your WiFi in the Device tab, save, and upload over USB.</li>
+    <li>Scan the QR code with the phone's camera: <a href="/pwa/">micrologiclink.com/pwa/</a> opens set up for this board.</li>
+    <li>Login from the menu: with HiveMQ Cloud the panel opens <b>⚙ Setup</b>: enter the password and save (it is never in the QR code). Public brokers need no login. A <b>Setup PIN</b> locks the menu.</li>
+    <li>Install it: Android (Chrome) ⋮ › <b>Install app</b>; iPhone (Safari) Share › <b>Add to Home Screen</b>.</li>
+  </ol>
+  <p>ESP8266 boards can't use TLS, so for them the button offers the free public brokers (the board uses port 1883). For a relay on mains, use an ESP32 board with HiveMQ Cloud or your own broker. Relays switched from the terminal don't show on the phone until the phone switches them again.</p>
+  <h3>By hand: example #56</h3>
   <h3>1 · Prepare the board</h3>
   <ol class="steps">
     <li>Load example <b>#56 Phone switch panel (ESP32-C3)</b> from EXAMPLES.</li>
@@ -396,8 +423,8 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <div class="wrap"><table>
     <tr><th>Broker</th><th>Phone (WebSocket)</th><th>Board (Device tab)</th></tr>
     <tr><td>HiveMQ Cloud (free plan)</td><td><code>wss://&lt;cluster&gt;:8884/mqtt</code></td><td>host <code>&lt;cluster&gt;</code>, port <code>8883</code>, with login</td></tr>
-    <tr><td>HiveMQ public</td><td><code>wss://broker.hivemq.com:8884/mqtt</code></td><td>host <code>broker.hivemq.com</code>, port <code>8883</code></td></tr>
-    <tr><td>EMQX public</td><td><code>wss://broker.emqx.io:8084/mqtt</code></td><td>host <code>broker.emqx.io</code>, port <code>8883</code></td></tr>
+    <tr><td>HiveMQ public</td><td><code>wss://broker.hivemq.com:8884/mqtt</code></td><td>host <code>broker.hivemq.com</code>, port <code>8883</code> (ESP32) or <code>1883</code></td></tr>
+    <tr><td>EMQX public</td><td><code>wss://broker.emqx.io:8084/mqtt</code></td><td>host <code>broker.emqx.io</code>, port <code>8883</code> (ESP32) or <code>1883</code></td></tr>
   </table></div>
   <div class="warn"><b>Public brokers have no login: anyone can switch your board.</b> Use them for tests only. The phone stores the MQTT password in its browser, so use a broker login made only for the panel.</div>
   <h3>MQTT over TLS (port 8883)</h3>
@@ -417,6 +444,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <tr><td>60</td><td>ESP32-C6 SuperMini starter</td><td>RGB LED (WS2812) on GPIO 8 blinks green, BOOT on GPIO 9</td></tr>
     <tr><td>61</td><td>Waveshare ESP32-P4-WIFI6 starter</td><td>No LED: reports “alive · uptime” every 5 s, a terminal command tests the CPU</td></tr>
     <tr><td>62</td><td>ESP8266 ↔ ESP32 I2C link test</td><td>Two chips talk over 3 wires, no WiFi: NodeMCU as controller, ESP32 as peripheral at address 8</td></tr>
+    <tr><td>63–65</td><td>ESP8266 NodeMCU + 1-, 2- or 4-channel relay module <small>(PRODUCTS tab)</small></td><td>Relays on D1, D2, D5, D6, switched from the terminal or on-screen switches (<a href="#product">see above</a>)</td></tr>
   </table></div>
   <p>Every node also has a <b>❓ Help example</b> at the bottom of its properties: a small flow you can simulate, then <b>⧉ Copy into my flow</b> or <b>✕ Back to my flow</b>.</p>
 </section>

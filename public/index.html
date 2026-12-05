@@ -108,13 +108,14 @@
       </div>
       <main>
         <section class="palette">
+          <div class="palette-head">
           <div class="palette-tabs" role="tablist">
             <button
               class="palette-tab"
               data-tab="parts"
               role="tab"
               aria-selected="false"
-              title="Peripheral parts (sensors, buttons, LEDs, motors) for the Peripheral devices pane"
+              title="Parts for the Peripheral devices pane (sensors, buttons, LEDs, motors). Click one to add it to the board on a free pin that suits it; change the pin in its Properties"
             >
               PARTS</button
             ><button
@@ -122,6 +123,7 @@
               data-tab="library"
               role="tab"
               aria-selected="true"
+              title="The node library: click a node to add it to your flow"
             >
               NODES <span id="paletteCount"></span></button
             ><button
@@ -129,12 +131,19 @@
               data-tab="examples"
               role="tab"
               aria-selected="false"
-              title="Examples for the pane you work in: board designs and board tests (Peripheral devices), example flows (CPU program)"
+              title="Examples for the pane you work in. Peripheral devices: board designs (click to add their parts) and board tests. CPU program: example flows (click to open one as a new flow)"
             >
-              EXAMPLES
+              EXAMPLES</button
+            ><button
+              class="palette-tab"
+              data-tab="products"
+              role="tab"
+              aria-selected="false"
+              title="Products: a complete circuit (a board with its parts wired, e.g. an ESP8266 with a relay module). Click one to open it as a new flow; Wiring shows how to connect it"
+            >
+              PRODUCTS
             </button>
           </div>
-          <div id="libraryPane">
           <input
             id="paletteSearch"
             class="palette-search"
@@ -143,21 +152,17 @@
             aria-label="Search the node library"
             autocomplete="off"
           />
-          <p class="muted">Click a node to add it to your flow.</p>
+          <p id="paletteNoMatch" class="palette-empty" hidden>Nothing matches. Try fewer words.</p>
+          </div>
+          <div id="libraryPane">
           <div id="palette"></div>
           </div>
           <div id="partsPane" hidden>
-            <p class="muted">
-              Click a part to add it to the board: it goes on a free pin that
-              suits it. Change the pin in its Properties.
-            </p>
             <div id="partPalette"></div>
-            <div class="group-label">TEST</div>
-            <p class="muted">
-              Tools outside the chip: a click adds one to the CPU program, to
-              wire to its nodes.
-            </p>
-            <div id="testPalette"></div>
+            <div id="testList">
+              <div class="group-label" title="Tools outside the chip: a click adds one to the CPU program, to wire to its nodes">TEST</div>
+              <div id="testPalette"></div>
+            </div>
           </div>
           <div id="examplesPane" hidden>
             <div class="example-sides" role="tablist" aria-label="Examples for">
@@ -169,21 +174,15 @@
               </button>
             </div>
             <div id="periExamples" hidden>
-              <p class="muted">
-                Click a design to add its parts to the board (each on its pin
-                when it is free). Board tests open as a new flow for the
-                selected board.
-              </p>
               <div id="partExamples"></div>
               <div id="boardTests"></div>
             </div>
             <div id="progExamples">
-              <p class="muted">
-                Click an example to open it as a new flow, with the parts its
-                Input pin / Output pin nodes need.
-              </p>
               <div id="exampleFlows"></div>
             </div>
+          </div>
+          <div id="productsPane" hidden>
+            <div id="productList"></div>
           </div>
           <div class="tip">
             <span>✦</span><strong>Small chip. Big ideas.</strong>
@@ -212,6 +211,13 @@
               <div id="periStage" class="peri-stage">
                 <svg id="periWires" class="peri-wires"></svg>
               </div>
+            </div>
+            <div id="periFoot" class="peri-foot">
+              <button
+                id="periPwa"
+                class="primary"
+                title="Control the relays and other on/off outputs from a phone: adds the program, sets the broker and shows the QR code for micrologiclink.com/pwa"
+              >📱 PWA · phone control</button>
             </div>
           </div>
           <div
@@ -379,7 +385,17 @@
             <div class="section-title">
               TARGET DEVICE<span id="chipLabel"></span>
             </div>
-            <label>Board<select id="board"></select></label>
+            <label
+              title="What you build on: a product (a board with its parts wired, e.g. an ESP8266 with a relay module) or a bare board"
+              >Product<select id="product"></select
+            ></label>
+            <details id="boardChoice" class="board-choice">
+              <summary>
+                Board: <span id="boardSummary"></span>
+                <span class="board-change">Change board</span>
+              </summary>
+              <label>Board<select id="board"></select></label>
+            </details>
             <div class="chip-card">
               <div class="chip">▦</div>
               <div>
@@ -854,6 +870,8 @@
     <script src="codetemplates.js"></script>
     <script src="codecheck.js"></script>
     <script src="examples.js"></script>
+    <script src="products.js"></script>
+    <script src="phonecontrol.js"></script>
     <script src="account.js"></script>
     <script src="autostart.js"></script>
   </body>

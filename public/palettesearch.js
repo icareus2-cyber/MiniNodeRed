@@ -1,3 +1,7 @@
+// ── Search the palette (the box under the four tabs) ───────────────
+// NODES: the node library search below. PARTS, EXAMPLES and PRODUCTS: every word typed
+// must be in an item's text or tooltip; group labels without a match hide. The box
+// keeps its words when the tab changes, so "relay" can be looked up on every tab.
 // ── Search the node library ─────────────────────────────────────────
 // Type to show only matching nodes (name, group, help text, or the Node-RED name
 // the AI helper knows), groups without a match hide. Enter adds the first match
@@ -70,15 +74,75 @@ function filterPalette() {
     box.append(el("p", "palette-empty", "No node matches. Try fewer words."));
   return first;
 }
-$("paletteSearch").addEventListener("input", filterPalette);
+// ── The other tabs ──
+const SEARCH_ITEM = ".palette-node, .example-item, .product-card";
+const SEARCH_LISTS = {
+  parts: ["partPalette", "testList"],
+  examples: ["partExamples", "boardTests", "exampleFlows"],
+  products: ["productList"],
+};
+const SEARCH_HINT = { parts: "parts", library: "nodes", examples: "examples", products: "products" };
+const paletteTabNow = () =>
+  document.querySelector('.palette-tab[aria-selected="true"]')?.dataset.tab || "library";
+const searchWords = () => $("paletteSearch").value.toLowerCase().split(/\s+/).filter(Boolean);
+// Filters one list (and the lists inside it); returns how many items show.
+function filterBox(box, words) {
+  let shown = 0,
+    label = null,
+    labelHas = false;
+  const close = () => label && (label.hidden = words.length > 0 && !labelHas);
+  for (const child of box.children) {
+    if (child.classList.contains("group-label")) {
+      close();
+      label = child;
+      labelHas = false;
+    } else if (child.matches(SEARCH_ITEM)) {
+      const text = `${child.textContent} ${child.title} ${child.querySelector("[title]")?.title || ""}`.toLowerCase();
+      child.hidden = !words.every((w) => text.includes(w));
+      if (!child.hidden) (shown++, (labelHas = true));
+    } else if (child.querySelector(SEARCH_ITEM)) {
+      const n = filterBox(child, words);
+      child.hidden = words.length > 0 && !n;
+      if (n) ((shown += n), (labelHas = true));
+    } else child.hidden = words.length > 0; // buttons and notes between the items: back without a search
+  }
+  close();
+  return shown;
+}
+// The first item that shows (Enter clicks it).
+function firstShown(tab) {
+  for (const id of SEARCH_LISTS[tab] || [])
+    for (const item of $(id).querySelectorAll(SEARCH_ITEM))
+      if (item.offsetParent !== null) return item.matches(".product-card") ? item.querySelector(".example-item") : item;
+  return null;
+}
+function filterTab() {
+  const tab = paletteTabNow();
+  $("paletteSearch").placeholder = `Search ${SEARCH_HINT[tab]}…  ( / )`;
+  $("paletteSearch").setAttribute("aria-label", `Search the ${SEARCH_HINT[tab]}`);
+  if (tab === "library") {
+    $("paletteNoMatch").hidden = true;
+    return filterPalette();
+  }
+  const words = searchWords();
+  let shown = 0;
+  for (const id of SEARCH_LISTS[tab] || []) shown += filterBox($(id), words);
+  $("paletteNoMatch").hidden = !words.length || shown > 0;
+  return firstShown(tab);
+}
+// Lists made again (examples for another board, products saved…) are searched again.
+const searchAgain = new MutationObserver(() => searchWords().length && filterTab());
+for (const id of Object.values(SEARCH_LISTS).flat()) searchAgain.observe($(id), { childList: true });
+
+$("paletteSearch").addEventListener("input", filterTab);
 $("paletteSearch").addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     e.preventDefault();
-    const first = filterPalette();
+    const first = filterTab();
     if (first) first.click();
   } else if (e.key === "Escape") {
     $("paletteSearch").value = "";
-    filterPalette();
+    filterTab();
     $("paletteSearch").blur();
   }
 });

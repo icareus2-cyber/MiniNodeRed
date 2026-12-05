@@ -95,3 +95,33 @@ test("micrologiclink.com/pwa/: the Worker's static files are the panel, with its
   }
   assert.match(fs.readFileSync(path.join(__dirname, "../site/wrangler.toml"), "utf8"), /\[assets\]\s*\ndirectory = "\.\/assets"/);
 });
+
+// The 📱 PWA button (public/phonecontrol.js) sets a board up for this panel: its
+// brokers and setup link must be the panel's own.
+test("PWA button: same brokers and setup link as the panel", () => {
+  const src = fs.readFileSync(path.join(__dirname, "../public/phonecontrol.js"), "utf8").replace(/\r\n/g, "\n");
+  const vm = require("node:vm");
+  const pick = (name) => {
+    const start = src.indexOf(`const ${name} = `);
+    assert.ok(start >= 0, name);
+    const body = src.slice(start);
+    return body.slice(0, body.indexOf("\n};\n") + 3);
+  };
+  const box = { btoa: (s) => Buffer.from(s, "binary").toString("base64"), unescape, encodeURIComponent };
+  vm.runInNewContext(
+    `${pick("PHONE_BROKERS")}\nconst PHONE_HOME = "https://micrologiclink.com/pwa/";\n` +
+      src.slice(src.indexOf("function phoneSetupLink"), src.indexOf("// Puts the broker")) +
+      "\nthis.B = PHONE_BROKERS; this.link = phoneSetupLink;",
+    box,
+  );
+  for (const [id, b] of Object.entries(box.B)) {
+    assert.ok(P.BROKERS[id], id);
+    assert.equal(b.ws("abc.s1.eu.hivemq.cloud"), P.BROKERS[id].ws("abc.s1.eu.hivemq.cloud"), id);
+    assert.equal(b.board("abc.s1.eu.hivemq.cloud").host, P.BROKERS[id].chip("abc.s1.eu.hivemq.cloud").host, id);
+  }
+  const want = { title: "Relays", style: "switch", count: 2, names: ["Relay 1 (D1)", "Relay 2 (D2)"], broker: "hivemq-public", host: "", url: "", user: "", device: "relay-ab12cd", panel: "n1234" };
+  const link = box.link(want);
+  assert.match(link, /^https:\/\/micrologiclink\.com\/pwa\/#setup=[A-Za-z0-9_-]+$/);
+  const got = P.parseSetupLink(link.slice(link.indexOf("#")));
+  assert.deepEqual({ ...got, pass: undefined }, { ...P.normalize(want), pass: undefined });
+});

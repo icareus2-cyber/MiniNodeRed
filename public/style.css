@@ -4405,7 +4405,9 @@ body.emulating #nodes .flow-node.selected {
 }
 /* Node Library / Examples tabs at the top of the left column (examples.js). */
 .palette-tabs {
-  display: flex;
+  /* Four tabs in two rows: the palette is too narrow for one. */
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 2px;
   border-bottom: 1px solid var(--line);
 }
@@ -4919,4 +4921,171 @@ button.tw-connected {
 .browser-file-save input {
   flex: 1;
   min-width: 0;
+}
+/* PRODUCTS tab (products.js): a complete circuit to start a flow from. */
+.product-card {
+  margin-bottom: 8px;
+}
+.product-card .example-item {
+  margin-bottom: 0;
+}
+.product-board {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #236c55;
+}
+.product-wiring {
+  margin: 2px 0 0;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+.product-wiring summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.product-wiring ol {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.product-safety {
+  margin: 4px 0;
+  padding: 4px 6px;
+  border-left: 3px solid #c77a1c;
+  background: #fbf1df;
+  color: #6b4410;
+}
+/* Device panel: the board behind the Product choice (Change board). */
+.board-choice {
+  margin: -4px 0 8px;
+  font-size: 12px;
+}
+.board-choice summary {
+  cursor: pointer;
+  color: var(--muted);
+  list-style: none;
+}
+.board-choice summary::-webkit-details-marker {
+  display: none;
+}
+.board-change {
+  margin-left: 6px;
+  color: #236c55;
+  text-decoration: underline;
+}
+.board-choice[open] .board-change {
+  display: none;
+}
+.board-choice label {
+  margin-top: 6px;
+}
+/* PRODUCTS tab, admin: save the flow as a product; edit / delete one (products.js). */
+.product-save {
+  width: 100%;
+  margin: 2px 0 6px;
+  padding: 5px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px dashed #236c55;
+  background: #e9f1e6;
+  color: #236c55;
+}
+.product-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin: 3px 0 0;
+  font-size: 11px;
+}
+.product-tools .muted {
+  margin: 0 auto 0 0;
+}
+.product-tools button {
+  padding: 1px 7px;
+  font-size: 11px;
+}
+.product-form {
+  display: grid;
+  gap: 10px;
+  width: min(560px, 80vw);
+}
+.product-form label {
+  display: grid;
+  gap: 3px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.product-form textarea,
+.product-form input:not([type="checkbox"]) {
+  width: 100%;
+  font: inherit;
+  font-weight: 400;
+}
+.product-form small {
+  font-weight: 400;
+}
+.product-form .product-replace {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+}
+.product-form-buttons {
+  display: flex;
+  gap: 8px;
+}
+/* The palette's tabs and search stay at the top while its list scrolls. */
+.palette-head {
+  position: sticky;
+  top: -14px; /* the palette's top padding */
+  z-index: 3;
+  margin: -14px -12px 6px;
+  padding: 10px 12px 6px;
+  background: #f8faf6;
+  border-bottom: 1px solid var(--line);
+}
+.palette-head .palette-tabs {
+  border-bottom: 0;
+}
+.palette-head .palette-search {
+  margin-top: 6px;
+}
+.palette-head .palette-empty {
+  margin: 6px 0 0;
+}
+/* 📱 PWA button at the bottom of the Peripheral devices pane (phonecontrol.js) */
+.peri-foot {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  padding: 6px 10px;
+  border-top: 1px solid var(--line);
+  background: #f7f9f4;
+}
+.peri-foot button {
+  padding: 5px 14px;
+  font-size: 12px;
+}
+.phone-form label[hidden] {
+  display: none;
+}
+.phone-install .pwa-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.phone-install .pwa-qr-code {
+  width: 220px;
+}
+.phone-steps {
+  margin: 10px 0;
+  padding-left: 22px;
+  line-height: 1.45;
+  max-width: 460px;
+}
+.phone-steps li {
+  margin-bottom: 4px;
 }

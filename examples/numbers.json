@@ -60,5 +60,8 @@
   "esp32c3-starter": 59,
   "esp32c6-starter": 60,
   "esp32p4-starter": 61,
-  "esp8266-esp32-i2c-link-test": 62
+  "esp8266-esp32-i2c-link-test": 62,
+  "products/esp8266-relay-1ch": 63,
+  "products/esp8266-relay-2ch": 64,
+  "products/esp8266-relay-4ch": 65
 }
