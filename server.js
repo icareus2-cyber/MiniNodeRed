@@ -511,15 +511,18 @@ app.get(
   "/api/device-ids",
   route((req) => store.listDeviceIds(req.user)),
 );
-// { id, flowId, chip, move } → { ok: true, id } or { ok: false, taken, flowName }.
+// { id, flowId, chip, move, link } → { ok: true, id } or { ok: false, taken, flowName }.
+// link: the board's QR link (it carries the access key), kept for its owner only.
 app.post(
   "/api/device-ids",
   route((req) => {
-    const { id, flowId, chip = "", move = false } = req.body || {};
+    const { id, flowId, chip = "", move = false, link = null } = req.body || {};
     if (!DEVICE_ID.test(String(id))) throw Error("Device ID: letters, digits, - and _ (up to 32).");
     if (typeof chip !== "string" || chip.length > 64) throw Error("Bad chip.");
+    if (link !== null && (typeof link !== "string" || link.length > 4000 || !/^(https:\/\/|http:\/\/[a-z0-9-]+\.local\/)/i.test(link)))
+      throw Error("Bad link.");
     if (!flowId || !store.canWriteFlow(String(flowId), req.user)) throw notFound("Flow");
-    return store.claimDeviceId(String(id), String(flowId), chip, req.user, !!move);
+    return store.claimDeviceId(String(id), String(flowId), chip, req.user, !!move, link);
   }),
 );
 app.delete(

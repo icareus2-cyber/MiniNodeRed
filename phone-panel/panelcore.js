@@ -48,6 +48,7 @@
     pass: "",
     device: "",
     panel: "panel",
+    key: "", // the board's access key (from Microflow's QR code), sent with every message
   };
   const clampCount = (n) => Math.min(MAX_CONTROLS, Math.max(1, Math.round(Number(n)) || 1));
   const text = (v, max) => String(v ?? "").replace(/[\x00-\x1f\x7f]+/g, " ").trim().slice(0, max);
@@ -70,6 +71,7 @@
       pass: String(c.pass ?? "").slice(0, 200),
       device: text(c.device, 40),
       panel: text(c.panel, 40) || DEFAULTS.panel,
+      key: String(c.key ?? "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64),
     };
   }
   const ID = /^[A-Za-z0-9_-]{1,40}$/;
@@ -101,11 +103,13 @@
     const base = `microflow/${c.device}`;
     return { in: `${base}/pwa/${c.panel}/in`, out: `${base}/pwa/${c.panel}/out`, status: `${base}/status` };
   }
-  // Messages to the board. n counts from 1.
+  // Messages to the board. n counts from 1. k: the board's access key, when it has
+  // one (a board set up by Microflow's 📱 PWA button ignores messages without it).
   const key = (n) => `S${n}`;
-  const switchMessage = (n, on) => JSON.stringify({ key: key(n), n, on: on ? 1 : 0 });
-  const pushMessage = (n, pressed) => JSON.stringify({ key: key(n), n, press: pressed ? 1 : 0 });
-  const getMessage = () => JSON.stringify({ key: "?", get: 1 });
+  const withKey = (m, k) => JSON.stringify(k ? { ...m, k } : m);
+  const switchMessage = (n, on, k = "") => withKey({ key: key(n), n, on: on ? 1 : 0 }, k);
+  const pushMessage = (n, pressed, k = "") => withKey({ key: key(n), n, press: pressed ? 1 : 0 }, k);
+  const getMessage = (k = "") => withKey({ key: "?", get: 1 }, k);
   // What the board sent: { on: [true, false, …] | null, text: "…" | "" }. Plain text
   // (not JSON) is shown as it is.
   function parseState(payload) {
@@ -118,9 +122,11 @@
     const on = Array.isArray(j.on) ? j.on.slice(0, MAX_CONTROLS).map((v) => v === true || Number(v) === 1) : null;
     return { on, text: typeof j.text === "string" ? j.text.slice(0, 200) : "" };
   }
-  // A link that sets up another phone: everything but the password (#setup=<base64url JSON>).
+  // A link that sets up another phone (#setup=<base64url JSON>): everything but the
+  // password and the access key. Only Microflow's QR code (behind its login) carries
+  // those, so a link copied from a phone never opens the board by itself.
   function setupLink(c, base) {
-    const { pass, ...rest } = c;
+    const { pass, key: _key, ...rest } = c;
     const json = JSON.stringify(rest);
     const b64 = (typeof btoa === "function" ? btoa(unescape(encodeURIComponent(json))) : Buffer.from(json, "utf8").toString("base64"))
       .replace(/\+/g, "-")
@@ -134,9 +140,8 @@
     try {
       const b64 = m[1].replace(/-/g, "+").replace(/_/g, "/");
       const json = typeof atob === "function" ? decodeURIComponent(escape(atob(b64))) : Buffer.from(b64, "base64").toString("utf8");
-      const raw = JSON.parse(json);
-      delete raw.pass; // never from a link
-      return normalize(raw);
+      // Microflow's QR code may carry the password and the access key.
+      return normalize(JSON.parse(json));
     } catch {
       return null;
     }

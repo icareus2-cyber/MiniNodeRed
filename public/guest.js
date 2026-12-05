@@ -103,7 +103,8 @@ async function guestApi(url, body, verb) {
     if (was && was.flowId && (was.flowId !== body.flowId || was.chip !== chip) && !body.move)
       return { ok: false, taken: "board", flowName: flows()[was.flowId]?.name || "another flow", flowId: was.flowId };
     for (const [k, d] of Object.entries(all)) if (d.flowId === body.flowId && d.chip === chip && k !== id) delete all[k];
-    all[id] = { flowId: body.flowId, chip, updated: new Date().toISOString() };
+    const same = was && was.flowId === body.flowId && was.chip === chip;
+    all[id] = { flowId: body.flowId, chip, link: body.link ?? (same ? was.link : null) ?? null, updated: new Date().toISOString() };
     guestWrite(GUEST_DEVICE_IDS, all);
     return { ok: true, id };
   }

@@ -1,6 +1,6 @@
 // Keeps the panel's files on the phone, so it opens without the network (it still needs
 // the network to reach the broker). Change VERSION when the files change.
-const VERSION = "mfpanel-1";
+const VERSION = "mfpanel-2";
 const FILES = ["./", "index.html", "panel.css", "panelcore.js", "panel.js", "vendor/mqtt.min.js", "manifest.webmanifest", "icon.svg"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

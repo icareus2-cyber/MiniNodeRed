@@ -122,18 +122,22 @@
       if (wanted[i] === undefined) return;
       wanted[i] = undefined;
       paint();
-      toast(boardOnline === false ? `Board ${cfg.device} is offline.` : `Board ${cfg.device} did not answer.`);
+      toast(
+        boardOnline === false
+          ? `Board ${cfg.device} is offline.`
+          : `Board ${cfg.device} did not answer.${cfg.key ? " If it was set up again, scan its new QR code in Microflow." : " This phone has no access key: scan the board's QR code in Microflow."}`,
+      );
     }, ANSWER_MS);
   }
   function flip(i) {
     const on = !(wanted[i] !== undefined ? wanted[i] : confirmed[i]);
-    if (!send(P.switchMessage(i + 1, on))) return;
+    if (!send(P.switchMessage(i + 1, on, cfg.key))) return;
     wanted[i] = on;
     paint();
     waitFor(i);
   }
   function press(i, pressed) {
-    if (!send(P.pushMessage(i + 1, pressed))) return;
+    if (!send(P.pushMessage(i + 1, pressed, cfg.key))) return;
     wanted[i] = pressed;
     paint();
     waitFor(i);
@@ -184,7 +188,7 @@
       brokerUp = true;
       showStatus();
       client.subscribe([t.out, t.status]);
-      client.publish(t.in, P.getMessage()); // the board answers with its state
+      client.publish(t.in, P.getMessage(cfg.key)); // the board answers with its state
     });
     client.on("reconnect", () => showStatus("Reconnecting…"));
     client.on("offline", () => {
@@ -199,7 +203,7 @@
       if (topic === t.status) {
         boardOnline = String(payload) === "online";
         showStatus();
-        if (boardOnline) client.publish(t.in, P.getMessage());
+        if (boardOnline) client.publish(t.in, P.getMessage(cfg.key));
       } else if (topic === t.out) fromBoard(payload);
     });
   }
@@ -252,6 +256,7 @@
     $("fUrl").value = c.url;
     $("fUser").value = c.user;
     $("fPass").value = c.pass;
+    $("fKey").value = c.key;
     $("fDevice").value = c.device;
     $("fPanel").value = c.panel;
     brokerFields();
@@ -268,6 +273,7 @@
       url: $("fUrl").value,
       user: $("fUser").value,
       pass: $("fPass").value,
+      key: $("fKey").value,
       device: $("fDevice").value,
       panel: $("fPanel").value,
     });
@@ -384,7 +390,7 @@
     const link = P.setupLink(readSetup(), location.href);
     try {
       await navigator.clipboard.writeText(link);
-      toast("Setup link copied: it opens this panel on another phone (the password is entered there).");
+      toast("Setup link copied: it opens this panel on another phone, without the password and the access key (scan the QR code in Microflow for those).");
     } catch {
       prompt("Copy this link:", link);
     }
@@ -394,7 +400,9 @@
   const fromLink = P.parseSetupLink(location.hash);
   if (fromLink) {
     history.replaceState(null, "", location.pathname + location.search);
-    cfg = P.normalize({ ...fromLink, pass: cfg.pass });
+    // Microflow's QR code brings the password and the access key; a link copied
+    // from a phone keeps the ones this phone has.
+    cfg = P.normalize({ ...fromLink, pass: fromLink.pass || cfg.pass, key: fromLink.key || cfg.key });
     localStorage.setItem(CONFIG, JSON.stringify(cfg));
   }
   render();

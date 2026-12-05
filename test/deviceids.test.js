@@ -35,6 +35,13 @@ test("one board per Device ID: another board of the account must take it over; a
   assert.equal(store.claimDeviceId("relay-c1", a1.id, "c1", ann).ok, true);
   assert.equal(store.claimDeviceId("relay-c2", a1.id, "c2", ann).ok, true);
   assert.equal(store.listDeviceIds(ann).length, 3);
+  // The board's QR link is kept with it, for its owner only; it stays when the board
+  // claims its ID again without one, and goes when the ID moves to another board.
+  assert.equal(store.claimDeviceId("relay-c1", a1.id, "c1", ann, false, "http://relay-c1.local/#k=abc").ok, true);
+  assert.equal(store.claimDeviceId("relay-c1", a1.id, "c1", ann).ok, true);
+  assert.equal(store.listDeviceIds(ann).find((d) => d.id === "relay-c1").link, "http://relay-c1.local/#k=abc");
+  assert.equal(store.claimDeviceId("relay-c1", a1.id, "c2", ann, true).ok, true);
+  assert.equal(store.listDeviceIds(ann).find((d) => d.id === "relay-c1").link, null, "another board: not its key");
   // Freed: only by its owner.
   assert.equal(store.releaseDeviceId("relay-c1", bob), false);
   assert.equal(store.releaseDeviceId("relay-c1", ann), true);
@@ -71,6 +78,10 @@ test("the API: each account sees and claims its own Device IDs", async () => {
     const claim = await ask("POST", "/api/device-ids", { cookie: dee, body: { id: "pump-7x", flowId: flow.id } });
     assert.deepEqual(claim.json, { ok: true, id: "pump-7x" });
     assert.equal((await ask("GET", "/api/device-ids", { cookie: dee })).json[0].flowName, "Pump house");
+    const link = "https://micrologiclink.com/pwa/#setup=eyJrZXkiOiJhYmMifQ";
+    assert.equal((await ask("POST", "/api/device-ids", { cookie: dee, body: { id: "pump-7x", flowId: flow.id, link } })).json.ok, true);
+    assert.equal((await ask("GET", "/api/device-ids", { cookie: dee })).json[0].link, link);
+    assert.equal((await ask("POST", "/api/device-ids", { cookie: dee, body: { id: "pump-7x", flowId: flow.id, link: "javascript:alert(1)" } })).status, 400);
     assert.deepEqual((await ask("GET", "/api/device-ids", { cookie: eve })).json, []);
     assert.equal((await ask("POST", "/api/device-ids", { cookie: eve, body: { id: "pump-7x", flowId: evesFlow.id } })).json.taken, "account");
     // Not on someone else's flow, and only sensible IDs.

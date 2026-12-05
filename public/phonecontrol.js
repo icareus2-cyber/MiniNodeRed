@@ -76,10 +76,17 @@ const phoneName = (base) => {
   if (!taken.has(base)) return base;
   for (let k = 2; ; k++) if (!taken.has(base + k)) return base + k;
 };
+// The access key: random, in the board's code and in the QR code only. A phone
+// without it can't switch the board.
+const PHONE_KEY = /String PANEL_KEY = "([A-Za-z0-9_-]+)";/;
+const phoneKeyOf = (code) => PHONE_KEY.exec(code?.config?.vars || "")?.[1] || "";
+const newPhoneKey = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(15)), (x) => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join("");
 // sinks: the nodes the state goes to (Link out to the PWA node, or Web out).
-const phoneSwitchCode = (outs, sinks) => ({
+const phoneSwitchCode = (outs, sinks, key) => ({
   vars:
     `${PHONE_MARK}\n` +
+    `String PANEL_KEY = "${key}"; // the access key in the board's QR code (Microflow, behind its login)\n` +
     "bool sw[10] = {false}; // the panel's switches (on the chip: the truth)\n" +
     '// The state the phone shows: {"on":[1,0,0,…]}\n' +
     "String panelState() {\n" +
@@ -89,8 +96,11 @@ const phoneSwitchCode = (outs, sinks) => ({
     "}",
   setup: "",
   message:
-    '// From the phone: {"n":1,"on":1} a switch or toggle, {"n":1,"press":1} a push\n' +
-    '// button (1 pressed, 0 released), {"get":1} when the panel opens.\n' +
+    '// From the phone: {"n":1,"on":1,"k":"…"} a switch or toggle, {"n":1,"press":1,"k":"…"}\n' +
+    '// a push button (1 pressed, 0 released), {"get":1,"k":"…"} when the panel opens.\n' +
+    "// Without the access key nothing happens (and nothing is sent: the phones that have\n" +
+    "// the key keep seeing the real state).\n" +
+    'if (jsonText(value, "k") != PANEL_KEY) return;\n' +
     'int n = (int)jsonNumber(value, "n");\n' +
     "if (n >= 1 && n <= 10) {\n" +
     '  if (jsonHas(value, "on")) sw[n - 1] = jsonNumber(value, "on") != 0;\n' +
@@ -146,13 +156,17 @@ footer { padding: 4px 16px 20px; font-size: 12px; color: #5d6b61; }
 <script>
 var NAMES = ${js(names)};
 var rows = [], busy = 0;
+// The access key comes with the QR code (#k=…) and stays on this phone.
+var m = /[#&]k=([A-Za-z0-9_-]+)/.exec(location.hash);
+if (m) { localStorage.setItem("mfPanelKey", m[1]); history.replaceState(null, "", location.pathname); }
+var KEY = localStorage.getItem("mfPanelKey") || "";
 var list = document.getElementById("list"), st = document.getElementById("st");
 NAMES.forEach(function (name, i) {
   var b = document.createElement("button");
   b.className = "sw";
   b.innerHTML = '<span class="name"></span><span class="knob"></span>';
   b.querySelector(".name").textContent = name;
-  b.onclick = function () { send({ n: i + 1, on: b.classList.contains("on") ? 0 : 1 }, b); };
+  b.onclick = function () { send({ n: i + 1, on: b.classList.contains("on") ? 0 : 1 }, b, i); };
   list.appendChild(b);
   rows.push(b);
 });
@@ -161,16 +175,23 @@ function show(values) {
   if (!s || !s.on) return;
   rows.forEach(function (b, i) { b.classList.toggle("on", !!s.on[i]); });
 }
-function status(ok) {
+function status(ok, text) {
   st.className = ok ? "ok" : "bad";
-  st.textContent = ok ? "Board connected" : "Board not answering: is the phone on the same WiFi?";
+  st.textContent = text || (ok ? "Board connected" : "Board not answering: is the phone on the same WiFi?");
 }
-function send(msg, b) {
+function send(msg, b, i) {
   busy++;
   if (b) b.classList.add("wait");
+  msg.k = KEY;
   fetch("api/${PHONE_API}", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(msg) })
     .then(function (r) { return r.json(); })
-    .then(function (v) { show(v); status(true); })
+    .then(function (v) {
+      show(v);
+      // The board ignores a switch without the right key: it stays as it was.
+      var s = v && v.${PHONE_API};
+      if (b && (!s || !s.on || !!s.on[i] !== !!msg.on)) return status(false, KEY ? "The board refused: scan its QR code in Microflow again (the key changed?)." : "No access key on this phone: scan the board's QR code in Microflow.");
+      status(true);
+    })
     .catch(function () { status(false); })
     .then(function () { busy--; if (b) b.classList.remove("wait"); });
 }
@@ -181,6 +202,7 @@ function poll() {
     .then(function (v) { show(v); status(true); })
     .catch(function () { status(false); });
 }
+if (!KEY) status(false, "No access key on this phone: scan the board's QR code in Microflow.");
 send({ get: 1 });
 setInterval(poll, 1500);
 </script>
@@ -193,7 +215,7 @@ setInterval(poll, 1500);
 // (PWA node, through a broker) or "local" (the board's own web page). The other
 // mode's nodes are removed. Returns the PWA node (cloud: its id is the panel id in
 // the topics) and what was added and removed.
-function addPhoneLogic(outs, title, mode, wsUrl = "") {
+function addPhoneLogic(outs, title, mode, wsUrl = "", key = "") {
   remember("phone control (PWA)");
   const make = (type, label, x, y, config = {}) => {
     const c = catalog[type];
@@ -299,7 +321,7 @@ function addPhoneLogic(outs, title, mode, wsUrl = "") {
     });
     sinks = [state];
   }
-  Object.assign(code.config, phoneSwitchCode(wired, sinks));
+  Object.assign(code.config, phoneSwitchCode(wired, sinks, key || newPhoneKey()));
   // The code's wires: its Output pin nodes and where the state goes, nothing else.
   flow.edges = flow.edges.filter((e) => e.from !== code.id);
   for (const { node } of wired) flow.edges.push({ from: code.id, to: node.id });
@@ -422,6 +444,11 @@ async function claimDeviceId(id) {
   return !!r.ok;
 }
 
+// The board's QR link (it carries the access key) is kept under the account, so its
+// owner can show it again to add phones (Account → My boards → QR).
+const keepBoardLink = (id, link) =>
+  api("device-ids", { id, flowId: flow.id, chip: phoneChip(), link }).catch(() => {});
+
 // The Account window's list: the account's boards and their Device IDs.
 async function myBoardsSection() {
   const box = el("div", "my-boards");
@@ -449,6 +476,12 @@ async function myBoardsSection() {
       el("td", "", d.flowName ? `${d.flowName}${d.chip ? ` · ${d.chip}` : ""}` : "(flow deleted)"),
       el("td", "", ""),
     );
+    if (d.link) {
+      const qr = el("button", "", "📱 QR");
+      qr.title = "Show this board's QR code again, to add a phone (it carries the access key: show it only to people who may switch the board)";
+      qr.onclick = () => phoneQrAgain(d);
+      tr.lastChild.append(qr, " ");
+    }
     tr.lastChild.append(free);
     table.append(tr);
   }
@@ -513,13 +546,23 @@ async function phoneControl() {
   if (brokerPick.value === "hivemq") host.value = $("host").value;
   const hostRow = field("Cluster address", host, "HiveMQ Cloud → your cluster → Overview.");
   const user = Object.assign(el("input"), { value: $("username").value, maxLength: 80, autocomplete: "off" });
-  const userRow = field("Username", user, "Access Management in HiveMQ Cloud. The phone asks for the password (⚙ Setup).");
+  const userRow = field("Username", user, "Access Management in HiveMQ Cloud.");
   const pass = Object.assign(el("input"), { type: "password", value: $("mqttPassword").value, autocomplete: "new-password" });
-  const passRow = field("Password (for the board)", pass, "Goes into the firmware only: never into the QR code.");
+  const passRow = field("Password", pass, "Goes into the board's firmware and into the QR code, so phones need no typing.");
   const offer = phoneDeviceIdFor(await myDeviceIds(), board?.id?.startsWith("esp8266") ? "relay" : "board");
   const device = Object.assign(el("input"), { value: offer.id, maxLength: 32, required: true });
   const deviceRow = field("Device ID", device, "");
   if (offer.note) form.append(el("p", "pwa-note", offer.note));
+  // The access key: kept when the board has one (phones keep working), or a new one
+  // (phones with the old QR code are locked out after the upload).
+  const oldKey = phoneKeyOf(phoneLogicNodes().code);
+  let renew = null;
+  if (oldKey) {
+    const l = el("label", "product-replace");
+    renew = Object.assign(el("input"), { type: "checkbox" });
+    l.append(renew, " New access key: phones with the old QR code stop working after the upload");
+    form.append(l);
+  }
   const warn = el("p", "pwa-warn");
   form.append(warn);
   const show = () => {
@@ -534,10 +577,10 @@ async function phoneControl() {
       ? "Also the board's name on your WiFi: http://<Device ID>.local/. Letters, digits and -."
       : "Letters, digits, - and _. On a public broker anyone who knows it can switch the board: keep it hard to guess.";
     warn.textContent = local
-      ? "Anyone on your WiFi can open the panel: keep your WiFi password private."
+      ? ""
       : b.login
         ? ""
-        : "Public broker: fine for trying it out, but anyone can see these messages. For a relay on mains, use HiveMQ Cloud (an ESP32 board), or this board on your WiFi.";
+        : "Public broker: anyone can listen there, so the access key travels in plain sight. Fine for trying it out; for a relay on mains use HiveMQ Cloud (an ESP32 board), or this board on your WiFi.";
     warn.hidden = !warn.textContent;
   };
   brokerPick.onchange = show;
@@ -571,9 +614,15 @@ async function phoneControl() {
       if (!(await claimDeviceId(id))) return device.focus();
       const s = { broker: brokerPick.value, host: h, user: user.value.trim(), pass: pass.value, device: id };
       const names = shown.map((x) => x.part.name);
-      const made = addPhoneLogic(shown, title.value.trim(), local ? "local" : "cloud", local ? "" : b.ws(h));
+      const key = !oldKey || renew?.checked ? newPhoneKey() : oldKey;
+      const made = addPhoneLogic(shown, title.value.trim(), local ? "local" : "cloud", local ? "" : b.ws(h), key);
       const mqtt = phoneDeviceSettings(s);
-      if (local) return phoneInstallLocal({ ...made, device: id, mqtt });
+      const info = { ...made, device: id, mqtt, renewed: !!oldKey && key !== oldKey };
+      if (local) {
+        const link = `http://${id.toLowerCase()}.local${made.path || "/"}#k=${key}`;
+        await keepBoardLink(id, link);
+        return phoneInstallLocal(link, info);
+      }
       const link = phoneSetupLink({
         title: title.value.trim().slice(0, 40),
         style: "switch",
@@ -585,8 +634,11 @@ async function phoneControl() {
         user: b.login ? s.user : "",
         device: id,
         panel: made.pwa.id,
+        key,
+        ...(b.login && s.pass ? { pass: s.pass } : {}),
       });
-      phoneInstall(link, { login: !!b.login, ...made });
+      await keepBoardLink(id, link);
+      phoneInstall(link, { ...info, login: !!b.login });
     })();
   };
   modal("📱 Phone control (PWA)", form);
@@ -629,48 +681,68 @@ function phoneQr(link) {
 }
 
 // The QR code and the steps to install the panel on the phone.
+// The QR code is the key to the board: who scans it can switch it.
+const phoneKeyNote = (made) =>
+  el(
+    "p",
+    "pwa-note",
+    `This QR code is the key to the board: it carries its access key${made.login ? " and the broker password" : ""}, so any phone that scans it can switch the board, with nothing to type. Show it only to people who may. It stays under your login (Account → My boards → 📱 QR) to add phones later.${made.renewed ? " New key: phones with the old QR code stop working once you upload." : ""}`,
+  );
 function phoneInstall(link, made) {
   const box = el("div", "phone-install");
-  box.append(el("p", "muted", phoneChanges(made)), phoneQr(link));
+  box.append(el("p", "muted", phoneChanges(made)), phoneQr(link), phoneKeyNote(made));
   const steps = el("ol", "phone-steps");
   const step = (t) => steps.append(el("li", "", t));
   step("Save the flow, then ⬆ Upload it over USB (WiFi and MQTT are ticked; the Device panel has the broker).");
-  step("Scan the QR code with the phone's camera (or send it the link): micrologiclink.com/pwa opens, set up for this board.");
-  step(
-    made.login
-      ? "Login from the menu: the panel opens ⚙ Setup; enter the broker password there and tap Save. It stays on the phone only."
-      : "No login is needed on a public broker: the panel connects at once. ⚙ Setup (menu) changes names or the style.",
-  );
+  step("Scan the QR code with each phone's camera: micrologiclink.com/pwa opens, set up for this board, and connects at once.");
   step("Optional: in ⚙ Setup set a PIN, so nobody else changes the settings on that phone.");
   step("Install it: Android (Chrome) ⋮ → Install app / Add to Home screen; iPhone (Safari) Share → Add to Home Screen.");
-  step("The switches show the board's real state; the dot at the top turns green when the board is online.");
+  step("To lock a phone out later: press the PWA button again, tick New access key, upload, and scan the new code on the phones that may stay.");
   box.append(steps);
   box.append(button("Done", () => $("modal").close(), "primary"));
   modal("📱 Install the phone panel", box);
 }
 
 // Local mode: the panel is the board's own page, http://<device id>.local/.
-function phoneInstallLocal(made) {
-  const path = made.path || "/";
-  const link = `http://${made.device.toLowerCase()}.local${path}`;
+function phoneInstallLocal(link, made) {
   const box = el("div", "phone-install");
-  box.append(el("p", "muted", phoneChanges(made)), phoneQr(link));
+  box.append(el("p", "muted", phoneChanges(made)), phoneQr(link), phoneKeyNote(made));
   const steps = el("ol", "phone-steps");
   const step = (t) => steps.append(el("li", "", t));
   step(
     `Save the flow, then ⬆ Upload it over USB. ${made.mqtt ? "WiFi is ticked (MQTT stays on: other parts of this flow use the broker)." : "WiFi is ticked and MQTT is off: the board needs no broker and no internet."}`,
   );
   step("Connect the phone to the same WiFi as the board.");
-  step(`Scan the QR code with the phone's camera: ${link} opens the panel, served by the board.`);
+  step(`Scan the QR code with each phone's camera: http://${made.device.toLowerCase()}.local/ opens the panel, served by the board, and the phone keeps the key.`);
   step(
-    `If the phone can't open the name (some Android phones don't know .local names), use the board's IP address instead: the board prints “Web page: http://192.168…” on USB serial when it joins the WiFi, and your router lists it. Give the board a fixed IP in the router so the address stays the same.`,
+    `If the phone can't open the name (some Android phones don't know .local names), open the board's IP address once with the key: http://<IP>${made.path || "/"}#k=… (the end of the link above). The board prints “Web page: http://192.168…” on USB serial when it joins the WiFi, and your router lists it. Give the board a fixed IP in the router.`,
   );
   step("Keep it on the phone: Android (Chrome) ⋮ → Add to Home screen; iPhone (Safari) Share → Add to Home Screen.");
-  step("The switches show the board's real state (it checks every 1.5 s). There is no login: anyone on your WiFi can use it.");
+  step("The switches show the board's real state (it checks every 1.5 s). Anyone on your WiFi can see the page, but only phones with the key can switch.");
   box.append(steps);
   box.append(button("Done", () => $("modal").close(), "primary"));
   modal("📱 Phone panel on your WiFi", box);
 }
+
+// Account → My boards → 📱 QR: the board's QR code again, to add a phone.
+function phoneQrAgain(d) {
+  const box = el("div", "phone-install");
+  box.append(
+    el("p", "", `Board ${d.id}${d.flowName ? ` · ${d.flowName}` : ""}.`),
+    phoneQr(d.link),
+    phoneKeyNote({ login: /#setup=/.test(d.link) && /"pass"/.test(phoneLinkJson(d.link)) }),
+  );
+  box.append(button("Close", () => $("modal").close(), "primary"));
+  modal("📱 Add a phone", box);
+}
+const phoneLinkJson = (link) => {
+  try {
+    const b64 = link.split("#setup=")[1].replace(/-/g, "+").replace(/_/g, "/");
+    return decodeURIComponent(escape(atob(b64)));
+  } catch {
+    return "";
+  }
+};
 
 // ── 🔒 Security (next to the PWA button): how phone control is kept safe, and what
 // this board uses now.
@@ -681,18 +753,18 @@ function phoneSecurityNow() {
   if (page && !pwa)
     return {
       risky: false,
-      text: `This board: on your WiFi only (Device ID ${id}). Nothing goes over the internet; anyone on your WiFi can open its page.`,
+      text: `This board: on your WiFi only (Device ID ${id}), with ${phoneKeyOf(code) ? "an access key: only phones that scanned its QR code can switch it" : "no access key yet: press the PWA button again to add one"}. Nothing goes over the internet.`,
     };
   const host = $("host").value.trim();
   const entry = Object.entries(PHONE_BROKERS).find(([, b]) => !b.login && b.board().host === host);
   if (entry)
     return {
       risky: true,
-      text: `This board: ${PHONE_BROKERS[entry[0]].label.replace(/ \(.*\)$/, "")} (Device ID ${id}). A public broker has no login: anyone who learns the Device ID can switch it. Fine for tests; for real use choose HiveMQ Cloud or your WiFi only.`,
+      text: `This board: ${PHONE_BROKERS[entry[0]].label.replace(/ \(.*\)$/, "")} (Device ID ${id}). Anyone listening on a public broker sees the messages, the access key included, and can then switch it. Fine for tests; for real use choose HiveMQ Cloud or your WiFi only.`,
     };
   return {
     risky: false,
-    text: `This board: broker ${host || "(not set)"} with ${$("username").value.trim() ? "a login" : "no login"} on port ${$("mqttPort").value} (Device ID ${id}).`,
+    text: `This board: broker ${host || "(not set)"} with ${$("username").value.trim() ? "a login" : "no login"} on port ${$("mqttPort").value} (Device ID ${id}), and ${phoneKeyOf(code) ? "an access key: only phones that scanned its QR code can switch it" : "no access key yet: press the PWA button again to add one"}.`,
   };
 }
 function phoneSecurity() {
@@ -709,9 +781,9 @@ function phoneSecurity() {
   const table = el("table");
   const rows = [
     ["", "Who can switch the board", "Works from", "Boards"],
-    ["Your WiFi only", "Anyone on your WiFi (it has no login)", "Home, no internet needed", "ESP8266, ESP32"],
-    ["HiveMQ Cloud", "Only phones with your broker login; all traffic encrypted (TLS)", "Anywhere", "ESP32 only (ESP8266 has no TLS)"],
-    ["Public broker", "Anyone who learns the Device ID: it has no login and anyone can listen", "Anywhere", "ESP8266, ESP32: for tests only"],
+    ["Your WiFi only", "Phones on your WiFi that scanned the QR code (the key)", "Home, no internet needed", "ESP8266, ESP32"],
+    ["HiveMQ Cloud", "Phones that scanned the QR code (key and broker password); all traffic encrypted (TLS)", "Anywhere", "ESP32 only (ESP8266 has no TLS)"],
+    ["Public broker", "Phones with the QR code, but also anyone listening on the broker: the key travels in plain sight", "Anywhere", "ESP8266, ESP32: for tests only"],
   ];
   rows.forEach((r, i) => {
     const tr = el("tr");
@@ -719,19 +791,20 @@ function phoneSecurity() {
     table.append(tr);
   });
   box.append(table);
-  section("Passwords and logins", [
-    "The broker password goes into the board's firmware (Device panel) and is entered on the phone in ⚙ Setup. It is never in the QR code or the setup link, so a photo of the code gives nothing away.",
-    "The phone keeps the password in its own browser only. Use a broker login made just for the panel, so it can be changed without touching anything else.",
-    "⚙ Setup can be locked with a PIN on each phone, so nobody else changes the broker or the names on it.",
+  section("The QR code is the key", [
+    "Each board has a random access key, in its firmware and in its QR code. The board ignores every command without it, so a phone needs the QR code, not just the address or the Device ID.",
+    "The QR code also carries the broker password (HiveMQ Cloud), so family phones just scan it: nothing to type. Anyone who scans it, or gets a photo of it, can switch the board: show it only to people who may.",
+    "Only you see it: Microflow shows it behind your login, and keeps it under your account (Account → My boards → 📱 QR) to add phones later. A link copied from a phone's ⚙ Setup has no key and no password.",
+    "To lock a phone out: press the PWA button, tick New access key, upload, and scan the new code on the phones that stay. Sharing the flow with others shares its key too: make a new one after.",
+    "⚙ Setup on each phone can be locked with a PIN, so nobody changes the broker or the names on it.",
   ]);
   section("Device IDs: one per board", [
     "Every message names the board's Device ID (microflow/<Device ID>/…), and each phone panel has its own random panel id.",
     "The PWA button gives each board its own Device ID and keeps it under your account (Account window → My boards), so two boards never answer the same phone. Another account on this server can never use your IDs.",
-    "A new ID is random (e.g. relay-2v3h5p), so it can't be guessed. On a public broker that is the only protection: anyone listening there can still see it.",
   ]);
   section("Your WiFi only", [
     "The board serves the panel itself at http://<Device ID>.local/ (or its IP address). Nothing leaves your home network.",
-    "Keep the WiFi password private and use WPA2 or WPA3: anyone who joins your WiFi can open the page. A guest WiFi for visitors keeps them away from it.",
+    "Anyone on your WiFi can see the page and the relays' state, but only phones with the key can switch them. Use WPA2 or WPA3, and a guest WiFi for visitors.",
   ]);
   section("Relays on mains voltage", [
     "Use your WiFi only, or HiveMQ Cloud with an ESP32: never a public broker.",

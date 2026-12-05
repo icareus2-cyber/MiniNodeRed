@@ -125,3 +125,21 @@ test("PWA button: same brokers and setup link as the panel", () => {
   const got = P.parseSetupLink(link.slice(link.indexOf("#")));
   assert.deepEqual({ ...got, pass: undefined }, { ...P.normalize(want), pass: undefined });
 });
+
+// The board's access key (📱 PWA button): Microflow's QR code carries it and the
+// broker password; a link copied from a phone carries neither.
+test("access key: in every message; Microflow's QR link brings it and the password, a phone's link doesn't", () => {
+  assert.equal(P.switchMessage(2, true, "k3y"), '{"key":"S2","n":2,"on":1,"k":"k3y"}');
+  assert.equal(P.pushMessage(1, false, "k3y"), '{"key":"S1","n":1,"press":0,"k":"k3y"}');
+  assert.equal(P.getMessage("k3y"), '{"key":"?","get":1,"k":"k3y"}');
+  assert.equal(P.switchMessage(1, true), '{"key":"S1","n":1,"on":1}', "no key: as before (example #56)");
+  const json = JSON.stringify({ broker: "hivemq", host: "abc.s1.eu.hivemq.cloud", user: "u", pass: "pw", device: "pump-1", panel: "n1", key: "abc_DEF-9" });
+  const fromQr = P.parseSetupLink("#setup=" + Buffer.from(json).toString("base64url"));
+  assert.equal(fromQr.key, "abc_DEF-9");
+  assert.equal(fromQr.pass, "pw");
+  assert.equal(P.normalize({ key: "a b<c>" }).key, "abc", "only key characters");
+  const shared = P.setupLink(fromQr, "https://micrologiclink.com/pwa/");
+  const back = P.parseSetupLink(new URL(shared).hash);
+  assert.equal(back.key, "");
+  assert.equal(back.pass, "");
+});

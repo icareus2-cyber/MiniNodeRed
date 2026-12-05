@@ -399,7 +399,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li>Check the panel title, choose the broker and the <b>Device ID</b> (a hard-to-guess one is suggested), then <b>Set up phone control</b>. Microflow adds the logic to the CPU program (a PWA node, a C/C++ node with the switches, and the state sent back to the phone), ticks WiFi and MQTT and fills in the broker. Undo takes it back.</li>
     <li>Enter your WiFi in the Device tab, save, and upload over USB.</li>
     <li>Scan the QR code with the phone's camera: <a href="/pwa/">micrologiclink.com/pwa/</a> opens set up for this board.</li>
-    <li>Login from the menu: with HiveMQ Cloud the panel opens <b>⚙ Setup</b>: enter the password and save (it is never in the QR code). Public brokers need no login. A <b>Setup PIN</b> locks the menu.</li>
+    <li>Nothing to type: the QR code carries the board's access key, and with HiveMQ Cloud the broker password too. Scan it on every phone that may switch the board. A <b>Setup PIN</b> locks each phone's ⚙ Setup.</li>
     <li>Install it: Android (Chrome) ⋮ › <b>Install app</b>; iPhone (Safari) Share › <b>Add to Home Screen</b>.</li>
   </ol>
   <p>ESP8266 boards can't use TLS, so for them the button offers the free public brokers (the board uses port 1883). For a relay on mains, use an ESP32 board with HiveMQ Cloud, or the board on your WiFi (below). Relays switched from the terminal don't show on the phone until the phone switches them again.</p>
@@ -411,7 +411,15 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li>If the phone can't open the <code>.local</code> name (some Android phones), use the board's IP address: the board prints <code>Web page: http://192.168…</code> on USB serial, and your router lists it. Give the board a fixed IP in the router.</li>
     <li>Browser menu › <b>Add to Home screen</b> keeps it on the phone.</li>
   </ol>
-  <div class="warn">Anyone on your WiFi can open the panel and switch the relays. Keep the WiFi password private.</div>
+  <div class="warn">Anyone on your WiFi can see the page and the relays' state, but only phones that scanned the QR code (the key) can switch them. Keep the WiFi password private.</div>
+  <h3 id="qrkey">The QR code is the key <small>(new)</small></h3>
+  <p>Every board set up with the PWA button has a random <b>access key</b>, in its firmware and in its QR code. The board ignores every command without it. The QR code also carries the broker password (HiveMQ Cloud), so family phones just scan it: nothing to type, no PIN to remember.</p>
+  <ul>
+    <li><b>Only you see it:</b> Microflow shows the QR code behind your login, and keeps it under your account: <b>Account › My boards › 📱 QR</b> shows it again to add a phone. A link copied from a phone's ⚙ Setup has no key and no password.</li>
+    <li><b>Treat it like a house key:</b> anyone who scans it, or gets a photo of it, can switch the board.</li>
+    <li><b>To lock a phone out:</b> press the PWA button, tick <b>New access key</b>, upload, and scan the new code on the phones that stay.</li>
+    <li><b>Public brokers:</b> the key travels in plain sight there, so anyone listening can still switch the board. Use them for tests only.</li>
+  </ul>
   <h3 id="deviceids">One Device ID per board <small>(new)</small></h3>
   <p>The PWA button gives every board its own Device ID and keeps it under your login (the <b>Account</b> window, round badge at the bottom left, lists them under <b>My boards</b>). If the Device tab still shows the ID of another of your boards, the button offers a new one, and it asks before moving an ID from one board to another, so one phone never switches two boards. Another account on the server can never use your IDs. Guests keep theirs in the browser.</p>
   <p><b>🔒 Security</b>, next to the PWA button, explains who can switch the board in each mode and shows what this board uses now.</p>
@@ -428,7 +436,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li>Choose the style, how many controls and their names, the broker and its login, and the board's Device ID. An optional <b>Setup PIN</b> stops others from changing it.</li>
     <li>Press <b>Save and connect</b>. It shows <b>Broker connected</b>, then <b>Board …: online</b>.</li>
     <li>Browser menu › <b>Add to Home screen</b> installs it as an app.</li>
-    <li>Optional: <b>Copy setup link</b> sets up another phone the same way (the password is not in the link).</li>
+    <li>Optional: <b>Copy setup link</b> sets up another phone the same way (without the password and the access key: those come only with Microflow's QR code).</li>
   </ol>
   <p>A control shows “…” until the board confirms it. If the board doesn't answer within 4 seconds, the control goes back and the panel says so.</p>
   <h3>Brokers</h3>
