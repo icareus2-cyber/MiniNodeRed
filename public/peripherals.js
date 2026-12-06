@@ -488,7 +488,8 @@ const pinNodeUsers = (part, sigKey, dir) =>
     (n) =>
       isPinNode(n) &&
       pinDir(n) === dir &&
-      pinNodeSignal(n)?.part === part &&
+      // By id: the flow may have been reloaded (saved) since `part` was read.
+      pinNodeSignal(n)?.part?.id === part.id &&
       (dir === "out" || n.config.signal === sigKey),
   );
 const shortPin = (board, gpio, use) => periPinName(board, gpio, use).split(" · ")[0];
