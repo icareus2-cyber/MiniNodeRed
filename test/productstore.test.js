@@ -18,6 +18,13 @@ test("the shipped products are added once; one an admin deleted stays deleted", 
   assert.ok(shipped.length >= 3);
   assert.equal(store.seedProducts(shipped), shipped.length);
   assert.equal(store.seedProducts(shipped), 0, "a second start adds nothing");
+  // A newer shipped copy replaces one nobody changed, not one an admin changed.
+  const newer = shipped.map((p) => ({ ...p, description: p.description + " (newer)" }));
+  store.saveProduct(checkProduct({ ...shipped[2], wiring: shipped[2].wiring.join("\n"), title: "Changed" }), null, shipped[2].name);
+  store.seedProducts(newer);
+  assert.match(store.getProduct(shipped[0].name).description, /\(newer\)$/);
+  assert.equal(store.getProduct(shipped[2].name).title, "Changed");
+  assert.doesNotMatch(store.getProduct(shipped[2].name).description, /\(newer\)$/);
   const list = store.listProducts();
   assert.deepEqual(list.map((p) => p.number).slice(0, 3), [63, 64, 65], "numbered, in order");
   assert.ok(list.every((p) => p.builtin && p.flow.board && p.wiring.length));

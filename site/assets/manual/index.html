@@ -422,6 +422,16 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li><b>To add a phone:</b> press the PWA button, <b>＋ Add a phone</b>, upload, and scan its new code.</li>
     <li><b>Public brokers:</b> the key travels in plain sight there, so anyone listening can still switch the board. Use them for tests only.</li>
   </ul>
+  <h3 id="keepstate">Relays through updates and power cuts <small>(new)</small></h3>
+  <p>A relay normally starts <b>off</b> whenever the board restarts: after a firmware upload, a reset or a power cut. To keep it as it was, select the relay in PERIPHERAL DEVICES and set <b>At restart</b> to <b>As it was</b> (ESP32 and ESP8266 boards), then upload once.</p>
+  <ul>
+    <li>The board saves each relay's state in its flash a second after it changes, and sets it back at start-up before the pin is switched on as an output. The relay only drops out while the chip restarts, about a second.</li>
+    <li>The phone panel and the terminal's <code>relay status</code> show the restored state.</li>
+    <li>For your own C/C++ code: <code>keptOn("R1")</code> is true when the output named R1 keeps its state and was on.</li>
+    <li>Leave it <b>Off</b> for loads that must not start by themselves after a power cut (heaters, motors, pumps without a float switch).</li>
+    <li>For relays that switch every few seconds (blinking, timers), leave it Off: on the ESP8266 each change is a flash write.</li>
+  </ul>
+  <p>On the ESP8266, wire relays to D1, D2, D5, D6 or D7: they stay quiet while the board starts. D0, D3 and D4 can flicker at reset, and D8 stops the board booting when a relay module is on it.</p>
   <h3 id="deviceids">One Device ID per board <small>(new)</small></h3>
   <p>The PWA button gives every board its own Device ID and keeps it under your login (the <b>Account</b> window, round badge at the bottom left, lists them under <b>My boards</b>). If the Device tab still shows the ID of another of your boards, the button offers a new one, and it asks before moving an ID from one board to another, so one phone never switches two boards. Another account on the server can never use your IDs. Guests keep theirs in the browser.</p>
   <p><b>🔒 Security</b>, next to the PWA button, explains who can switch the board in each mode, and shows what this board uses now and which phones can switch it. It also covers what the keys don't: whoever can plug a USB cable into the board can switch it from the terminal and read the WiFi password and keys out of it, and a lost phone keeps its key until you Remove it and upload.</p>

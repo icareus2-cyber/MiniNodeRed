@@ -104,7 +104,10 @@ const phoneSwitchCode = (outs, sinks, keys) => ({
     '  for (int i = 0; i < 10; i++) s += String(i ? "," : "") + (sw[i] ? "1" : "0");\n' +
     '  return s + "]}";\n' +
     "}",
-  setup: "",
+  setup:
+    '// Outputs set to "At restart: as it was" (their part, in PERIPHERAL DEVICES) start as\n' +
+    "// they were before the restart, update or power cut, and the phone shows it.\n" +
+    outs.map(({ node }, i) => `sw[${i}] = keptOn("${node.name}");`).join("\n"),
   message:
     '// From the phone: {"n":1,"on":1,"k":"…"} a switch or toggle, {"n":1,"press":1,"k":"…"}\n' +
     '// a push button (1 pressed, 0 released), {"get":1,"k":"…"} when the panel opens.\n' +
