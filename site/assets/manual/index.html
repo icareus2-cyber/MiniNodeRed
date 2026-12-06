@@ -412,7 +412,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li>If the phone can't open the <code>.local</code> name (some Android phones), use the board's IP address: the board prints <code>Web page: http://192.168…</code> on USB serial, and your router lists it. Give the board a fixed IP in the router.</li>
     <li>Browser menu › <b>Add to Home screen</b> keeps it on the phone.</li>
   </ol>
-  <div class="warn">Anyone on your WiFi can see the page and the relays' state, but only phones that scanned the QR code (the key) can switch them. Keep the WiFi password private.</div>
+  <div class="warn">Anyone on your WiFi can see the page and the relays' state, but only phones that scanned their QR code (the key) can switch them. The page is plain <code>http://</code>, so the key crosses your WiFi unencrypted: your WiFi password is the wall. Keep it private, and use a guest WiFi for visitors.</div>
   <h3 id="qrkey">One QR code per phone: each is a key <small>(new)</small></h3>
   <p>Every phone you list in the PWA button's window gets its own random <b>access key</b> and its own QR code. The board's firmware lists the keys, and the board ignores every command without one of them. The QR code also carries the broker password (HiveMQ Cloud), so family phones just scan it: nothing to type, no PIN to remember.</p>
   <ul>
@@ -424,7 +424,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   </ul>
   <h3 id="deviceids">One Device ID per board <small>(new)</small></h3>
   <p>The PWA button gives every board its own Device ID and keeps it under your login (the <b>Account</b> window, round badge at the bottom left, lists them under <b>My boards</b>). If the Device tab still shows the ID of another of your boards, the button offers a new one, and it asks before moving an ID from one board to another, so one phone never switches two boards. Another account on the server can never use your IDs. Guests keep theirs in the browser.</p>
-  <p><b>🔒 Security</b>, next to the PWA button, explains who can switch the board in each mode and shows what this board uses now.</p>
+  <p><b>🔒 Security</b>, next to the PWA button, explains who can switch the board in each mode, and shows what this board uses now and which phones can switch it. It also covers what the keys don't: whoever can plug a USB cable into the board can switch it from the terminal and read the WiFi password and keys out of it, and a lost phone keeps its key until you Remove it and upload.</p>
   <h3>By hand: example #56</h3>
   <h3>1 · Prepare the board</h3>
   <ol class="steps">

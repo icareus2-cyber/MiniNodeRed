@@ -843,10 +843,25 @@ function phoneSecurityNow() {
     text: `This board: broker ${host || "(not set)"} with ${$("username").value.trim() ? "a login" : "no login"} on port ${$("mqttPort").value} (Device ID ${id}), and ${phoneKeysOf(code).length ? `${phoneKeysOf(code).length} phone key${phoneKeysOf(code).length > 1 ? "s" : ""}: only those phones can switch it` : "no access key yet: press the PWA button again to add one"}.`,
   };
 }
-function phoneSecurity() {
+// The phones with a key for this board: their names under the account, else
+// "Phone N" for keys set up elsewhere (the flow shared, or set up as a guest).
+async function phoneSecurityPhones() {
+  const keys = phoneKeysOf(phoneLogicNodes().code);
+  if (!keys.length) return [];
+  const own = flow.id && (await myDeviceIds()).find((d) => d.flowId === flow.id && d.chip === phoneChip());
+  const named = new Map((own?.phones || []).map((p) => [p.key, p.name]));
+  return keys.map((k, i) => named.get(k) || `Phone ${i + 1} (not under your login yet: press the PWA button)`);
+}
+async function phoneSecurity() {
   const box = el("div", "phone-security");
   const now = phoneSecurityNow();
   box.append(el("p", now.risky ? "now risky" : "now", now.text));
+  const phones = await phoneSecurityPhones();
+  if (phones.length) {
+    const list = el("ul", "now-phones");
+    for (const n of phones) list.append(el("li", "", n));
+    box.append(el("p", "muted", "Phones that can switch it:"), list);
+  }
   const section = (title, items) => {
     box.append(el("h3", "", title));
     const ul = el("ul");
@@ -871,7 +886,9 @@ function phoneSecurity() {
     "Each phone gets its own random access key, in the board's firmware (the list of phones) and in that phone's QR code. The board ignores every command without a key on its list, so a phone needs its QR code, not just the address or the Device ID.",
     "The QR code also carries the broker password (HiveMQ Cloud), so phones just scan it: nothing to type. Anyone who scans a code, or gets a photo of it, can switch the board: scan each code on its own phone only.",
     "Only you see them: Microflow shows the codes behind your login and keeps them under your account (Account → My boards → 📱 QR). A link copied from a phone's ⚙ Setup has no key and no password.",
-    "To lock one phone out (lost, sold, or a visitor's): press the PWA button, Remove that phone, and upload. The other phones keep working with their codes. Sharing the flow shares its keys too: remove and re-add the phones after.",
+    "The phone keeps its key in the panel's link and storage: a phone that is lost, sold or given away still has it. Don't send the link in a chat or e-mail (it stays there), and clear the browser's data on a phone you give away.",
+    "To lock one phone out (lost, sold, or a visitor's): press the PWA button, Remove that phone, and upload. The other phones keep working with their codes. Nothing changes until the upload: the board only knows the keys it was built with.",
+    "Sharing or exporting the flow shares its keys too (they are in its code): remove and re-add the phones after, then upload.",
     "⚙ Setup on each phone can be locked with a PIN, so nobody changes the broker or the names on it.",
   ]);
   section("Device IDs: one per board", [
@@ -881,6 +898,12 @@ function phoneSecurity() {
   section("Your WiFi only", [
     "The board serves the panel itself at http://<Device ID>.local/ (or its IP address). Nothing leaves your home network.",
     "Anyone on your WiFi can see the page and the relays' state, but only phones with the key can switch them. Use WPA2 or WPA3, and a guest WiFi for visitors.",
+    "The page is plain http:// (a board can't have a certificate): the key crosses your WiFi unencrypted, so someone who has joined your WiFi and listens could copy it. Your WiFi password is the wall: keep it private, and change it (then re-upload with the new one) if someone you don't trust had it.",
+    "If a phone can't open the .local name (some Android phones), it opens the board's IP address instead: give the board a fixed IP in the router, so the address and the phones' links keep working.",
+  ]);
+  section("The USB cable", [
+    "Whoever can plug into the board can switch it from Microflow's terminal (relay 1 on) and upload other firmware: keys don't apply there. Keep the board where strangers can't reach it.",
+    "The firmware holds your WiFi password and the phones' keys: someone with the board in hand could read them out. Change the WiFi password and the keys (Remove and re-add the phones) if a board goes missing.",
   ]);
   section("Relays on mains voltage", [
     "Use your WiFi only, or HiveMQ Cloud with an ESP32: never a public broker.",
