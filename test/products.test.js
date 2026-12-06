@@ -79,3 +79,43 @@ for (const n of [1, 2, 4, 8]) {
     }
   });
 }
+
+// Freenove ESP32-S3 WROOM CAM · 4 inputs, 4 outputs, camera: the terminal sets the
+// outputs, the inputs read closed on 0 V, the page's state follows, and the camera
+// only takes a picture when asked (io snap, or the page's POST api/snap).
+test("Freenove S3 CAM · 4 in, 4 out: outputs, inputs and pictures on request", async () => {
+  const { FlowRuntime } = require("../lib/runtime");
+  const p = products.find((x) => x.name === "freenove-s3cam-4in-4out");
+  assert.ok(p);
+  assert.equal(p.flow.board, "freenove-s3cam");
+  const outs = p.flow.parts.filter((x) => x.type === "gpio-out").map((x) => x.pins.pin);
+  assert.deepEqual(outs, [14, 21, 41, 42]);
+  assert.equal(p.flow.nodes.find((n) => n.type === "camera").config.live, "off", "still pictures only: no live video page");
+  const said = [];
+  const rt = new FlowRuntime((kind, _m, extra) => kind === "debug" && said.push(String(extra?.payload)));
+  rt.start({ flow: validate(structuredClone(p.flow)), deviceId: "sim", offline: true });
+  try {
+    const levels = () => outs.map((g) => rt.readPin(g));
+    const state = () => JSON.parse(rt.webAll()).io;
+    rt.terminal("io out 2 on");
+    assert.deepEqual(levels(), [0, 1, 0, 0]);
+    rt.terminal("io out all on");
+    rt.terminal("io out 1 toggle");
+    assert.deepEqual(levels(), [0, 1, 1, 1]);
+    rt.terminal("io out 5 on");
+    assert.deepEqual(levels(), [0, 1, 1, 1], "an output it doesn't have: nothing changes");
+    rt.run("i3", "0"); // contact closed: 0 V
+    rt.run("i1", "1");
+    const s = state();
+    assert.deepEqual(s.in, [0, 0, 1, 0]);
+    assert.deepEqual(s.out, [0, 1, 1, 1]);
+    rt.terminal("io snap");
+    assert.match(said.join("\n"), /Picture 1 taken/);
+    // The page: POST api/snap 0 then 1 is one picture.
+    await rt.webPost("snap", "0");
+    await rt.webPost("snap", "1");
+    assert.equal(state().shots, 2);
+  } finally {
+    rt.stop();
+  }
+});

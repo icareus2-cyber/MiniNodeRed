@@ -215,7 +215,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 <section id="build">
   <h2><span class="num">4</span>Build a flow</h2>
   <h3 id="product">Start from a product <small>(new)</small></h3>
-  <p>A <b>product</b> is a complete circuit: a board with its parts already wired, step-by-step wiring and a starter flow. The first ones are <b>ESP8266 NodeMCU + 1-, 2-, 4- or 8-channel relay module</b> (#63–#66).</p>
+  <p>A <b>product</b> is a complete circuit: a board with its parts already wired, step-by-step wiring and a starter flow. The first ones are <b>ESP8266 NodeMCU + 1-, 2-, 4- or 8-channel relay module</b> (#63–#66) and <b>Freenove ESP32-S3 WROOM CAM · 4 inputs, 4 outputs, camera</b> (#67).</p>
   <ol class="steps">
     <li>Open the <b>PRODUCTS</b> tab in the palette (left).</li>
     <li>Open <b>Wiring</b> under a product to see the connections and the safety notes, and wire the circuit.</li>
@@ -486,6 +486,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <tr><td>62</td><td>ESP8266 ↔ ESP32 I2C link test</td><td>Two chips talk over 3 wires, no WiFi: NodeMCU as controller, ESP32 as peripheral at address 8</td></tr>
     <tr><td>63–65</td><td>ESP8266 NodeMCU + 1-, 2- or 4-channel relay module <small>(PRODUCTS tab)</small></td><td>Relays on D1, D2, D5, D6, switched from the terminal or on-screen switches (<a href="#product">see above</a>)</td></tr>
     <tr><td>66</td><td>ESP8266 NodeMCU + 8-channel relay module <small>(PRODUCTS tab)</small></td><td>Relays on D0–D7 (D8 stays free: it stops the board from booting), relays powered by their own 5 V supply</td></tr>
+    <tr><td>67</td><td>Freenove ESP32-S3 WROOM CAM · 4 inputs, 4 outputs, camera <small>(PRODUCTS tab)</small></td><td>Inputs on GPIO 1, 38, 39, 40 (contacts to GND; leave the SD slot empty), outputs on GPIO 14, 21, 41, 42; a page with the inputs, outputs and 📷 Take a picture: the camera takes still pictures only when asked (io snap, POST /api/snap), no video</td></tr>
   </table></div>
   <p>Every node also has a <b>❓ Help example</b> at the bottom of its properties: a small flow you can simulate, then <b>⧉ Copy into my flow</b> or <b>✕ Back to my flow</b>.</p>
 </section>

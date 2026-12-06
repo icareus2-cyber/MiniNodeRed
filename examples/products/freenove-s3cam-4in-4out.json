@@ -1,0 +1,373 @@
+{
+  "title": "Freenove ESP32-S3 WROOM CAM · 4 inputs, 4 outputs, camera",
+  "description": "A Freenove ESP32-S3 WROOM CAM with 4 digital inputs (switches or contacts to GND), 4 digital outputs (3.3 V, for relay modules, LEDs or driver boards) and its camera taking still pictures only when asked: no video. Inputs on GPIO 1, 38, 39, 40 (internal pull-up: a closed contact shows as closed), outputs on GPIO 14, 21, 41, 42 (pins that stay quiet while the board starts). Enter your WiFi in the Device panel and upload over USB. The serial monitor (115200) prints the page address; the page shows the inputs and outputs and has 📷 Take a picture. Terminal: io status, io out 2 on, io out all off, io snap. Pictures: http://<board IP>/camera/cam.jpg (the latest one), or POST /api/snap with 0 then 1. For phones, press 📱 PWA · phone control: each phone gets its own key for the outputs. The camera is set for the OV2640 the kit comes with: for an OV3660 or OV5640, change Sensor in the Camera node.",
+  "wiring": [
+    "The camera module in its socket (it comes fitted; plug or unplug it only with the board unpowered)",
+    "Inputs: a switch or contact from GPIO 1, 38, 39 or 40 to GND (no resistor needed: internal pull-up)",
+    "Leave the micro-SD slot empty: its lines are GPIO 38, 39, 40 (the inputs)",
+    "Outputs: GPIO 14, 21, 41, 42 → the IN pins of a relay module or driver board, or an LED through 330 Ω to GND",
+    "Relay module: its VCC to 5V and GND to GND of the board; choose Active LOW on an output's part if the module switches on with LOW",
+    "Power and upload over USB-C from this PC"
+  ],
+  "safety": "The outputs give 3.3 V and at most about 12 mA: drive relays, motors and lamps through a relay module or a driver board, never directly. Never put more than 3.3 V on an input. If an output's relay switches mains voltage, wire it with the power off and let a qualified person do mains wiring. Anyone on your WiFi can open the page and the pictures: keep the WiFi private, and use the 📱 PWA button (a key per phone) to switch the outputs from phones.",
+  "flow": {
+    "name": "Freenove ESP32-S3 WROOM CAM · 4 inputs, 4 outputs, camera",
+    "board": "freenove-s3cam",
+    "mqtt": false,
+    "nodes": [
+      {
+        "id": "i1",
+        "type": "pin-in",
+        "label": "Input 1 (GPIO 1)",
+        "x": 40,
+        "y": 40,
+        "name": "I1",
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 1,
+          "mode": "change",
+          "startup": "level",
+          "part": "in1"
+        }
+      },
+      {
+        "id": "i2",
+        "type": "pin-in",
+        "label": "Input 2 (GPIO 38)",
+        "x": 40,
+        "y": 130,
+        "name": "I2",
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 38,
+          "mode": "change",
+          "startup": "level",
+          "part": "in2"
+        }
+      },
+      {
+        "id": "i3",
+        "type": "pin-in",
+        "label": "Input 3 (GPIO 39)",
+        "x": 40,
+        "y": 220,
+        "name": "I3",
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 39,
+          "mode": "change",
+          "startup": "level",
+          "part": "in3"
+        }
+      },
+      {
+        "id": "i4",
+        "type": "pin-in",
+        "label": "Input 4 (GPIO 40)",
+        "x": 40,
+        "y": 310,
+        "name": "I4",
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 40,
+          "mode": "change",
+          "startup": "level",
+          "part": "in4"
+        }
+      },
+      {
+        "id": "cmd",
+        "type": "terminal",
+        "label": "Terminal io",
+        "x": 40,
+        "y": 420,
+        "name": "IOCMD",
+        "config": {
+          "command": "io"
+        }
+      },
+      {
+        "id": "snap",
+        "type": "web-in",
+        "label": "Web in snap",
+        "x": 40,
+        "y": 510,
+        "name": "SNAP",
+        "config": {
+          "name": "snap"
+        }
+      },
+      {
+        "id": "io",
+        "type": "arduino",
+        "label": "I/O",
+        "x": 330,
+        "y": 200,
+        "name": "IO",
+        "config": {
+          "vars": "// 4 inputs (a contact to GND: closed reads 1 here) and 4 outputs. The chip keeps\n// the truth; the page and the terminal show it.\nconst int N = 4;\nbool inp[N] = {false};\nbool out[N] = {false};\nunsigned long shots = 0; // pictures taken since the start\n// {\"in\":[0,1,0,0],\"out\":[1,0,0,0],\"shots\":3} for the page (Web out \"io\").\nString ioState() {\n  String s = \"{\\\"in\\\":[\";\n  for (int i = 0; i < N; i++) s += String(i ? \",\" : \"\") + (inp[i] ? \"1\" : \"0\");\n  s += \"],\\\"out\\\":[\";\n  for (int i = 0; i < N; i++) s += String(i ? \",\" : \"\") + (out[i] ? \"1\" : \"0\");\n  return s + \"],\\\"shots\\\":\" + shots + \"}\";\n}\nString ioText() {\n  String s = \"in:\";\n  for (int i = 0; i < N; i++) s += String(\" \") + (i + 1) + (inp[i] ? \" closed\" : \" open\");\n  s += \" · out:\";\n  for (int i = 0; i < N; i++) s += String(\" \") + (i + 1) + (out[i] ? \" ON\" : \" off\");\n  return s + \" · pictures: \" + shots;\n}",
+          "setup": "// Outputs set to \"At restart: as it was\" (their part) start as they were; the others off.\nout[0] = keptOn(\"O1\");\nout[1] = keptOn(\"O2\");\nout[2] = keptOn(\"O3\");\nout[3] = keptOn(\"O4\");\nmessage(\"I/O module ready. Type: io status, io out <1-4|all> <on|off|toggle>, io snap\");",
+          "message": "// The inputs: a contact to GND reads 0 (internal pull-up), so closed = !level.\nif (from == \"I1\") inp[0] = !I1;\nif (from == \"I2\") inp[1] = !I2;\nif (from == \"I3\") inp[2] = !I3;\nif (from == \"I4\") inp[3] = !I4;\nif (from == \"I1\" || from == \"I2\" || from == \"I3\" || from == \"I4\") message(ioText());\n// A picture asked for on the page (POST api/snap 0 then 1): count it.\nif (from == \"SNAP\" && value.toInt() == 1) shots++;\n// The terminal (USB): \"io status\", \"io out 2 on\", \"io out all off\", \"io snap\".\nif (from == \"IOCMD\") {\n  String v = value;\n  v.trim();\n  v.toLowerCase();\n  int sp = v.indexOf(' ');\n  String what = sp < 0 ? v : v.substring(0, sp);\n  String rest = sp < 0 ? \"\" : v.substring(sp + 1);\n  rest.trim();\n  if (what == \"out\") {\n    int sp2 = rest.indexOf(' ');\n    String who = sp2 < 0 ? rest : rest.substring(0, sp2);\n    String how = sp2 < 0 ? \"\" : rest.substring(sp2 + 1);\n    how.trim();\n    int n = who.toInt();\n    bool on = how == \"on\" || how == \"1\";\n    bool off = how == \"off\" || how == \"0\";\n    bool flip = how == \"toggle\";\n    if (!(on || off || flip) || !(who == \"all\" || (n >= 1 && n <= N))) {\n      message(\"Use: io out <1-4|all> <on|off|toggle>\");\n    } else {\n      for (int i = 0; i < N; i++)\n        if (who == \"all\" || i == n - 1) out[i] = flip ? !out[i] : on;\n      message(ioText());\n    }\n  } else if (what == \"snap\") {\n    CAM = 0; // the camera takes a picture on 0 → 1\n    CAM = 1;\n    shots++;\n    message(String(\"Picture \") + shots + \" taken: http://<board IP>/camera/cam.jpg\");\n  } else if (what == \"status\" || what == \"\") {\n    message(ioText());\n  } else {\n    message(\"Use: io status, io out <1-4|all> <on|off|toggle>, io snap\");\n  }\n}\n// The outputs (Output pin nodes O1–O4) and the page's state.\nO1 = out[0];\nO2 = out[1];\nO3 = out[2];\nO4 = out[3];\nIOSTATE = ioState();",
+          "loop": "",
+          "error": ""
+        }
+      },
+      {
+        "id": "o1",
+        "type": "pin-out",
+        "label": "Output 1 (GPIO 14)",
+        "x": 620,
+        "y": 40,
+        "name": "O1",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 14,
+          "mode": "level",
+          "part": "out1"
+        }
+      },
+      {
+        "id": "o2",
+        "type": "pin-out",
+        "label": "Output 2 (GPIO 21)",
+        "x": 620,
+        "y": 130,
+        "name": "O2",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 21,
+          "mode": "level",
+          "part": "out2"
+        }
+      },
+      {
+        "id": "o3",
+        "type": "pin-out",
+        "label": "Output 3 (GPIO 41)",
+        "x": 620,
+        "y": 220,
+        "name": "O3",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 41,
+          "mode": "level",
+          "part": "out3"
+        }
+      },
+      {
+        "id": "o4",
+        "type": "pin-out",
+        "label": "Output 4 (GPIO 42)",
+        "x": 620,
+        "y": 310,
+        "name": "O4",
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 42,
+          "mode": "level",
+          "part": "out4"
+        }
+      },
+      {
+        "id": "state",
+        "type": "web-out",
+        "label": "Web out io",
+        "x": 620,
+        "y": 420,
+        "name": "IOSTATE",
+        "config": {
+          "name": "io"
+        }
+      },
+      {
+        "id": "cam",
+        "type": "camera",
+        "label": "Camera",
+        "x": 620,
+        "y": 510,
+        "name": "CAM",
+        "config": {
+          "sensor": "ov2640",
+          "size": "VGA",
+          "color": "jpeg",
+          "brightness": 0,
+          "contrast": 0,
+          "saturation": 0,
+          "whiteBalance": "auto",
+          "mirror": "no",
+          "flip": "no",
+          "live": "off"
+        }
+      },
+      {
+        "id": "page",
+        "type": "web-page",
+        "label": "Web page",
+        "x": 330,
+        "y": 420,
+        "name": "PAGE",
+        "config": {
+          "path": "/",
+          "html": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Freenove ESP32-S3 · 4 in, 4 out, camera</title>\n<style>\n  :root { --bg: #f3f5f1; --card: #fff; --ink: #1f2a22; --muted: #5d6b61; --on: #2f9e5b; --line: #d5ddd6; }\n  body { margin: 0; font: 16px system-ui, sans-serif; background: var(--bg); color: var(--ink); }\n  header { background: #2f5d46; color: #fff; padding: 14px 16px; }\n  h1 { margin: 0 0 4px; font-size: 19px; }\n  #link { font-size: 13px; opacity: .9; }\n  main { padding: 12px; display: grid; gap: 12px; max-width: 720px; }\n  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }\n  h2 { margin: 0 0 10px; font-size: 15px; color: var(--muted); font-weight: 600; }\n  .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }\n  .io { text-align: center; padding: 10px 4px; border-radius: 10px; background: #eef2ef; font-size: 14px; }\n  .io b { display: block; font-size: 13px; color: var(--muted); font-weight: 500; }\n  .io.on { background: #d7f0df; color: #17643a; }\n  button { font: inherit; padding: 10px 16px; border-radius: 10px; border: 1px solid #2f5d46; background: #2f5d46; color: #fff; }\n  button:disabled { opacity: .5; }\n  img { display: block; width: 100%; margin-top: 10px; border-radius: 8px; background: #dfe5e0; min-height: 120px; }\n  .muted { color: var(--muted); font-size: 13px; }\n</style>\n</head>\n<body>\n<header><h1>Freenove ESP32-S3 · 4 in, 4 out</h1><span id=\"link\">connecting…</span></header>\n<main>\n  <section><h2>INPUTS (closed = contact to GND)</h2><div class=\"row\" id=\"ins\"></div></section>\n  <section><h2>OUTPUTS</h2><div class=\"row\" id=\"outs\"></div>\n    <p class=\"muted\">Switched from the terminal (io out 1 on), or from phones with the 📱 PWA button in Microflow (each phone with its own key).</p></section>\n  <section><h2>CAMERA · still pictures on request</h2>\n    <button id=\"snap\">📷 Take a picture</button> <span class=\"muted\" id=\"shots\"></span>\n    <img id=\"pic\" alt=\"No picture yet: press Take a picture\">\n  </section>\n</main>\n<script>\n// Relative addresses: the same page works on the board and in the simulator.\n//   GET  api          → the Web out values: {\"io\":{\"in\":[…],\"out\":[…],\"shots\":n}}\n//   POST api/snap     → 0 then 1: the camera takes one picture (answered once taken)\n//   GET  camera/cam.jpg → the latest picture\n// The board answers one request at a time: one request of each kind at a time.\nconst $ = (id) => document.getElementById(id);\nconst cells = (box, label) => [1, 2, 3, 4].map((n) => {\n  const d = document.createElement(\"div\");\n  d.className = \"io\";\n  d.innerHTML = \"<b></b><span>–</span>\";\n  d.querySelector(\"b\").textContent = label + \" \" + n;\n  box.appendChild(d);\n  return d;\n});\nconst ins = cells($(\"ins\"), \"In\"), outs = cells($(\"outs\"), \"Out\");\nasync function ask(url, options = {}, ms = 8000) {\n  const stop = new AbortController();\n  const timer = setTimeout(() => stop.abort(), ms);\n  try {\n    const reply = await fetch(url, { cache: \"no-store\", ...options, signal: stop.signal });\n    if (!reply.ok) throw new Error(\"HTTP \" + reply.status);\n    return await reply.json();\n  } finally {\n    clearTimeout(timer);\n  }\n}\nfunction show(values) {\n  const s = values && values.io;\n  if (!s || !s.in) return;\n  s.in.forEach((v, i) => { ins[i].classList.toggle(\"on\", !!v); ins[i].querySelector(\"span\").textContent = v ? \"closed\" : \"open\"; });\n  s.out.forEach((v, i) => { outs[i].classList.toggle(\"on\", !!v); outs[i].querySelector(\"span\").textContent = v ? \"ON\" : \"off\"; });\n  $(\"shots\").textContent = s.shots + \" picture\" + (s.shots === 1 ? \"\" : \"s\") + \" taken\";\n}\nasync function poll() {\n  try {\n    show(await ask(\"api\"));\n    $(\"link\").textContent = \"connected · \" + location.host;\n  } catch (e) {\n    $(\"link\").textContent = \"no answer from the board\";\n  }\n  setTimeout(poll, 1000);\n}\n$(\"snap\").onclick = async () => {\n  $(\"snap\").disabled = true;\n  try {\n    const post = (v) => ask(\"api/snap\", { method: \"POST\", headers: { \"Content-Type\": \"application/json\" }, body: v }, 15000);\n    await post(\"0\");\n    show(await post(\"1\"));\n    $(\"pic\").src = \"camera/cam.jpg?t=\" + Date.now();\n  } catch (e) {\n    $(\"link\").textContent = \"the picture failed: try again\";\n  } finally {\n    $(\"snap\").disabled = false;\n  }\n};\npoll();\n</script>\n</body>\n</html>"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "i1",
+        "to": "io"
+      },
+      {
+        "from": "i2",
+        "to": "io"
+      },
+      {
+        "from": "i3",
+        "to": "io"
+      },
+      {
+        "from": "i4",
+        "to": "io"
+      },
+      {
+        "from": "cmd",
+        "to": "io"
+      },
+      {
+        "from": "snap",
+        "to": "io"
+      },
+      {
+        "from": "snap",
+        "to": "cam"
+      },
+      {
+        "from": "io",
+        "to": "o1"
+      },
+      {
+        "from": "io",
+        "to": "o2"
+      },
+      {
+        "from": "io",
+        "to": "o3"
+      },
+      {
+        "from": "io",
+        "to": "o4"
+      },
+      {
+        "from": "io",
+        "to": "state"
+      },
+      {
+        "from": "io",
+        "to": "cam"
+      }
+    ],
+    "parts": [
+      {
+        "id": "in1",
+        "type": "gpio-in",
+        "name": "Input 1 (GPIO 1)",
+        "pins": {
+          "pin": 1
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "in2",
+        "type": "gpio-in",
+        "name": "Input 2 (GPIO 38)",
+        "pins": {
+          "pin": 38
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "in3",
+        "type": "gpio-in",
+        "name": "Input 3 (GPIO 39)",
+        "pins": {
+          "pin": 39
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "in4",
+        "type": "gpio-in",
+        "name": "Input 4 (GPIO 40)",
+        "pins": {
+          "pin": 40
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "out1",
+        "type": "gpio-out",
+        "name": "Output 1 (GPIO 14)",
+        "pins": {
+          "pin": 14
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "out2",
+        "type": "gpio-out",
+        "name": "Output 2 (GPIO 21)",
+        "pins": {
+          "pin": 21
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "out3",
+        "type": "gpio-out",
+        "name": "Output 3 (GPIO 41)",
+        "pins": {
+          "pin": 41
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "out4",
+        "type": "gpio-out",
+        "name": "Output 4 (GPIO 42)",
+        "pins": {
+          "pin": 42
+        },
+        "config": {
+          "active": "high"
+        }
+      }
+    ]
+  },
+  "tests": []
+}
