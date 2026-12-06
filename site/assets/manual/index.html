@@ -417,10 +417,18 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <p>Every phone you list in the PWA button's window gets its own random <b>access key</b> and its own QR code. The board's firmware lists the keys, and the board ignores every command without one of them. The QR code also carries the broker password (HiveMQ Cloud), so family phones just scan it: nothing to type, no PIN to remember.</p>
   <ul>
     <li><b>Only you see it:</b> Microflow shows the QR codes behind your login, and keeps them under your account: <b>Account › My boards › 📱 QR</b> shows each phone's code again. A link copied from a phone's ⚙ Setup has no key and no password.</li>
-    <li><b>Treat it like a house key:</b> anyone who scans it, or gets a photo of it, can switch the board.</li>
+    <li><b>Treat it like a house key:</b> until its phone has opened it, anyone who scans it, or gets a photo of it, could take its place (see Pairing below).</li>
     <li><b>To lock a phone out</b> (lost, sold, or a visitor's): press the PWA button, <b>Remove</b> that phone, and upload. Only that phone stops working; the others keep their codes.</li>
     <li><b>To add a phone:</b> press the PWA button, <b>＋ Add a phone</b>, upload, and scan its new code.</li>
     <li><b>Public brokers:</b> the key travels in plain sight there, so anyone listening can still switch the board. Use them for tests only.</li>
+  </ul>
+  <h3 id="pairing">Pairing: each code works on one phone <small>(new)</small></h3>
+  <p>The first time a phone opens its QR code, it makes up a secret code of its own and keeps it. The board pairs the phone's key with that code and from then on answers only that phone. A copy or a photo of the QR code, used later on another phone, does nothing. The board keeps the pairings in its flash, through updates and power cuts.</p>
+  <ul>
+    <li><b>Scan each code on its own phone, in front of you:</b> whoever opens a code first owns it. A phone that is refused at once means someone used its code first.</li>
+    <li><b>A phone lost its pairing</b> (browser data cleared, app reinstalled, or the panel opened another way: the <code>.local</code> name and the IP address count as two phones): connect the board over USB and type <code>phone unpair 2</code> (the phone's number in the PWA button's list) in Microflow's terminal or any serial monitor at 115200. The phone pairs again when it opens its code. No upload needed. <code>phone status</code> lists which phones are paired; <code>phone unpair all</code> frees them all.</li>
+    <li><b>A lost or stolen phone:</b> unpairing is not enough (it could pair again): press the PWA button, <b>Remove</b> it, and upload.</li>
+    <li>Pairing works on the board: Microflow and your PC can stay off. In cloud mode the phone needs only micrologiclink.com/pwa and the broker.</li>
   </ul>
   <h3 id="keepstate">Relays through updates and power cuts <small>(new)</small></h3>
   <p>A relay normally starts <b>off</b> whenever the board restarts: after a firmware upload, a reset or a power cut. To keep it as it was, select the relay in PERIPHERAL DEVICES and set <b>At restart</b> to <b>As it was</b> (ESP32 and ESP8266 boards), then upload once.</p>

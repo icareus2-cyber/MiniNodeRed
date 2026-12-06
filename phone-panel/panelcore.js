@@ -103,13 +103,19 @@
     const base = `microflow/${c.device}`;
     return { in: `${base}/pwa/${c.panel}/in`, out: `${base}/pwa/${c.panel}/out`, status: `${base}/status` };
   }
-  // Messages to the board. n counts from 1. k: the board's access key, when it has
-  // one (a board set up by Microflow's 📱 PWA button ignores messages without it).
+  // Messages to the board. n counts from 1. k: the phone's access key, when it has
+  // one (a board set up by Microflow's 📱 PWA button ignores messages without it);
+  // t: this phone's own code, sent with the key (the board pairs the key with the
+  // first phone that uses it, so a copy of the QR code elsewhere does nothing).
   const key = (n) => `S${n}`;
-  const withKey = (m, k) => JSON.stringify(k ? { ...m, k } : m);
-  const switchMessage = (n, on, k = "") => withKey({ key: key(n), n, on: on ? 1 : 0 }, k);
-  const pushMessage = (n, pressed, k = "") => withKey({ key: key(n), n, press: pressed ? 1 : 0 }, k);
-  const getMessage = (k = "") => withKey({ key: "?", get: 1 }, k);
+  const withKey = (m, k, t) => JSON.stringify(k ? { ...m, k, ...(t ? { t } : {}) } : m);
+  const switchMessage = (n, on, k = "", t = "") => withKey({ key: key(n), n, on: on ? 1 : 0 }, k, t);
+  const pushMessage = (n, pressed, k = "", t = "") => withKey({ key: key(n), n, press: pressed ? 1 : 0 }, k, t);
+  const getMessage = (k = "", t = "") => withKey({ key: "?", get: 1 }, k, t);
+  // A phone's own code: 16 letters and digits, made up once and kept on the phone.
+  const PHONE_CODE = /^[a-z0-9]{16}$/;
+  const newPhoneCode = () =>
+    Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join("");
   // What the board sent: { on: [true, false, …] | null, text: "…" | "" }. Plain text
   // (not JSON) is shown as it is.
   function parseState(payload) {
@@ -159,6 +165,8 @@
     switchMessage,
     pushMessage,
     getMessage,
+    PHONE_CODE,
+    newPhoneCode,
     parseState,
     setupLink,
     parseSetupLink,

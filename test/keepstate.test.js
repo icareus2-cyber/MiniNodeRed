@@ -48,3 +48,28 @@ test("without keep: as before (off at boot), keptOn() is false; other boards war
   assert.match(analyze(flowWith("pico", true), "pico").warnings.join(" "), /R1, R2: "At restart: as it was" works on ESP32 and ESP8266/);
   assert.deepEqual(analyze(flowWith("esp8266", true), "esp8266").warnings.filter((w) => /At restart/.test(w)), []);
 });
+
+// Phone pairing (PWA button's switches): phonePair / phoneUnpair / phoneIsPaired.
+const pairFlow = (board) => {
+  const flow = structuredClone(relay2.flow);
+  flow.board = board;
+  const code = flow.nodes.find((n) => n.type === "arduino");
+  code.config.message = 'if (!phonePair(jsonText(value, "k"), jsonText(value, "t"), ",k1,")) return;\n' + code.config.message;
+  return validate(flow);
+};
+const pairSource = (board) => build(pairFlow(board), { board, ssid: "x", password: "y", deviceId: "relay-test", host: "", port: 1883, mqtt: false }).source;
+
+test("pairing: kept in flash (ESP8266 EEPROM after the outputs, ESP32 NVS), RAM elsewhere", () => {
+  const src = pairSource("esp8266");
+  assert.match(src, /#include <EEPROM\.h>/);
+  assert.match(src, /EEPROM\.read\(128\) != 'M' \|\| EEPROM\.read\(129\) != 'P'/);
+  assert.match(src, /bool phonePair\(const String& key, const String& t, const String& keys\)/);
+  assert.match(src, /if \(mfPairKeys\[i\] == key\) return mfPairCodes\[i\] == t;/, "a paired key answers only its phone");
+  assert.match(src, /if \(!isalnum\(\(unsigned char\)t\[j\]\)\) return false;/, "codes are letters and digits only");
+  assert.equal(src.match(/EEPROM\.begin\(/g).length, 1, "one EEPROM buffer");
+  assert.match(pairSource("esp32"), /mfPairPrefs\.begin\("mfpair", false\);/);
+  const pico = pairSource("pico");
+  assert.match(pico, /bool phonePair\(/);
+  assert.doesNotMatch(pico, /EEPROM|Preferences/);
+  assert.match(analyze(pairFlow("pico"), "pico").warnings.join(" "), /Phone pairing: .* only until it restarts/);
+});

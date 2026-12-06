@@ -36,7 +36,7 @@ To update the panel later, deploy the folder again. Raise `VERSION` in `sw.js` s
    - **Setup PIN:** optional. It locks ⚙ Setup so others can't change the panel.
 3. Press **Save and connect**. The panel shows **Broker connected** and **Board …: online** once the board is up.
 4. In the browser menu, choose **Add to Home screen** to install the app.
-5. Optional: **Copy setup link** makes a link that sets up another phone the same way. The link doesn't include the password or the board's access key: those come only with the QR codes Microflow's 📱 PWA button shows (behind its login), one per phone with that phone's own key, so phones that scan them need no typing.
+5. Optional: **Copy setup link** makes a link that sets up another phone the same way. The link doesn't include the password or the board's access key: those come only with the QR codes Microflow's 📱 PWA button shows (behind its login), one per phone with that phone's own key, so phones that scan them need no typing. Each phone also makes up its own code the first time (kept on the phone, sent as `t` with the key, never in a link): the board pairs each key with the first phone that uses it, so a copied QR code doesn't work on another phone (`phone unpair N` in the board's terminal lets a phone pair again).
 
 Settings stay on the phone, in the browser's storage for this site. The MQTT password is stored there too, so use a broker login made only for the panel.
 

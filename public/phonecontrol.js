@@ -63,6 +63,7 @@ function phoneLogicNodes() {
     linkOut && nodes.find((n) => n.type === "link-in" && n.config.link === linkOut.config.link && n.config.link === "phonestate");
   return {
     code,
+    cmd: (code && nodes.find((n) => n.type === "terminal" && n.config?.command === PHONE_CMD && flow.edges.some((e) => e.from === n.id && e.to === code.id))) || null,
     pwa: into("pwa") || null,
     linkOut: linkOut || null,
     linkIn: linkIn || null,
@@ -93,10 +94,23 @@ const PHONE_KEY_OK = /^[a-z0-9]{12,40}$/;
 const newPhoneKey = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(15)), (x) => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join("");
 // sinks: the nodes the state goes to (Link out to the PWA node, or Web out).
-const phoneSwitchCode = (outs, sinks, keys) => ({
+// cmd: the Terminal node ("phone status", "phone unpair 2") wired into it.
+const PHONE_CMD = "phone";
+const phoneSwitchCode = (outs, sinks, keys, cmd = "PHONECMD") => ({
   vars:
     `${PHONE_MARK}\n` +
     `String PANEL_KEYS = ",${keys.join(",")},"; // the phones' access keys, one per phone (Microflow → PWA button, behind its login)\n` +
+    "// Phone n's key (n from 1, as in the PWA button's list), \"\" when there is none.\n" +
+    "String phoneKey(int n) {\n" +
+    "  int at = 0;\n" +
+    "  for (int i = 1; i <= n; i++) {\n" +
+    "    int end = PANEL_KEYS.indexOf(',', at + 1);\n" +
+    "    if (end < 0) return \"\";\n" +
+    "    if (i == n) return PANEL_KEYS.substring(at + 1, end);\n" +
+    "    at = end;\n" +
+    "  }\n" +
+    "  return \"\";\n" +
+    "}\n" +
     "bool sw[10] = {false}; // the panel's switches (on the chip: the truth)\n" +
     '// The state the phone shows: {"on":[1,0,0,…]}\n' +
     "String panelState() {\n" +
@@ -109,12 +123,42 @@ const phoneSwitchCode = (outs, sinks, keys) => ({
     "// they were before the restart, update or power cut, and the phone shows it.\n" +
     outs.map(({ node }, i) => `sw[${i}] = keptOn("${node.name}");`).join("\n"),
   message:
-    '// From the phone: {"n":1,"on":1,"k":"…"} a switch or toggle, {"n":1,"press":1,"k":"…"}\n' +
-    '// a push button (1 pressed, 0 released), {"get":1,"k":"…"} when the panel opens.\n' +
+    `// The terminal (USB): "${PHONE_CMD} status" lists the phones, "${PHONE_CMD} unpair 2" (or all)\n` +
+    "// lets phone 2 pair again: the next phone that opens its QR code link.\n" +
+    `if (from == "${cmd}") {\n` +
+    "  String v = value;\n" +
+    "  v.trim();\n" +
+    "  v.toLowerCase();\n" +
+    "  int sp = v.indexOf(' ');\n" +
+    "  String what = sp < 0 ? v : v.substring(0, sp);\n" +
+    "  String arg = sp < 0 ? \"\" : v.substring(sp + 1);\n" +
+    "  arg.trim();\n" +
+    "  int count = 0;\n" +
+    "  while (phoneKey(count + 1).length() > 0) count++;\n" +
+    "  int n = arg.toInt();\n" +
+    "  if (what == \"unpair\" && arg == \"all\") {\n" +
+    "    for (int i = 1; i <= count; i++) phoneUnpair(phoneKey(i));\n" +
+    "    message(\"All phones unpaired: each pairs again with the next phone that opens its link.\");\n" +
+    "  } else if (what == \"unpair\" && n >= 1 && n <= count) {\n" +
+    "    if (phoneUnpair(phoneKey(n))) message(String(\"Phone \") + n + \" unpaired: it pairs again with the next phone that opens its link.\");\n" +
+    "    else message(String(\"Phone \") + n + \" was not paired.\");\n" +
+    "  } else if (what == \"status\" || what == \"\") {\n" +
+    "    for (int i = 1; i <= count; i++)\n" +
+    "      message(String(\"Phone \") + i + (phoneIsPaired(phoneKey(i)) ? \": paired\" : \": waiting for its phone\"));\n" +
+    "  } else {\n" +
+    `    message(String("Use: ${PHONE_CMD} status, ${PHONE_CMD} unpair <1-") + count + "|all>");\n` +
+    "  }\n" +
+    "  return;\n" +
+    "}\n" +
+    '// From the phone: {"n":1,"on":1,"k":"…","t":"…"} a switch or toggle, {"n":1,"press":1,…}\n' +
+    '// a push button (1 pressed, 0 released), {"get":1,…} when the panel opens.\n' +
     "// Only a phone with its own key (one in PANEL_KEYS): otherwise nothing happens, and\n" +
     "// nothing is sent (the phones with a key keep seeing the real state).\n" +
     'String k = jsonText(value, "k");\n' +
     "if (k.length() < 12 || k.indexOf(',') >= 0 || PANEL_KEYS.indexOf(String(\",\") + k + \",\") < 0) return;\n" +
+    "// Pairing: a key belongs to the first phone that used it (t: the code that phone made\n" +
+    "// up and keeps). A copy of its QR code on another phone does nothing.\n" +
+    'if (!phonePair(k, jsonText(value, "t"), PANEL_KEYS)) return;\n' +
     'int n = (int)jsonNumber(value, "n");\n' +
     "if (n >= 1 && n <= 10) {\n" +
     '  if (jsonHas(value, "on")) sw[n - 1] = jsonNumber(value, "on") != 0;\n' +
@@ -174,6 +218,14 @@ var rows = [], busy = 0;
 var m = /[#&]k=([A-Za-z0-9_-]+)/.exec(location.hash);
 if (m) { localStorage.setItem("mfPanelKey", m[1]); history.replaceState(null, "", location.pathname); }
 var KEY = localStorage.getItem("mfPanelKey") || "";
+// This phone's own code: made up once and kept here; the board pairs the key with it.
+var CODE = localStorage.getItem("mfPhoneCode") || "";
+if (!/^[a-z0-9]{16}$/.test(CODE)) {
+  var r = new Uint8Array(16);
+  crypto.getRandomValues(r);
+  CODE = Array.prototype.map.call(r, function (x) { return "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]; }).join("");
+  localStorage.setItem("mfPhoneCode", CODE);
+}
 var list = document.getElementById("list"), st = document.getElementById("st");
 NAMES.forEach(function (name, i) {
   var b = document.createElement("button");
@@ -197,13 +249,14 @@ function send(msg, b, i) {
   busy++;
   if (b) b.classList.add("wait");
   msg.k = KEY;
+  msg.t = CODE;
   fetch("api/${PHONE_API}", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(msg) })
     .then(function (r) { return r.json(); })
     .then(function (v) {
       show(v);
       // The board ignores a switch without the right key: it stays as it was.
       var s = v && v.${PHONE_API};
-      if (b && (!s || !s.on || !!s.on[i] !== !!msg.on)) return status(false, KEY ? "The board refused: scan its QR code in Microflow again (the key changed?)." : "No access key on this phone: scan the board's QR code in Microflow.");
+      if (b && (!s || !s.on || !!s.on[i] !== !!msg.on)) return status(false, KEY ? "The board refused: this QR code is paired with another phone (or was removed). Ask the owner: phone unpair N in Microflow's terminal, or a new QR code." : "No access key on this phone: scan the board's QR code in Microflow.");
       status(true);
     })
     .catch(function () { status(false); })
@@ -335,7 +388,18 @@ function addPhoneLogic(outs, title, mode, wsUrl = "", keys = []) {
     });
     sinks = [state];
   }
-  Object.assign(code.config, phoneSwitchCode(wired, sinks, keys.length ? keys : [newPhoneKey()]));
+  // The terminal's "phone status" / "phone unpair N" (USB): pairing, without an upload.
+  let cmd = old.cmd;
+  if (!cmd) {
+    const word = chipFlow().nodes.some((n) => n.type === "terminal" && n.config?.command === PHONE_CMD) ? null : PHONE_CMD;
+    if (word) {
+      cmd = make("terminal", "Terminal", 40, y0 + 220, { command: word });
+      cmd.name = phoneName("PHONECMD");
+      flow.edges.push({ from: cmd.id, to: code.id });
+      added.push(cmd.name);
+    }
+  }
+  Object.assign(code.config, phoneSwitchCode(wired, sinks, keys.length ? keys : [newPhoneKey()], cmd?.name || "PHONECMD"));
   // The code's wires: its Output pin nodes and where the state goes, nothing else.
   flow.edges = flow.edges.filter((e) => e.from !== code.id);
   for (const { node } of wired) flow.edges.push({ from: code.id, to: node.id });
@@ -599,7 +663,9 @@ async function phoneControl() {
           phones.splice(i, 1);
           drawPhones();
         };
-        row.append(name, el("span", "muted", p.key ? "has a key" : "new"), drop);
+        const no = el("span", "phone-no", `${i + 1}.`);
+        no.title = `Phone ${i + 1} on the board (terminal: phone unpair ${i + 1})`;
+        row.append(no, name, el("span", "muted", p.key ? "has a key" : "new"), drop);
         return row;
       }),
     );
@@ -747,7 +813,7 @@ const phoneKeyNote = (made) =>
   el(
     "p",
     "pwa-note",
-    `Each phone has its own QR code: it carries that phone's access key${made.login ? " and the broker password" : ""}, so the phone switches the board with nothing to type. Scan each code on its own phone only. The codes stay under your login (Account → My boards → 📱 QR).` +
+    `Each phone has its own QR code: it carries that phone's access key${made.login ? " and the broker password" : ""}, so the phone switches the board with nothing to type. Scan each code on its own phone only: the first phone that opens a code pairs with it, and the board then answers only that phone. The codes stay under your login (Account → My boards → 📱 QR).` +
       (made.newPhones?.length ? ` New: ${made.newPhones.join(", ")} (works after the upload).` : "") +
       (made.goners?.length ? ` Removed: ${made.goners.join(", ")} (locked out after the upload; the other phones keep working).` : ""),
   );
@@ -771,7 +837,8 @@ function phoneInstall(phones, made) {
   const steps = el("ol", "phone-steps");
   const step = (t) => steps.append(el("li", "", t));
   step("Save the flow, then ⬆ Upload it over USB (WiFi and MQTT are ticked; the Device panel has the broker).");
-  step("On each phone, scan its own QR code with the camera: micrologiclink.com/pwa opens, set up for this board, and connects at once.");
+  step("On each phone, scan its own QR code with the camera: micrologiclink.com/pwa opens, set up for this board, and connects at once. That phone is now paired with its code: a copy of the code on another phone does nothing.");
+  step("A phone that lost its pairing (browser data cleared, app reinstalled) pairs again after “phone unpair N” in the terminal (USB, any serial monitor at 115200), N its number above. No upload needed.");
   step("Optional: in ⚙ Setup set a PIN, so nobody else changes the settings on that phone.");
   step("Install it: Android (Chrome) ⋮ → Install app / Add to Home screen; iPhone (Safari) Share → Add to Home Screen.");
   step("To lock one phone out later: press the PWA button again, Remove that phone, and upload. The other phones keep working.");
@@ -790,11 +857,12 @@ function phoneInstallLocal(phones, made) {
     `Save the flow, then ⬆ Upload it over USB. ${made.mqtt ? "WiFi is ticked (MQTT stays on: other parts of this flow use the broker)." : "WiFi is ticked and MQTT is off: the board needs no broker and no internet."}`,
   );
   step("Connect the phone to the same WiFi as the board.");
-  step(`On each phone, scan its own QR code with the camera: http://${made.device.toLowerCase()}.local/ opens the panel, served by the board, and the phone keeps its key.`);
+  step(`On each phone, scan its own QR code with the camera: http://${made.device.toLowerCase()}.local/ opens the panel, served by the board, and the phone keeps its key. It is now paired with its code: a copy on another phone does nothing. Always open it the same way (one Home screen icon): the .local name and the IP address count as two different phones.`);
   step(
     `If the phone can't open the name (some Android phones don't know .local names), open the board's IP address once with the key: http://<IP>${made.path || "/"}#k=… (the end of the link above). The board prints “Web page: http://192.168…” on USB serial when it joins the WiFi, and your router lists it. Give the board a fixed IP in the router.`,
   );
   step("Keep it on the phone: Android (Chrome) ⋮ → Add to Home screen; iPhone (Safari) Share → Add to Home Screen.");
+  step("A phone that lost its pairing (browser data cleared, or opened by IP instead of the name) pairs again after “phone unpair N” in the terminal (USB, any serial monitor at 115200), N its number in the list. No upload needed.");
   step("The switches show the board's real state (it checks every 1.5 s). Anyone on your WiFi can see the page, but only phones with a key can switch. To lock one out: PWA button → Remove → upload.");
   box.append(steps);
   box.append(button("Done", () => $("modal").close(), "primary"));
@@ -825,14 +893,17 @@ const phoneLinkJson = (link) => {
 
 // ── 🔒 Security (next to the PWA button): how phone control is kept safe, and what
 // this board uses now.
+// Does this board's code pair each key with its first phone (built after pairing came)?
+const phonePairing = (code) => /\bphonePair\(/.test(code?.config?.message || "");
 function phoneSecurityNow() {
   const { code, pwa, page } = phoneLogicNodes();
+  const paired = phonePairing(code) ? " Each key works only on the phone that first used it (pairing)." : code ? " No pairing yet: press the PWA button again and upload, so each code works on one phone only." : "";
   const id = $("deviceId").value.trim() || "(not set)";
   if (!code) return { risky: false, text: "This board has no phone control yet: press 📱 PWA · phone control to add it." };
   if (page && !pwa)
     return {
       risky: false,
-      text: `This board: on your WiFi only (Device ID ${id}), with ${phoneKeysOf(code).length ? `${phoneKeysOf(code).length} phone key${phoneKeysOf(code).length > 1 ? "s" : ""}: only those phones can switch it` : "no access key yet: press the PWA button again to add one"}. Nothing goes over the internet.`,
+      text: `This board: on your WiFi only (Device ID ${id}), with ${phoneKeysOf(code).length ? `${phoneKeysOf(code).length} phone key${phoneKeysOf(code).length > 1 ? "s" : ""}: only those phones can switch it` : "no access key yet: press the PWA button again to add one"}. Nothing goes over the internet.${paired}`,
     };
   const host = $("host").value.trim();
   const entry = Object.entries(PHONE_BROKERS).find(([, b]) => !b.login && b.board().host === host);
@@ -843,7 +914,7 @@ function phoneSecurityNow() {
     };
   return {
     risky: false,
-    text: `This board: broker ${host || "(not set)"} with ${$("username").value.trim() ? "a login" : "no login"} on port ${$("mqttPort").value} (Device ID ${id}), and ${phoneKeysOf(code).length ? `${phoneKeysOf(code).length} phone key${phoneKeysOf(code).length > 1 ? "s" : ""}: only those phones can switch it` : "no access key yet: press the PWA button again to add one"}.`,
+    text: `This board: broker ${host || "(not set)"} with ${$("username").value.trim() ? "a login" : "no login"} on port ${$("mqttPort").value} (Device ID ${id}), and ${phoneKeysOf(code).length ? `${phoneKeysOf(code).length} phone key${phoneKeysOf(code).length > 1 ? "s" : ""}: only those phones can switch it` : "no access key yet: press the PWA button again to add one"}.${paired}`,
   };
 }
 // The phones with a key for this board: their names under the account, else
@@ -887,10 +958,19 @@ async function phoneSecurity() {
   box.append(table);
   section("One QR code per phone", [
     "Each phone gets its own random access key, in the board's firmware (the list of phones) and in that phone's QR code. The board ignores every command without a key on its list, so a phone needs its QR code, not just the address or the Device ID.",
-    "The QR code also carries the broker password (HiveMQ Cloud), so phones just scan it: nothing to type. Anyone who scans a code, or gets a photo of it, can switch the board: scan each code on its own phone only.",
+    "The QR code also carries the broker password (HiveMQ Cloud), so phones just scan it: nothing to type.",
+  ]);
+  section("Pairing: each code works on one phone", [
+    "Each phone makes up its own secret code the first time it opens the panel, and keeps it. The board pairs each key with the first phone that uses it (kept in the board's flash, through updates and power cuts) and then answers only that phone. Someone with a copy or a photo of the QR code, used after its phone, gets nothing.",
+    "Whoever opens a code first owns it: scan each code on its own phone, in front of you. If a phone is refused right away, someone else used its code first: unpair it and scan again.",
+    "A phone loses its pairing when its browser data is cleared, the app is reinstalled, or it opens the panel another way (the .local name and the IP address count as two phones). Then: phone unpair N in the terminal (USB, any serial monitor at 115200; N is its number in the PWA button's list), and the phone pairs again when it opens its code. phone status lists which phones are paired.",
+    "Pairing works on the board itself: Microflow and this PC don't need to be on, in either mode.",
+    "It does not hide the key and the code on the way: on a public broker, or to someone listening on your WiFi (plain http), both can be copied.",
+  ]);
+  section("Your codes, and lost phones", [
     "Only you see them: Microflow shows the codes behind your login and keeps them under your account (Account → My boards → 📱 QR). A link copied from a phone's ⚙ Setup has no key and no password.",
     "The phone keeps its key in the panel's link and storage: a phone that is lost, sold or given away still has it. Don't send the link in a chat or e-mail (it stays there), and clear the browser's data on a phone you give away.",
-    "To lock one phone out (lost, sold, or a visitor's): press the PWA button, Remove that phone, and upload. The other phones keep working with their codes. Nothing changes until the upload: the board only knows the keys it was built with.",
+    "To lock one phone out (lost, sold, or a visitor's): press the PWA button, Remove that phone, and upload. The other phones keep working with their codes. Nothing changes until the upload: the board only knows the keys it was built with. (phone unpair alone doesn't lock a lost phone out: it could pair again.)",
     "Sharing or exporting the flow shares its keys too (they are in its code): remove and re-add the phones after, then upload.",
     "⚙ Setup on each phone can be locked with a PIN, so nobody changes the broker or the names on it.",
   ]);

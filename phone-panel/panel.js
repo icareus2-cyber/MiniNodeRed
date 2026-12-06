@@ -15,6 +15,13 @@
     }
   };
   let cfg = P.normalize(load() || {});
+  // This phone's own code (not in the settings or any link): the board pairs the
+  // access key with it the first time, and then answers only this phone.
+  const CODE = (() => {
+    let c = localStorage.getItem("mfPhoneCode") || "";
+    if (!P.PHONE_CODE.test(c)) localStorage.setItem("mfPhoneCode", (c = P.newPhoneCode()));
+    return c;
+  })();
   let client = null;
   let brokerUp = false;
   let boardOnline = null; // true / false / null (not known)
@@ -125,19 +132,19 @@
       toast(
         boardOnline === false
           ? `Board ${cfg.device} is offline.`
-          : `Board ${cfg.device} did not answer.${cfg.key ? " If it was set up again, scan its new QR code in Microflow." : " This phone has no access key: scan the board's QR code in Microflow."}`,
+          : `Board ${cfg.device} did not answer.${cfg.key ? " Its QR code may be paired with another phone, or removed: ask the owner (phone unpair N in Microflow's terminal, or a new QR code)." : " This phone has no access key: scan the board's QR code in Microflow."}`,
       );
     }, ANSWER_MS);
   }
   function flip(i) {
     const on = !(wanted[i] !== undefined ? wanted[i] : confirmed[i]);
-    if (!send(P.switchMessage(i + 1, on, cfg.key))) return;
+    if (!send(P.switchMessage(i + 1, on, cfg.key, CODE))) return;
     wanted[i] = on;
     paint();
     waitFor(i);
   }
   function press(i, pressed) {
-    if (!send(P.pushMessage(i + 1, pressed, cfg.key))) return;
+    if (!send(P.pushMessage(i + 1, pressed, cfg.key, CODE))) return;
     wanted[i] = pressed;
     paint();
     waitFor(i);
@@ -188,7 +195,7 @@
       brokerUp = true;
       showStatus();
       client.subscribe([t.out, t.status]);
-      client.publish(t.in, P.getMessage(cfg.key)); // the board answers with its state
+      client.publish(t.in, P.getMessage(cfg.key, CODE)); // the board answers with its state
     });
     client.on("reconnect", () => showStatus("Reconnecting…"));
     client.on("offline", () => {
@@ -203,7 +210,7 @@
       if (topic === t.status) {
         boardOnline = String(payload) === "online";
         showStatus();
-        if (boardOnline) client.publish(t.in, P.getMessage(cfg.key));
+        if (boardOnline) client.publish(t.in, P.getMessage(cfg.key, CODE));
       } else if (topic === t.out) fromBoard(payload);
     });
   }

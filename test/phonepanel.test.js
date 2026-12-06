@@ -143,3 +143,20 @@ test("access key: in every message; Microflow's QR link brings it and the passwo
   assert.equal(back.key, "");
   assert.equal(back.pass, "");
 });
+
+// Pairing: each phone sends its own code (t) with the key; the board pairs the key
+// with the first phone that uses it. The code is made on the phone, never in a link.
+test("phone code: sent with the key, made on the phone, not in any link", () => {
+  assert.equal(P.switchMessage(2, true, "k3y", "code1234"), '{"key":"S2","n":2,"on":1,"k":"k3y","t":"code1234"}');
+  assert.equal(P.getMessage("k3y", "code1234"), '{"key":"?","get":1,"k":"k3y","t":"code1234"}');
+  assert.equal(P.pushMessage(1, true, "", "code1234"), '{"key":"S1","n":1,"press":1}', "no key: no code either");
+  const a = P.newPhoneCode(), b = P.newPhoneCode();
+  assert.match(a, P.PHONE_CODE);
+  assert.notEqual(a, b);
+  const link = P.setupLink(P.normalize({ device: "d1", key: "abc" }), "https://micrologiclink.com/pwa/");
+  assert.doesNotMatch(Buffer.from(link.split("=")[1], "base64").toString(), /"t"|code/i);
+  // The board's own page (local mode) makes and sends one too.
+  const src = fs.readFileSync(path.join(__dirname, "../public/phonecontrol.js"), "utf8");
+  assert.match(src, /localStorage\.getItem\("mfPhoneCode"\)/);
+  assert.match(src, /msg\.t = CODE;/);
+});
