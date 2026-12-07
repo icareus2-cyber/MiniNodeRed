@@ -5,6 +5,9 @@
 //   phone → board   microflow/<device>/pwa/<panel>/in    {"key":"S1","n":1,"on":1}
 //   board → phone   microflow/<device>/pwa/<panel>/out   {"on":[1,0,…],"text":"…"} (retained)
 //   board status    microflow/<device>/status            online / offline (retained)
+//   board → phone   microflow/<device>/pwa/<panel>/pic   a JPEG in parts (binary, not retained; pictureParts): the
+//                   picture a paired phone asked for with {"key":"?","snap":1,…}; boards
+//                   with a camera report "shots" (📷 requests heard) and "nopic" (no picture) in their state
 (function (root) {
   const MAX_CONTROLS = 10;
   const STYLES = {
@@ -101,7 +104,12 @@
   }
   function topics(c) {
     const base = `microflow/${c.device}`;
-    return { in: `${base}/pwa/${c.panel}/in`, out: `${base}/pwa/${c.panel}/out`, status: `${base}/status` };
+    return {
+      in: `${base}/pwa/${c.panel}/in`,
+      out: `${base}/pwa/${c.panel}/out`,
+      pic: `${base}/pwa/${c.panel}/pic`,
+      status: `${base}/status`,
+    };
   }
   // Messages to the board. n counts from 1. k: the phone's access key, when it has
   // one (a board set up by Microflow's 📱 PWA button ignores messages without it);
@@ -112,21 +120,71 @@
   const switchMessage = (n, on, k = "", t = "") => withKey({ key: key(n), n, on: on ? 1 : 0 }, k, t);
   const pushMessage = (n, pressed, k = "", t = "") => withKey({ key: key(n), n, press: pressed ? 1 : 0 }, k, t);
   const getMessage = (k = "", t = "") => withKey({ key: "?", get: 1 }, k, t);
+  // 📷: the board's camera takes a picture and sends it on the pic topic.
+  const snapMessage = (k = "", t = "") => withKey({ key: "?", snap: 1 }, k, t);
+  // A picture (the JPEG's bytes) as an address an <img> shows (data:, which the
+  // panel's security rules allow); null when it is not a JPEG (a board) or a PNG (the
+  // PC simulator or a Linux board, lib/runtime.js cameraPublish).
+  function pictureUrl(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+    const png = b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+    if (!png && (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8)) return null;
+    let text = "";
+    for (let i = 0; i < b.length; i += 0x8000) text += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    const b64 = typeof btoa === "function" ? btoa(text) : Buffer.from(b).toString("base64");
+    return (png ? "data:image/png;base64," : "data:image/jpeg;base64,") + b64;
+  }
+  // The board sends a picture in parts (lib/camerafw.js mfPicPump): each message is
+  // "MF", shot (0-255), part and parts (2 bytes each, high first), then that part of
+  // the JPEG. A whole JPEG in one message (older boards) also works. pictureParts()
+  // returns add(bytes) → { jpg: the whole JPEG once complete, else null, got, parts }.
+  function pictureParts() {
+    let shot = -1;
+    let pieces = [];
+    let got = 0;
+    return function add(bytes) {
+      const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+      if (b.length >= 2 && b[0] === 0xff && b[1] === 0xd8) return { jpg: b, got: 1, parts: 1 };
+      if (b.length >= 4 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return { jpg: b, got: 1, parts: 1 };
+      if (b.length < 7 || b[0] !== 0x4d || b[1] !== 0x46) return { jpg: null, got: 0, parts: 0 };
+      const part = (b[3] << 8) | b[4];
+      const parts = (b[5] << 8) | b[6];
+      if (!parts || part >= parts) return { jpg: null, got: 0, parts: 0 };
+      if (b[2] !== shot || pieces.length !== parts) {
+        shot = b[2]; // a new picture: an unfinished one is dropped
+        pieces = new Array(parts).fill(null);
+        got = 0;
+      }
+      if (!pieces[part]) got++;
+      pieces[part] = b.subarray(7);
+      if (got < parts) return { jpg: null, got, parts };
+      const jpg = new Uint8Array(pieces.reduce((n, p) => n + p.length, 0));
+      let at = 0;
+      for (const p of pieces) jpg.set(p, at), (at += p.length);
+      shot = -1;
+      pieces = [];
+      got = 0;
+      return { jpg, got: parts, parts };
+    };
+  }
   // A phone's own code: 16 letters and digits, made up once and kept on the phone.
   const PHONE_CODE = /^[a-z0-9]{16}$/;
   const newPhoneCode = () =>
     Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join("");
-  // What the board sent: { on: [true, false, …] | null, text: "…" | "" }. Plain text
-  // (not JSON) is shown as it is.
+  // What the board sent: { on: [true, false, …] | null, text: "…" | "", shots: n | null
+  // (📷 requests the board heard: a board with a camera; null without one), nopic: n
+  // (of those, how many gave no picture to send) }. Plain text (not JSON) is shown as it is.
   function parseState(payload) {
     const t = String(payload ?? "");
     let j = null;
     try {
       j = JSON.parse(t);
     } catch {}
-    if (!j || typeof j !== "object" || Array.isArray(j)) return { on: null, text: t.slice(0, 200) };
+    if (!j || typeof j !== "object" || Array.isArray(j)) return { on: null, text: t.slice(0, 200), shots: null, nopic: 0 };
     const on = Array.isArray(j.on) ? j.on.slice(0, MAX_CONTROLS).map((v) => v === true || Number(v) === 1) : null;
-    return { on, text: typeof j.text === "string" ? j.text.slice(0, 200) : "" };
+    const shots = Number.isFinite(j.shots) && j.shots >= 0 ? Math.floor(j.shots) : null;
+    const nopic = Number.isFinite(j.nopic) && j.nopic >= 0 ? Math.floor(j.nopic) : 0;
+    return { on, text: typeof j.text === "string" ? j.text.slice(0, 200) : "", shots, nopic };
   }
   // A link that sets up another phone (#setup=<base64url JSON>): everything but the
   // password and the access key. Only Microflow's QR code (behind its login) carries
@@ -165,6 +223,9 @@
     switchMessage,
     pushMessage,
     getMessage,
+    snapMessage,
+    pictureUrl,
+    pictureParts,
     PHONE_CODE,
     newPhoneCode,
     parseState,

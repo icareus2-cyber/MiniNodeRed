@@ -95,8 +95,11 @@ const newPhoneKey = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(15)), (x) => "abcdefghijkmnpqrstuvwxyz23456789"[x % 32]).join("");
 // sinks: the nodes the state goes to (Link out to the PWA node, or Web out).
 // cmd: the Terminal node ("phone status", "phone unpair 2") wired into it.
+// cam: the flow's Camera node: a paired phone's {"snap":1} takes a picture. panel: the
+// PWA node's id (cloud mode): the picture then goes to the phone over MQTT, on
+// microflow/<device>/pwa/<panel>/pic (local mode: the phone loads camera/<id>.jpg).
 const PHONE_CMD = "phone";
-const phoneSwitchCode = (outs, sinks, keys, cmd = "PHONECMD") => ({
+const phoneSwitchCode = (outs, sinks, keys, cmd = "PHONECMD", cam = null, panel = null) => ({
   vars:
     `${PHONE_MARK}\n` +
     `String PANEL_KEYS = ",${keys.join(",")},"; // the phones' access keys, one per phone (Microflow → PWA button, behind its login)\n` +
@@ -112,11 +115,15 @@ const phoneSwitchCode = (outs, sinks, keys, cmd = "PHONECMD") => ({
     "  return \"\";\n" +
     "}\n" +
     "bool sw[10] = {false}; // the panel's switches (on the chip: the truth)\n" +
-    '// The state the phone shows: {"on":[1,0,0,…]}\n' +
+    (cam ? "unsigned long phoneShots = 0; // 📷 requests heard (the phone's confirmation)\n" : "") +
+    (cam && panel ? "unsigned long phoneNoPics = 0; // of those, how many gave no picture to send\n" : "") +
+    `// The state the phone shows: {"on":[1,0,0,…]${cam ? ',"shots":n' + (panel ? ',"nopic":n' : "") : ""}}\n` +
     "String panelState() {\n" +
     '  String s = "{\\"on\\":[";\n' +
     '  for (int i = 0; i < 10; i++) s += String(i ? "," : "") + (sw[i] ? "1" : "0");\n' +
-    '  return s + "]}";\n' +
+    (cam
+      ? '  return s + "],\\"shots\\":" + String(phoneShots)' + (panel ? ' + ",\\"nopic\\":" + String(phoneNoPics)' : "") + ' + "}";\n'
+      : '  return s + "]}";\n') +
     "}",
   setup:
     '// Outputs set to "At restart: as it was" (their part, in PERIPHERAL DEVICES) start as\n' +
@@ -159,6 +166,17 @@ const phoneSwitchCode = (outs, sinks, keys, cmd = "PHONECMD") => ({
     "// Pairing: a key belongs to the first phone that used it (t: the code that phone made\n" +
     "// up and keeps). A copy of its QR code on another phone does nothing.\n" +
     'if (!phonePair(k, jsonText(value, "t"), PANEL_KEYS)) return;\n' +
+    (cam
+      ? '// 📷 on the phone: {"snap":1}. The camera takes a picture on 0 → 1; the phone\n' +
+        (panel ? "// then gets it over MQTT (not kept by the broker).\n" : `// then loads camera/${cam.id}.jpg.\n`) +
+        'if (jsonNumber(value, "snap") == 1) {\n' +
+        `  ${cam.name} = 0;\n` +
+        `  ${cam.name} = 1;\n` +
+        "  phoneShots++;\n" +
+        // No picture (the camera gave none, or no memory to send it): the phone says so.
+        (panel ? `  if (!cameraPublish("pwa/${panel}/pic")) phoneNoPics++;\n` : "") +
+        "}\n"
+      : "") +
     'int n = (int)jsonNumber(value, "n");\n' +
     "if (n >= 1 && n <= 10) {\n" +
     '  if (jsonHas(value, "on")) sw[n - 1] = jsonNumber(value, "on") != 0;\n' +
@@ -172,10 +190,60 @@ const phoneSwitchCode = (outs, sinks, keys, cmd = "PHONECMD") => ({
   error: "",
 });
 
+// ? after a field's name: shows or hides its help (inside the label, so it hides with
+// it). A span, not a button: a button in a label would become what the label clicks.
+function phoneHelpQ(label, input, help) {
+  const q = el("span", "help-q", "?");
+  q.setAttribute("role", "button");
+  q.tabIndex = 0;
+  q.title = "Help";
+  q.setAttribute("aria-expanded", "false");
+  help.hidden = true;
+  const flip = (e) => {
+    e.preventDefault(); // not the label's click (it would focus the field)
+    help.hidden = !help.hidden;
+    q.setAttribute("aria-expanded", String(!help.hidden));
+  };
+  q.onclick = flip;
+  q.onkeydown = (e) => (e.key === "Enter" || e.key === " ") && flip(e);
+  label.insertBefore(q, input);
+  label.append(help);
+  return q;
+}
+// Where HiveMQ Cloud's cluster address and login come from (also in the phone app's
+// ⚙ Setup, phone-panel/index.html).
+function phoneClusterHelp() {
+  const box = el("div", "help-box");
+  const steps = el("ol");
+  for (const s of [
+    "Sign in at console.hivemq.cloud (a Google login is fine).",
+    "Open your cluster (Manage Cluster). No cluster yet: create one on the free Serverless plan.",
+    "On its Overview page, copy the Cluster URL, e.g. abc123def456.s1.eu.hivemq.cloud.",
+    "Paste it here without https:// and without a port number.",
+  ])
+    steps.append(el("li", "", s));
+  const link = Object.assign(el("a", "", "Open console.hivemq.cloud"), {
+    href: "https://console.hivemq.cloud/",
+    target: "_blank",
+    rel: "noopener",
+  });
+  box.append(
+    steps,
+    el(
+      "p",
+      "",
+      "Username and password are not your Google login: create them in the cluster's Access Management (Credentials), with Publish and Subscribe. The board and the phones use them.",
+    ),
+    link,
+  );
+  return box;
+}
+
 // The panel the board serves itself (local mode): switches that POST to /api/phone
 // and read {"phone":{"on":[…]}} from /api. Relative addresses: it also works in the
 // simulator (/sim/ on this PC).
-function phoneLocalPage(title, names) {
+// camera: the picture's address (camera/<id>.jpg), or "" when the flow has no camera.
+function phoneLocalPage(title, names, camera = "") {
   const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   // In a <script>: JSON, with < escaped so a name cannot end the script.
   const js = (v) => JSON.stringify(v).replace(/</g, "\\u003c");
@@ -205,11 +273,22 @@ main { padding: 12px; display: grid; gap: 10px; }
 .on .knob::after { left: 25px; }
 .wait { opacity: .55; }
 footer { padding: 4px 16px 20px; font-size: 12px; color: #5d6b61; }
+.cam { margin: 0 12px; padding: 14px 16px; border: 1px solid #cdd8cf; border-radius: 12px; background: #fff; display: grid; gap: 10px; }
+.cam button { padding: 12px; border: 0; border-radius: 10px; background: #2f5d46; color: #fff; font: inherit; }
+.cam button:disabled { opacity: .55; }
+.cam img { width: 100%; border-radius: 8px; background: #dfe5e0; }
+.cam img:not([src]) { display: none; }
+.cam small { color: #5d6b61; }
 </style>
 </head>
 <body>
 <header><h1>${esc(title)}</h1><span id="st">Connecting…</span></header>
-<main id="list"></main>
+<main id="list"></main>${
+    camera
+      ? `
+<div class="cam"><button id="snap">📷 Take a picture</button><small id="shots">No picture yet</small><img id="pic" alt="The latest picture"></div>`
+      : ""
+  }
 <footer>On this WiFi only, no internet needed. Add to Home screen to keep it as an app.</footer>
 <script>
 var NAMES = ${js(names)};
@@ -269,7 +348,42 @@ function poll() {
     .then(function (v) { show(v); status(true); })
     .catch(function () { status(false); });
 }
-if (!KEY) status(false, "No access key on this phone: scan the board's QR code in Microflow.");
+${
+    camera
+      ? `// 📷: asks the board for a picture (a paired phone only), then shows it.
+var CAMERA = ${js(camera)};
+var snap = document.getElementById("snap");
+var shots = -1; // the board's count before this picture
+snap.onclick = function () {
+  snap.disabled = true;
+  busy++;
+  fetch("api", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (v) {
+    var s = v && v.${PHONE_API};
+    shots = s && s.shots !== undefined ? s.shots : -1;
+  }).catch(function () {}).then(take);
+};
+function take() {
+  fetch("api/${PHONE_API}", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ snap: 1, k: KEY, t: CODE }) })
+    .then(function (r) { return r.json(); })
+    .then(function (v) {
+      var s = v && v.${PHONE_API};
+      // A phone without its paired key: the board ignores it (the count stays).
+      if (!s || s.shots === undefined || s.shots <= shots) return status(false, KEY ? "The board refused: this QR code is paired with another phone (or was removed)." : "No access key on this phone: scan the board's QR code in Microflow.");
+      show(v);
+      // Said once the picture has loaded; none from the camera: the phone says so.
+      var pic = document.getElementById("pic"), said = document.getElementById("shots");
+      said.textContent = "Taking a picture…";
+      pic.onload = function () { said.textContent = "Picture of " + new Date().toLocaleTimeString(); };
+      pic.onerror = function () { said.textContent = "No picture: the camera did not take one. Tap 📷 again."; };
+      pic.src = CAMERA + "?t=" + Date.now();
+      status(true);
+    })
+    .catch(function () { status(false, "The picture failed: try again."); })
+    .then(function () { busy--; snap.disabled = false; });
+}
+`
+      : ""
+  }if (!KEY) status(false, "No access key on this phone: scan the board's QR code in Microflow.");
 send({ get: 1 });
 setInterval(poll, 1500);
 </script>
@@ -281,8 +395,9 @@ setInterval(poll, 1500);
 // Adds or updates the phone program for these parts (one undo step). mode: "cloud"
 // (PWA node, through a broker) or "local" (the board's own web page). The other
 // mode's nodes are removed. Returns the PWA node (cloud: its id is the panel id in
-// the topics) and what was added and removed.
-function addPhoneLogic(outs, title, mode, wsUrl = "", keys = []) {
+// the topics) and what was added and removed. panelId: the id the PWA node gets (the
+// board's phones' QR codes carry it), unless another node of the flow has it.
+function addPhoneLogic(outs, title, mode, wsUrl = "", keys = [], panelId = null) {
   remember("phone control (PWA)");
   const make = (type, label, x, y, config = {}) => {
     const c = catalog[type];
@@ -330,6 +445,7 @@ function addPhoneLogic(outs, title, mode, wsUrl = "", keys = []) {
   let pwa = null;
   let sinks;
   let pagePath = null;
+  let camera = null; // the Camera node the phone's 📷 uses
   if (mode === "local") {
     drop(old.pwa, old.linkOut, old.linkIn);
     let webIn = old.webIn;
@@ -354,7 +470,12 @@ function addPhoneLogic(outs, title, mode, wsUrl = "", keys = []) {
       page.name = phoneName("PHONEPAGE");
       added.push(page.name);
     }
-    page.config.html = phoneLocalPage(title, outs.map((x) => x.part.name.slice(0, 30)));
+    camera = chipFlow().nodes.find((n) => n.type === "camera") || null;
+    page.config.html = phoneLocalPage(
+      title,
+      outs.map((x) => x.part.name.slice(0, 30)),
+      camera ? `camera/${camera.id}.jpg` : "",
+    );
     sinks = [webOut];
     pagePath = page.config.path;
   } else {
@@ -365,6 +486,14 @@ function addPhoneLogic(outs, title, mode, wsUrl = "", keys = []) {
       pwa.name = phoneName("PHONE");
       flow.edges.push({ from: pwa.id, to: code.id });
       added.push(pwa.name);
+    }
+    // The panel ID the phones already have: the PWA node takes it (with its wires).
+    if (panelId && pwa.id !== panelId && !flow.nodes.some((n) => n.id === panelId)) {
+      for (const e of flow.edges) {
+        if (e.from === pwa.id) e.from = panelId;
+        if (e.to === pwa.id) e.to = panelId;
+      }
+      pwa.id = panelId;
     }
     // The state goes back to the phone: STATE (Link out) → Link in → PWA.
     let state = old.linkOut;
@@ -387,6 +516,7 @@ function addPhoneLogic(outs, title, mode, wsUrl = "", keys = []) {
       wsUrl,
     });
     sinks = [state];
+    camera = chipFlow().nodes.find((n) => n.type === "camera") || null; // pictures over MQTT
   }
   // The terminal's "phone status" / "phone unpair N" (USB): pairing, without an upload.
   let cmd = old.cmd;
@@ -399,15 +529,21 @@ function addPhoneLogic(outs, title, mode, wsUrl = "", keys = []) {
       added.push(cmd.name);
     }
   }
-  Object.assign(code.config, phoneSwitchCode(wired, sinks, keys.length ? keys : [newPhoneKey()], cmd?.name || "PHONECMD"));
+  Object.assign(code.config, phoneSwitchCode(wired, sinks, keys.length ? keys : [newPhoneKey()], cmd?.name || "PHONECMD", camera, pwa?.id || null));
   // The code's wires: its Output pin nodes and where the state goes, nothing else.
   flow.edges = flow.edges.filter((e) => e.from !== code.id);
   for (const { node } of wired) flow.edges.push({ from: code.id, to: node.id });
   for (const s of sinks) flow.edges.push({ from: code.id, to: s.id });
+  if (camera) flow.edges.push({ from: code.id, to: camera.id }); // 📷 on the phone
   changed();
   render();
   return { pwa, added, removed, path: pagePath };
 }
+
+// The cluster address as pasted from HiveMQ Cloud, without https:// (or mqtts://,
+// wss://, even with the colon lost), a port or a path.
+const phoneClusterHost = (text) =>
+  String(text || "").trim().replace(/^[a-z]+:?\/\//i, "").replace(/[:/].*$/, "");
 
 // The phone panel's setup link (panelcore.js setupLink): base64url JSON, no password.
 function phoneSetupLink(c) {
@@ -486,13 +622,28 @@ async function myDeviceIds() {
     return []; // an older server: no registry
   }
 }
-// The ID to offer: this board's own, else the Device panel's when no other board
-// has it, else a new one. note: why it is not the Device panel's.
+// The ID the connected board reports running (its status over USB or the LAN, at
+// most 10 minutes old), when it is one of this account's: the same board, set up
+// again from another flow (an example opened again is a new copy of the flow).
+function phoneRunningId(ids) {
+  const id = typeof chipLast !== "undefined" && chipLast?.id && Date.now() - (chipLast.at || 0) < 600000 ? chipLast.id : "";
+  return (id && ids.find((d) => sameId(d.id, id))) || null;
+}
+// The ID to offer: this board's own, else the one the connected board runs (keeping
+// its phones' QR codes), else the Device panel's when no other board has it, else a
+// new one. note: why it is not the Device panel's.
 function phoneDeviceIdFor(ids, base) {
   const chip = phoneChip();
   const own = flow.id && ids.find((d) => d.flowId === flow.id && d.chip === chip);
   const current = $("deviceId").value.trim();
   if (own) return { id: own.id, note: sameId(own.id, current) || !current ? "" : `This board's Device ID is “${own.id}” (yours).` };
+  const running = phoneRunningId(ids);
+  if (running)
+    return {
+      id: running.id,
+      running: true,
+      note: `The connected board runs as “${running.id}”${running.flowName ? ` (set up in “${running.flowName}”)` : ""}: it keeps that Device ID, and its phones keep their QR codes.`,
+    };
   const other = current && ids.find((d) => sameId(d.id, current) && d.flowId);
   if (!other) return { id: current || randomDeviceId(base), note: "" };
   let id;
@@ -504,7 +655,9 @@ function phoneDeviceIdFor(ids, base) {
   };
 }
 // Keeps the ID for this board under the account. False when it was not given.
-async function claimDeviceId(id) {
+// sameBoard: the connected board runs with this ID (phoneRunningId), so it moves to
+// this flow without asking.
+async function claimDeviceId(id, sameBoard = false) {
   if (!flow.id) await saveFlow(); // the ID belongs to a saved flow
   const ask = (move) => api("device-ids", { id, flowId: flow.id, chip: phoneChip(), move });
   let r = await ask(false);
@@ -512,6 +665,7 @@ async function claimDeviceId(id) {
     throw Error(`The Device ID “${id}” belongs to another account on this server: choose another one.`);
   if (r.taken === "board") {
     if (
+      !sameBoard &&
       !confirm(
         `“${id}” is already the Device ID of your board in “${r.flowName}”. Two boards with one ID get mixed up (the same phone switches both).\n\nOK: give it to this board instead (then “${r.flowName}” needs a new one).\nCancel: choose another ID.`,
       )
@@ -628,23 +782,89 @@ async function phoneControl() {
   const host = Object.assign(el("input"), { value: "", placeholder: "abc123.s1.eu.hivemq.cloud", maxLength: 120 });
   if (brokerPick.value === "hivemq") host.value = $("host").value;
   const hostRow = field("Cluster address", host, "HiveMQ Cloud → your cluster → Overview.");
+  phoneHelpQ(hostRow, host, phoneClusterHelp());
+  host.onchange = () => (host.value = phoneClusterHost(host.value));
   const user = Object.assign(el("input"), { value: $("username").value, maxLength: 80, autocomplete: "off" });
   const userRow = field("Username", user, "Access Management in HiveMQ Cloud.");
   const pass = Object.assign(el("input"), { type: "password", value: $("mqttPassword").value, autocomplete: "new-password" });
   const passRow = field("Password", pass, "Goes into the board's firmware and into the QR code, so phones need no typing.");
+  // Test connection: logs in from this PC the way the board will (MQTT, TLS on
+  // HiveMQ Cloud) and the way the phone will (WebSocket), before anything is uploaded.
+  const testRow = el("div", "phone-test");
+  const testBtn = el("button", "", "🔌 Test connection");
+  testBtn.type = "button";
+  const testOut = el("div", "phone-test-out");
+  testRow.append(testBtn, testOut);
+  form.append(testRow);
+  testBtn.onclick = async () => {
+    const b = PHONE_BROKERS[brokerPick.value];
+    if (!b) return;
+    const h = (host.value = phoneClusterHost(host.value));
+    if (b.login && !(h && user.value && pass.value)) {
+      testOut.replaceChildren(el("span", "fail", "Enter the cluster address, username and password first."));
+      return;
+    }
+    const to = b.board(h);
+    const login = b.login ? { username: user.value, password: pass.value } : {};
+    const routes = [
+      ["Board", { url: `${b.tls ? "mqtts" : "mqtt"}://${to.host}:${to.port}`, ...login }],
+      ["Phone", { url: b.ws(h), ...login }],
+    ];
+    testBtn.disabled = true;
+    testOut.replaceChildren(el("span", "muted", "Testing…"));
+    const lines = [];
+    for (const [who, brokerSet] of routes) {
+      let line;
+      try {
+        const r = await api("broker/test", { broker: brokerSet, qos1: true });
+        const bad = r.steps.find((s) => s.ok === false);
+        const why = bad && /rejected the MQTT username|not authori[sz]ed|bad user/i.test(bad.detail)
+          ? "the broker refused the username or password (check them in Access Management → Credentials)"
+          : bad?.detail;
+        line = el("div", r.ok ? "pass" : "fail", `${r.ok ? "✓" : "✗"} ${who} (${brokerSet.url}): ${r.ok ? "logged in, sent and received" : why}`);
+      } catch (e) {
+        line = el("div", "fail", `✗ ${who} (${brokerSet.url}): ${e.message}`);
+      }
+      lines.push(line);
+      testOut.replaceChildren(...lines);
+    }
+    testBtn.disabled = false;
+  };
   const ids = await myDeviceIds();
   const offer = phoneDeviceIdFor(ids, board?.id?.startsWith("esp8266") ? "relay" : "board");
   const device = Object.assign(el("input"), { value: offer.id, maxLength: 32, required: true });
+  // The account's boards to choose from: one of them set up again keeps its QR codes.
+  const known = el("datalist");
+  known.id = "phoneKnownIds";
+  for (const d of ids) known.append(Object.assign(el("option"), { value: d.id, label: d.flowName || "" }));
+  device.setAttribute("list", known.id);
   const deviceRow = field("Device ID", device, "");
+  form.append(known);
   if (offer.note) form.append(el("p", "pwa-note", offer.note));
   // The phones: each gets its own key and QR code. The board's own list under the
   // account, else the keys in its code (a board set up before: one key), else one.
+  // Another of the account's boards (its Device ID chosen, or the connected board
+  // runs with it): its phones and their keys come along, so their QR codes still work.
   const own = flow.id && ids.find((d) => d.flowId === flow.id && d.chip === phoneChip());
   const inCode = phoneKeysOf(phoneLogicNodes().code);
-  const before = own?.phones?.length
-    ? own.phones.filter((p) => inCode.includes(p.key)).map((p) => ({ name: p.name, key: p.key }))
-    : inCode.map((key, i) => ({ name: `Phone ${i + 1}`, key }));
+  const phonesOf = (id) => {
+    if (own && sameId(own.id, id))
+      return own.phones?.length
+        ? own.phones.filter((p) => inCode.includes(p.key)).map((p) => ({ name: p.name, key: p.key }))
+        : inCode.map((key, i) => ({ name: `Phone ${i + 1}`, key }));
+    const other = ids.find((d) => sameId(d.id, id));
+    if (other?.phones?.length) return other.phones.map((p) => ({ name: p.name, key: p.key }));
+    return own ? [] : inCode.map((key, i) => ({ name: `Phone ${i + 1}`, key }));
+  };
+  let before = phonesOf(offer.id);
   const phones = before.length ? before.map((p) => ({ ...p })) : [{ name: "Phone 1", key: null }];
+  device.onchange = () => {
+    const next = phonesOf(device.value.trim());
+    if (!next.length && !before.length) return; // nothing to bring along: the list stays
+    before = next;
+    phones.splice(0, phones.length, ...(next.length ? next.map((p) => ({ ...p })) : [{ name: "Phone 1", key: null }]));
+    drawPhones();
+  };
   form.append(el("div", "group-label", "PHONES · EACH GETS ITS OWN QR CODE"));
   const phoneList = el("div", "phone-list");
   const addPhone = el("button", "", "＋ Add a phone");
@@ -688,7 +908,9 @@ async function phoneControl() {
     const local = brokerPick.value === PHONE_LOCAL;
     const b = PHONE_BROKERS[brokerPick.value] || {};
     hostRow.hidden = userRow.hidden = passRow.hidden = !b.login;
-    host.required = user.required = !!b.login;
+    testRow.hidden = local;
+    testOut.replaceChildren();
+    host.required = user.required = pass.required = !!b.login;
     brokerRow.hint.textContent = local
       ? "The board shows the panel itself. The phone must be on the same WiFi; it works when the internet is down. No broker, no login."
       : "The phone and the board meet at an MQTT broker: the phone works from anywhere, but both need the internet.";
@@ -719,9 +941,12 @@ async function phoneControl() {
     attempt(async () => {
       const local = brokerPick.value === PHONE_LOCAL;
       const b = PHONE_BROKERS[brokerPick.value] || {};
-      const h = host.value.trim().replace(/^(wss?|mqtts?|https?):\/\//i, "").replace(/[:/].*$/, "");
+      const h = phoneClusterHost(host.value);
       if (b.login && !/^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(h))
         throw Error("Enter the cluster address, e.g. abc123.s1.eu.hivemq.cloud.");
+      // Without it the board is refused ("not authorised") and the QR code has none either.
+      if (b.login && !(user.value.trim() && pass.value))
+        throw Error("Enter the broker's username and password (HiveMQ Cloud → Access Management → Credentials): the board and the phones log in with them.");
       const id = device.value.trim();
       if (local ? !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,30}[A-Za-z0-9])?$/.test(id) : !/^[A-Za-z0-9_-]{1,32}$/.test(id))
         throw Error(
@@ -730,12 +955,15 @@ async function phoneControl() {
             : "The Device ID: letters, digits, - and _.",
         );
       // Kept under the account: no other board may have it.
-      if (!(await claimDeviceId(id))) return device.focus();
+      // The panel ID in its phones' links (the topics): kept, so their QR codes still work.
+      const record = ids.find((d) => sameId(d.id, id));
+      const panelId = phonePanelOf(record);
+      if (!(await claimDeviceId(id, !!offer.running && sameId(id, offer.id)))) return device.focus();
       const s = { broker: brokerPick.value, host: h, user: user.value.trim(), pass: pass.value, device: id };
       const names = shown.map((x) => x.part.name);
       const named = phones.map((p) => ({ name: p.name.trim(), key: p.key || newPhoneKey() }));
       if (named.some((p) => !p.name)) throw Error("Give each phone a name, e.g. Mum's phone.");
-      const made = addPhoneLogic(shown, title.value.trim(), local ? "local" : "cloud", local ? "" : b.ws(h), named.map((p) => p.key));
+      const made = addPhoneLogic(shown, title.value.trim(), local ? "local" : "cloud", local ? "" : b.ws(h), named.map((p) => p.key), panelId);
       const mqtt = phoneDeviceSettings(s);
       const kept = new Set(named.map((p) => p.key));
       const info = {
@@ -890,6 +1118,17 @@ const phoneLinkJson = (link) => {
     return "";
   }
 };
+// The panel ID (the PWA node's id, in the topics) a board's phone links carry: null
+// without one (local mode, or no links kept).
+function phonePanelOf(record) {
+  for (const link of [...(record?.phones || []).map((p) => p.link), record?.link]) {
+    try {
+      const panel = JSON.parse(phoneLinkJson(link || "") || "null")?.panel;
+      if (typeof panel === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(panel)) return panel;
+    } catch {}
+  }
+  return null;
+}
 
 // ── 🔒 Security (next to the PWA button): how phone control is kept safe, and what
 // this board uses now.

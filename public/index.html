@@ -476,22 +476,28 @@
               ><input id="usbTest" type="checkbox" /> USB test (WiFi off, status
               on serial)</label
             >
+            <!-- USB connection: shown in ↥ Upload & 🧪 Test (usbsection.js moves it there); here only
+                 without Web Serial. Its controls keep their ids wherever it is. -->
+            <div id="usbHome" hidden>
+            <details id="usbSection" class="usb-section" open>
+            <summary>🔌 USB connection · chip</summary>
             <label
               >Serial port
               <div class="inline">
                 <input id="serialPort" placeholder="COM3" /><button
                   id="scan"
-                  title="Detect serial ports"
+                  title="Connections: every serial port, what uses it and the board on it"
                 >
                   ↻
                 </button><button
                   id="chipInfo"
                   title="Chip info: read the ESP8266 / ESP32 chip on this port (type, cores, clock, flash, PSRAM, MAC) and the boards that fit it. The board restarts."
                 >
-                  🔍
+                  🔍 Detect chip
                 </button>
               </div></label
             >
+            <p id="usbChip" class="usb-chip muted" role="status"></p>
             <div class="two">
               <label
                 >Serial transport<select id="serialTransport">
@@ -600,6 +606,8 @@
                 </button>
               </div>
             </div>
+            </details>
+            </div>
             <div class="section-title spaced">LAN CONNECTION</div>
             <label
               title="How the board joins your LAN for its web pages, MQTT and remote update. Ethernet: a W5500 SPI module wired to the pins below (ESP32 boards)."
@@ -627,11 +635,13 @@
               <label
                 >Network name<input
                   id="ssid"
+                  autocomplete="off"
                   placeholder="Your WiFi SSID" /></label
               ><label
                 >Password<input
                   id="password"
                   type="password"
+                  autocomplete="new-password"
                   placeholder="WiFi password"
               /></label>
             </div>
@@ -662,11 +672,12 @@
             </button>
             <div class="two">
               <label
-                >Username<input id="username" placeholder="Optional" /></label
+                >Username<input id="username" autocomplete="off" placeholder="Optional" /></label
               ><label
                 >Password<input
                   id="mqttPassword"
                   type="password"
+                  autocomplete="new-password"
                   placeholder="Optional"
               /></label>
             </div>
@@ -871,6 +882,9 @@
     <script src="boardview.js"></script>
     <script src="peripherals.js"></script>
     <script src="testwindow.js"></script>
+    <script src="connections.js"></script>
+    <script src="usbsection.js"></script>
+    <script src="consolesection.js"></script>
     <script src="codetemplates.js"></script>
     <script src="codecheck.js"></script>
     <script src="examples.js"></script>

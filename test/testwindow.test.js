@@ -291,8 +291,13 @@ test("a pane's Connect button says what its chip is connected to, wherever it wa
   const fn = /pane\.showConnect = \(\) => \{[\s\S]*?\n  \};\n/.exec(js)[0];
   assert.match(fn, /const on = pane\.live\(\);/);
   assert.match(fn, /on \? `Connected\$\{where \? " " \+ where : ""\}` : "Connect"/);
-  // Local serial (the server's port) is used by the pane, not greyed out.
-  assert.doesNotMatch(fn, /connect\.disabled/);
+  // Local serial (the server's port) is used by the pane, not greyed out: Connect is off
+  // only while a USB upload has the port, and then says "Connected COM…".
+  assert.deepEqual(fn.match(/connect\.disabled = [^;]*;/g), ["connect.disabled = !!pane.usbBusy;"]);
+  assert.match(fn, /if \(pane\.usbBusy\) \{[\s\S]*?connect\.textContent = `Connected\$\{where \? " " \+ where : ""\}`;[\s\S]*?state\.textContent = "uploading…";[\s\S]*?return;/);
+  const status = /function twUploadStatus\([\s\S]*?\n\}\n/.exec(js)[0];
+  assert.match(status, /p\.usbBusy = kind === "busy" && \(method === "usb" \|\| method === "web"\);/);
+  assert.match(status, /p\.showConnect\?\.\(\);/);
   assert.match(js, /if \(pane\.local\(\)\) return api\("serial\/send", \{ text \}\);/);
   // No connection of its own.
   assert.match(js, /pane\.mon = serialLinkFor\(chip\.id\);/);

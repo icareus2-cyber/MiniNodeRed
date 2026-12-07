@@ -39,17 +39,25 @@ async function pickFlashPort() {
     );
   // The chip's pane in the 🧪 Test window (testwindow.js) lends its port: first, so
   // the console's port (maybe another chip's) is not flashed instead.
+  // Every other connection of this page lets its port go too (releaseAllPorts,
+  // connections.js): other chips, ▶ Start real, the server's console.
+  const releaseOthers = (port) => (typeof releaseAllPorts === "function" ? releaseAllPorts(port) : null);
   const lent = typeof testWinTakePort === "function" && (await testWinTakePort(currentChipId()));
-  if (lent) return lent;
+  if (lent) {
+    await releaseOthers(lent);
+    return lent;
+  }
   if (browserSerial.port) {
     const port = browserSerial.port;
     await browserSerial.disconnect();
+    await releaseOthers(port);
     return port;
   }
   try {
     const port = await navigator.serial.requestPort();
     // Open in the Test window for another chip: let go first, or it cannot be opened.
     if (typeof testWinRelease === "function") await testWinRelease(port);
+    await releaseOthers(port);
     return port;
   } catch (e) {
     if (e.name === "NotFoundError")

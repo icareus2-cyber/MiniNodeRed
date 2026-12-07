@@ -50,10 +50,14 @@
   // ── Status line ──
   function showStatus(text) {
     $("brokerDot").className = "dot" + (brokerUp ? " on" : text ? " bad" : "");
-    $("brokerText").textContent = brokerUp ? "Broker connected" : text || "Not connected";
+    // One line: "● Broker · ● board-1 online" (the whole text on tap-and-hold).
+    $("brokerText").textContent = brokerUp ? "Broker" : text || "Not connected";
     $("chipDot").className = "dot" + (boardOnline ? " on" : boardOnline === false ? " bad" : "");
     $("chipText").textContent =
-      boardOnline === null ? `Board ${cfg.device || "?"}: not heard yet` : `Board ${cfg.device}: ${boardOnline ? "online" : "offline"}`;
+      boardOnline === null ? `${cfg.device || "Board"}: waiting` : `${cfg.device} ${boardOnline ? "online" : "offline"}`;
+    $("status").title = `${brokerUp ? "Broker connected" : text || "Broker not connected"} · Board ${cfg.device || "?"}: ${
+      boardOnline === null ? "not heard yet" : boardOnline ? "online" : "offline"
+    }`;
   }
 
   // ── Controls ──
@@ -164,14 +168,113 @@
     }
     $("boardText").hidden = !s.text;
     $("boardText").textContent = s.text;
+    // A board with a camera reports the 📷 requests it heard: 📷 shows. The text says
+    // only what this phone received ("Picture of …"), never a count of pictures.
+    if (s.shots !== null) {
+      $("camera").hidden = false;
+      // A higher count after 📷: the board got the request.
+      if (snapAsked !== null && s.shots > snapAsked) snapHeard();
+      shotsNow = s.shots;
+      // More "no picture" during a 📷: the camera gave none (or no memory to send it).
+      if (snapping && noPicsNow !== null && s.nopic > noPicsNow) {
+        snapDone("No picture: the board's camera did not take one. Tap 📷 again.");
+        toast(`Board ${cfg.device}: the camera did not take a picture.`);
+      }
+      noPicsNow = s.nopic;
+      if (!snapping && !$("shots").textContent) $("shots").textContent = "Tap 📷 to take a picture";
+    }
+  }
+
+  // ── 📷 Camera ──
+  // The board takes the picture and sends it as a JPEG on the pic topic (not kept by
+  // the broker). No picture within SNAP_MS: refused (the key is paired with another
+  // phone) or the board is busy or offline.
+  // 📷 stays off from the tap until the picture has arrived (or failed): while its parts
+  // come in (also a picture another phone asked for), each part gives PART_MS more.
+  // The board confirms a 📷 within a second (its state, with one more picture): without
+  // that within ASK_MS, the request was lost (a phone's connection can die unnoticed
+  // while the app was in the background), so the app reconnects at once.
+  const SNAP_MS = 20000;
+  const PART_MS = 10000;
+  const ASK_MS = 6000;
+  let snapping = null; // the timer while a picture is on its way
+  let snapAsked = null; // the picture count when 📷 was tapped, until the board confirms
+  let shotsNow = null; // the board's latest count of 📷 requests heard
+  let noPicsNow = null; // of those, how many gave no picture (the board's count)
+  let askTimer = null;
+  function snapHeard() {
+    snapAsked = null;
+    clearTimeout(askTimer);
+  }
+  function snapDone(text) {
+    clearTimeout(snapping);
+    snapping = null;
+    snapHeard();
+    $("snap").disabled = false;
+    if (text) $("shots").textContent = text;
+  }
+  function snapWait(ms, onTimeout) {
+    clearTimeout(snapping);
+    $("snap").disabled = true;
+    snapping = setTimeout(onTimeout, ms);
+  }
+  $("snap").onclick = () => {
+    if (snapping || !send(P.snapMessage(cfg.key, CODE))) return;
+    $("shots").textContent = "Taking a picture…";
+    if (shotsNow !== null) {
+      snapAsked = shotsNow;
+      askTimer = setTimeout(() => {
+        if (snapAsked === null) return;
+        snapDone("No answer from the board: reconnecting, then tap 📷 again");
+        toast(`Board ${cfg.device} did not answer the 📷: the app reconnects. Tap 📷 again in a moment.`);
+        connect(true);
+      }, ASK_MS);
+    }
+    snapWait(SNAP_MS, () => {
+      snapDone("No picture");
+      toast(
+        boardOnline === false
+          ? `Board ${cfg.device} is offline.`
+          : `No picture from board ${cfg.device}.${cfg.key ? " Its QR code may be paired with another phone: ask the owner (phone unpair N in Microflow's terminal)." : " This phone has no access key: scan the board's QR code in Microflow."}`,
+      );
+    });
+  };
+  const picture = P.pictureParts();
+  function fromCamera(payload) {
+    const { jpg, got, parts } = picture(payload);
+    if (!jpg) {
+      if (parts > 1) {
+        $("shots").textContent = `Receiving the picture… ${Math.round((100 * got) / parts)}%`;
+        snapWait(PART_MS, () => {
+          snapDone("The picture did not arrive completely");
+          toast(`The picture from board ${cfg.device} stopped arriving: take it again.`);
+        });
+      }
+      return;
+    }
+    const url = P.pictureUrl(jpg);
+    if (!url) return;
+    $("pic").src = url;
+    $("pic").hidden = false;
+    $("camera").hidden = false;
+    snapDone(`Picture of ${new Date().toLocaleTimeString()}`);
   }
 
   // ── Broker ──
-  function connect() {
+  // again: the same board once more (a lost connection): the picture stays on screen.
+  function connect(again = false) {
     if (client) client.end(true);
     client = null;
     brokerUp = false;
     boardOnline = null;
+    snapDone(); // a picture on its way from the last connection does not come
+    if (!again) {
+      $("camera").hidden = true; // until this board says it has one
+      $("pic").hidden = true;
+      $("shots").textContent = "";
+      shotsNow = null;
+      noPicsNow = null;
+    }
     const missing = P.problems(cfg);
     if (missing.length) {
       showStatus("Setup needed");
@@ -189,12 +292,13 @@
       clientId: "mfpanel-" + Math.random().toString(16).slice(2, 10),
       reconnectPeriod: 3000,
       connectTimeout: 10000,
+      keepalive: 20, // a dead connection shows within about 30 s (default 60 s)
       clean: true,
     });
     client.on("connect", () => {
       brokerUp = true;
       showStatus();
-      client.subscribe([t.out, t.status]);
+      client.subscribe([t.out, t.status, t.pic]);
       client.publish(t.in, P.getMessage(cfg.key, CODE)); // the board answers with its state
     });
     client.on("reconnect", () => showStatus("Reconnecting…"));
@@ -212,8 +316,18 @@
         showStatus();
         if (boardOnline) client.publish(t.in, P.getMessage(cfg.key, CODE));
       } else if (topic === t.out) fromBoard(payload);
+      else if (topic === t.pic) fromCamera(payload);
     });
   }
+
+  // Back on screen after HIDDEN_MS or more: a fresh connection, as the phone may have
+  // closed the old one while the app was in the background (without telling it).
+  const HIDDEN_MS = 10000;
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (client && hiddenAt && Date.now() - hiddenAt >= HIDDEN_MS) connect(true);
+  });
 
   // ── Setup ──
   let draft = null; // the settings being edited
@@ -373,6 +487,14 @@
     readSetup();
     fillSetup();
   };
+  // ? after Cluster address: where to find it (the label would focus the field instead).
+  const flipHelp = (e) => {
+    e.preventDefault();
+    $("hostHelp").hidden = !$("hostHelp").hidden;
+    $("hostQ").setAttribute("aria-expanded", String(!$("hostHelp").hidden));
+  };
+  $("hostQ").onclick = flipHelp;
+  $("hostQ").onkeydown = (e) => (e.key === "Enter" || e.key === " ") && flipHelp(e);
   $("fBroker").onchange = brokerFields;
   for (const id of ["fHost", "fDevice", "fPanel"]) $(id).oninput = brokerFields;
   $("setupForm").onsubmit = async (e) => {

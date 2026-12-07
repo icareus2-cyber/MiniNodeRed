@@ -46,4 +46,8 @@ test("WiFi events give the reason a connection fails (ESP32)", () => {
   assert.match(source, /case 202: return "login refused: wrong WiFi password/);
   // The watchdog never cuts an attempt in progress.
   assert.match(source, /millis\(\) - wifiSince >= wifiWait && millis\(\) - mfWifiEventAt >= 15000UL/);
+  // Less transmit power for the logins only: full power again once connected.
+  const handler = source.slice(source.indexOf("void mfWifiEvent("), source.indexOf("ARDUINO_EVENT_WIFI_STA_GOT_IP) {") + 600);
+  assert.match(handler, /WIFI_POWER_15dBm : WIFI_POWER_11dBm\);\r?\n\s*lowered = true;/);
+  assert.match(handler, /GOT_IP\) \{[\s\S]*if \(lowered\) \{[\s\S]*WiFi\.setTxPower\(WIFI_POWER_19_5dBm\);/);
 });

@@ -126,3 +126,68 @@ test("the API: each account sees and claims its own Device IDs", async () => {
     await new Promise((r) => server.close(r));
   }
 });
+
+// The 📱 PWA dialog (public/phonecontrol.js): the same board set up again from another
+// flow (an example opened again is a new copy) keeps its Device ID, its phones' keys
+// and its panel ID, so the phones' QR codes keep working.
+test("phone control: the connected board keeps its Device ID, phones and panel across flows", async () => {
+  const fs = require("node:fs");
+  const vm = require("node:vm");
+  const src = fs.readFileSync(require("node:path").join(__dirname, "../public/phonecontrol.js"), "utf8").replace(/\r\n/g, "\n");
+  const from = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)));
+  const asked = [];
+  const box = {
+    flow: { id: "flow-new", nodes: [], edges: [] },
+    chipLast: null,
+    deviceField: "",
+    calls: [],
+    crypto: require("node:crypto").webcrypto,
+  };
+  vm.runInNewContext(
+    `const $ = (id) => ({ value: deviceField });
+     const api = async (url, body) => { calls.push(body); return calls.length === 1 ? { ok: false, taken: "board", flowName: "Old copy" } : { ok: true }; };
+     const confirm = (text) => { asked.push(text); return false; };
+     const saveFlow = async () => {};
+     ` +
+      from("const PHONE_HOME = ", "\n") +
+      "\n" +
+      from("function phoneSetupLink(c)", "\n}\n") +
+      "\n}\n" +
+      from("const randomDeviceId = ", "// The board's phones (each its own key") +
+      from("const phoneLinkJson = ", "// ── 🔒 Security") +
+      "\nthis.fns = { phoneDeviceIdFor, claimDeviceId, phonePanelOf, phoneSetupLink };",
+    Object.assign(box, { asked, btoa: (s) => Buffer.from(s, "binary").toString("base64"), atob: (s) => Buffer.from(s, "base64").toString("binary") }),
+  );
+  const { phoneDeviceIdFor, claimDeviceId, phonePanelOf, phoneSetupLink } = box.fns;
+  const link = phoneSetupLink({ device: "board-0p6p1j", panel: "n3c7ce627834c", key: "abcdefghijkm2345" });
+  const ids = [
+    { id: "board-0p6p1j", flowId: "flow-old", flowName: "Old copy", chip: "", phones: [{ name: "Mum", key: "abcdefghijkm2345", link }] },
+    { id: "board-4f6k0g", flowId: "flow-older", flowName: "Older", chip: "", phones: [] },
+  ];
+  // Nothing connected: a new ID, as before.
+  assert.match(phoneDeviceIdFor(ids, "board").id, /^board-/);
+  assert.ok(!ids.some((d) => d.id === phoneDeviceIdFor(ids, "board").id));
+  // The connected board reports one of the account's IDs: offered, with its phones.
+  box.chipLast = { id: "BOARD-0P6P1J", at: Date.now() };
+  const offer = phoneDeviceIdFor(ids, "board");
+  assert.equal(offer.id, "board-0p6p1j");
+  assert.equal(offer.running, true);
+  assert.match(offer.note, /keeps that Device ID, and its phones keep their QR codes/);
+  // An old status (over 10 minutes) is not trusted: another board may be on the port now.
+  box.chipLast = { id: "board-0p6p1j", at: Date.now() - 11 * 60000 };
+  assert.notEqual(phoneDeviceIdFor(ids, "board").id, "board-0p6p1j");
+  // This flow's own ID still comes first.
+  box.chipLast = { id: "board-0p6p1j", at: Date.now() };
+  assert.equal(phoneDeviceIdFor([...ids, { id: "board-mine", flowId: "flow-new", chip: "", phones: [] }], "board").id, "board-mine");
+  // The panel ID comes back from the phone's link (local mode or no links: none).
+  assert.equal(phonePanelOf(ids[0]), "n3c7ce627834c");
+  assert.equal(phonePanelOf(ids[1]), null);
+  assert.equal(phonePanelOf({ phones: [{ link: "http://board.local/#k=abc" }] }), null);
+  // The same board takes its ID over without asking; another board's ID asks first.
+  assert.equal(await claimDeviceId("board-0p6p1j", true), true);
+  assert.equal(asked.length, 0);
+  assert.equal(box.calls[1].move, true);
+  box.calls.length = 0;
+  assert.equal(await claimDeviceId("board-0p6p1j", false), false, "Cancel: not taken over");
+  assert.equal(asked.length, 1);
+});

@@ -3235,7 +3235,15 @@ function appendLogRow(event) {
   row.dataset.chip = event.chip || currentChipId();
   placeLogRow(row); // upper or lower monitor (consolesplit.js)
 }
-new EventSource("/api/events").onmessage = (e) => log(JSON.parse(e.data));
+const serverEvents = new EventSource("/api/events");
+serverEvents.onmessage = (e) => log(JSON.parse(e.data));
+// Reconnected (the server restarted, or the PC slept): the "Serial disconnected" it
+// sent meanwhile was missed, so ask for the port's state again.
+let eventsOpened = false;
+serverEvents.onopen = () => {
+  if (eventsOpened && typeof syncSerialStatus === "function") syncSerialStatus();
+  eventsOpened = true;
+};
 // Monospaced code box. Tab indents instead of leaving the box. lang: "cpp" (with line
 // numbers), "html", or none (a Message box).
 function codeBox(text, maxRows, lang) {
@@ -5543,6 +5551,8 @@ $("scan").onclick = attempt(async () => {
     throw Error(
       "You are a guest, so this list (the server's COM ports) stays empty. Log in (round badge, bottom left) to use this PC's ports, or choose Serial transport → Web Serial and click Connect serial to pick your port.",
     );
+  // Every port, what uses it and the board on it, to use or disconnect (connections.js).
+  if (typeof connectionsWindow === "function") return connectionsWindow();
   if ($("serialTransport").value === "browser")
     return toast("Web Serial: click Connect serial, then pick the port (e.g. COM4) in the browser's list.");
   const ports = await api("serial/ports");
@@ -5566,6 +5576,10 @@ $("scan").onclick = attempt(async () => {
     const choose = el("button", "", "Use port");
     choose.onclick = () => {
       $("serialPort").value = port.path;
+      // Kept in the chip and this browser's settings, as typing it is (change event):
+      // otherwise the chip's old port (COM4) came back when the panel was shown again.
+      saveSettings();
+      updateSerialUI(serialConnected(), `Port ${port.path} chosen. Click Connect serial or Upload.`);
       $("modal").close();
     };
     row.append(choose);
@@ -5615,8 +5629,8 @@ function serialBadge() {
     : `${chip.name} not connected`;
   badge.querySelector(".serial-badge-off").hidden = !on;
   badge.title = on
-    ? `${$("serialStatus").textContent}. Click ✕ Disconnect to close the port, elsewhere to open the Device panel.`
-    : "No serial connection. Click to open the Device panel, then Connect serial.";
+    ? `${$("serialStatus").textContent}. Click ✕ Disconnect to close the port, elsewhere to see all connections (🔌 Connections).`
+    : "No serial connection. Click to see every port and connect one (🔌 Connections).";
 }
 // ✕ Disconnect on the badge closes the port (the Connect serial button's toggle);
 // anywhere else opens the Device panel.
@@ -5627,7 +5641,9 @@ $("serialBadge").onclick = (event) => {
     } else if (lanConnected()) $("lanConnect").onclick();
     return;
   }
-  $("deviceTab").click();
+  // Every port and what uses it (connections.js), with Disconnect for each.
+  if (typeof connectionsWindow === "function") connectionsWindow().catch((e) => toast(e.message));
+  else $("deviceTab").click();
 };
 setTimeout(serialBadge);
 // Just connected: ask the board to say hello (its start-up lines, network and page
@@ -5790,22 +5806,33 @@ isGuest().then((guest) => {
     $("serialStatus").textContent =
       "Open this page in Chrome or Edge (on a computer, over https) to reach your board with Web Serial.";
 });
-api("serial/status")
-  .then((status) => {
-    localSerialConnected = status.connected;
-    localSerialPath = status.path || null;
-    if (status.connected) {
-      $("serialPort").value = status.path;
-      $("baudRate").value = String(status.baudRate);
-      updateSerialUI(
-        true,
-        `Serial connected: ${status.path} · ${status.baudRate} baud`,
-      );
-    }
-  })
-  .catch((error) => {
-    $("serialStatus").textContent = error.message;
-  });
+// The server's port, as it is now. Called at start, when the event stream reconnects
+// and when the tab is shown again: a page that missed "Serial disconnected" (server
+// restarted, board unplugged meanwhile) would keep showing "Connected COM4" with the
+// port field locked.
+function syncSerialStatus() {
+  if (serialBusy) return Promise.resolve();
+  return api("serial/status")
+    .then((status) => {
+      const was = localSerialConnected;
+      localSerialConnected = status.connected;
+      localSerialPath = status.path || null;
+      if (status.connected) {
+        $("serialPort").value = status.path;
+        $("baudRate").value = String(status.baudRate);
+        if ($("serialTransport").value === "local")
+          updateSerialUI(true, `Serial connected: ${status.path} · ${status.baudRate} baud`);
+      } else if (was && $("serialTransport").value === "local")
+        updateSerialUI(false, "Serial disconnected");
+    })
+    .catch((error) => {
+      $("serialStatus").textContent = error.message;
+    });
+}
+syncSerialStatus();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) syncSerialStatus();
+});
 // Exported flows leave passwords out (Advanced settings such as a broker password):
 // the file is meant for sharing. Saved flows on this PC keep them.
 // A file of the flow to keep or to pass on; Import opens it again. As Save, it keeps

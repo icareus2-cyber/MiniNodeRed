@@ -22,6 +22,17 @@ export default {
     try {
       const res = await fetch(request);
       if (!DOWN.has(res.status)) return res;
+      // 524: the server is up but took more than 100 s to start its answer (Cloudflare's
+      // limit). It may still be working (an upload goes on): not "under maintenance".
+      if (res.status === 524 && url.pathname.startsWith("/api/"))
+        return new Response(
+          JSON.stringify({
+            error:
+              "The server took longer than 100 seconds to answer (Cloudflare's limit), so this page stopped waiting. The job may still be running on the server: watch the console, and check the board before trying again.",
+            stage: "timeout",
+          }),
+          { status: 504, headers: { "Content-Type": "application/json" } },
+        );
     } catch {}
     return maintenance(url);
   },

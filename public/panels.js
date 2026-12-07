@@ -1856,6 +1856,8 @@ async function uploadArea(compact = false) {
       if (method === "usb" && typeof testWinTakePort === "function") lent = preLent || (await testWinTakePort(chipAt));
       if (method === "usb" && browserSerial.port)
         await browserSerial.disconnect();
+      // Every other connection of this page too (other chips, ▶ Start real, the console).
+      if (method === "usb" && typeof releaseAllPorts === "function") await releaseAllPorts();
       failure.hidden = true;
       let r;
       try {

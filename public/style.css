@@ -2823,6 +2823,11 @@ label.method small {
   color: var(--muted);
   margin-top: 2px;
 }
+/* A chip's pane in the Upload & Test window: its header shows "⏳ Uploading… N %", the
+   bar at the top of the page the progress (a browser upload: its Upload button). */
+.test-pane .ota-progress {
+  display: none;
+}
 .ota-progress {
   height: 10px;
   margin: 10px 0;
@@ -5167,3 +5172,220 @@ button.tw-connected {
   align-items: center;
   gap: 6px;
 }
+/* 🔌 Connections window (connections.js): one row per serial port. */
+.conn-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  margin: 8px 0;
+}
+.conn-table th,
+.conn-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line, #dfe5e0);
+}
+.conn-table th {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted, #6b756e);
+}
+.conn-table .muted {
+  font-size: 11px;
+}
+.conn-table tr.conn-free td:nth-child(2) {
+  color: var(--muted, #6b756e);
+}
+.conn-table tr.conn-sim td:nth-child(2),
+.conn-table tr.conn-job td:nth-child(2) {
+  font-weight: 600;
+  color: #8a5a00;
+}
+.conn-table tr.conn-console td:nth-child(2),
+.conn-table tr.conn-test td:nth-child(2) {
+  font-weight: 600;
+  color: #1f6b43;
+}
+.conn-bad {
+  color: #a33;
+  font-size: 11px;
+}
+.conn-window {
+  min-width: min(860px, 90vw);
+}
+/* 🔌 USB connection · chip (usbsection.js): at the top of ↥ Upload & 🧪 Test. */
+.usb-section {
+  border: 1px solid var(--line, #dfe5e0);
+  border-radius: 10px;
+  padding: 6px 12px 10px;
+  margin: 0 0 10px;
+  background: var(--panel, #fbfcfa);
+}
+.usb-section > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 4px 0;
+}
+.test-body .usb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 6px 14px;
+  grid-auto-flow: dense;
+  align-items: start;
+}
+.test-body .usb-section .usb-chip,
+.test-body .usb-section .chip-status,
+.test-body .usb-section #serialStatus {
+  grid-column: 1 / -1;
+}
+.usb-chip {
+  margin: 0;
+  font-size: 12px;
+}
+/* 🖥 Console (consolesection.js): at the bottom of ↥ Upload & 🧪 Test, folded. */
+.tw-console {
+  border: 1px solid var(--line, #dfe5e0);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+.tw-console > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 12px;
+  padding: 3px 0;
+}
+.tw-console #consolePanel {
+  height: 300px;
+  min-height: 140px;
+  resize: vertical;
+  overflow: hidden;
+  border-top: 1px solid var(--line, #dfe5e0);
+  margin-top: 4px;
+}
+/* ↥ Upload & 🧪 Test, compact: smaller controls and gaps than the rest of the app. */
+.test-body {
+  padding: 6px 10px;
+  gap: 6px;
+  font-size: 12px;
+}
+.test-body input:not([type="checkbox"]):not([type="radio"]),
+.test-body select {
+  padding: 3px 7px;
+  font-size: 12px;
+  min-height: 0;
+  height: auto;
+}
+.test-body textarea {
+  font-size: 12px;
+}
+.test-body button {
+  padding: 3px 9px;
+  font-size: 12px;
+  min-height: 0;
+}
+.test-body label {
+  margin-top: 0;
+  font-size: 10px;
+}
+.test-body label input,
+.test-body label select {
+  margin-top: 2px;
+}
+.test-body p,
+.test-body h3,
+.test-body h4 {
+  margin-top: 2px;
+  margin-bottom: 2px;
+}
+.test-body .usb-section {
+  padding: 2px 10px 6px;
+  margin: 0;
+}
+.test-body .usb-grid {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 4px 10px;
+  align-items: end;
+}
+.test-body .usb-grid > button,
+.test-body .usb-grid > .step-row,
+.test-body .usb-grid > .inline {
+  align-self: end;
+}
+.test-body .chip-status {
+  padding: 6px 10px;
+}
+.test-panes {
+  gap: 6px;
+}
+.test-pane,
+.test-scripts {
+  padding: 6px;
+  gap: 4px;
+}
+.test-log {
+  height: 160px;
+}
+.test-body .broker-choice,
+.test-body .broker-choice > * {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.tw-console #consolePanel {
+  height: 240px;
+}
+.test-body .test-script {
+  height: 70px;
+}
+.test-body .usb-grid .inline {
+  align-items: center;
+}
+.test-body .usb-grid .inline button {
+  white-space: nowrap;
+}
+.test-body .usb-grid > label:first-child {
+  grid-column: span 2;
+}
+.test-body .usb-grid #serialPort {
+  min-width: 90px;
+}
+/* ? after a field's name (phonecontrol.js phoneHelpQ): shows its help. */
+.help-q {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin: 0 0 0 6px;
+  border-radius: 50%;
+  background: #236c55;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  vertical-align: 1px;
+}
+.help-q:focus-visible {
+  outline: 2px solid #459577;
+}
+.help-box {
+  margin: 6px 0 2px;
+  padding: 8px 10px;
+  border: 1px solid #cfe0d4;
+  border-radius: 6px;
+  background: #f3f8f4;
+  color: #2b3d33;
+  font-size: 12px;
+}
+.help-box ol {
+  margin: 0 0 6px;
+  padding-left: 18px;
+}
+.help-box p {
+  margin: 0 0 6px;
+}
+/* Phone control dialog: Test connection */
+.phone-test { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 4px 0 10px; }
+.phone-test-out { font-size: 12px; line-height: 1.5; word-break: break-word; }
+.phone-test-out .pass { color: var(--ok, #2f9e5b); }
+.phone-test-out .fail { color: var(--err, #c0392b); }

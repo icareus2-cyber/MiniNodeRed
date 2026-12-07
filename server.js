@@ -114,6 +114,33 @@ app.use("/api", (req, res, next) => {
   }
   next();
 });
+// Long requests through Cloudflare (micrologiclink.com → tunnel → this server): Cloudflare
+// gives up on a request that has not started its answer within 100 s (error 524, shown
+// as "under maintenance" by site/worker.js) while the server goes on, e.g. an upload
+// that compiles and flashes for 2 minutes then "fails" in the browser yet completes.
+// These requests answer at once (200, JSON) and send a space every 20 s until the
+// result, which says its real HTTP status as "httpStatus" when it is an error
+// (public/api.js reads it; leading spaces are valid JSON). Direct requests (localhost,
+// the LAN) are answered as before.
+const LONG_REQUESTS = ["/api/compile", "/api/upload", "/api/broker-board/upload", "/api/verify", "/api/tests/run", "/api/linux/setup"];
+function holdOpen(req, res, next) {
+  if (req.method !== "POST" || !req.headers["cf-ray"]) return next();
+  let status = 200;
+  res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
+  res.write(" ");
+  const timer = setInterval(() => res.write(" "), 20000);
+  res.on("close", () => clearInterval(timer));
+  res.status = (code) => ((status = code), res);
+  res.set = res.header = () => res; // the headers are sent already
+  res.json = (body) => {
+    clearInterval(timer);
+    const out = status >= 400 && body && typeof body === "object" ? { ...body, httpStatus: status } : body;
+    res.end(JSON.stringify(out));
+    return res;
+  };
+  next();
+}
+app.use(LONG_REQUESTS, holdOpen);
 app.use(
   express.static(path.join(__dirname, "public"), {
     setHeaders: (res) => res.setHeader("Cache-Control", "no-store"),
@@ -162,6 +189,41 @@ app.get(
   route(() => serialMonitor.list()),
 );
 app.get("/api/serial/status", (req, res) => res.json(serialMonitor.status()));
+// What this server knows about each port, for the page's 🔌 Connections window: the
+// job using it now (upload, chip info) and the chip last found on it (by esptool, or
+// the board last uploaded there). A port whose USB serial number changed has another
+// board on it now: its old chip is not shown.
+const portJobs = new Map(); // path → "upload" | "chip info"
+const portChips = new Map(); // path → { chip, memory, mac, board, build, usbSerial, at }
+function notePortChip(path, info, ports) {
+  const usbSerial = ports?.find((p) => p.path === path)?.serialNumber || null;
+  const was = portChips.get(path);
+  const same = was && (!was.usbSerial || !usbSerial || was.usbSerial === usbSerial);
+  portChips.set(path, { ...(same ? was : {}), ...info, usbSerial: usbSerial || was?.usbSerial || null, at: Date.now() });
+}
+app.get(
+  "/api/serial/connections",
+  route(async () => {
+    const ports = await serialMonitor.list();
+    return {
+      monitor: serialMonitor.status(),
+      busy,
+      ports: ports.map((p) => {
+        const chip = portChips.get(p.path);
+        const fits = chip && (!chip.usbSerial || !p.serialNumber || chip.usbSerial === p.serialNumber);
+        return {
+          path: p.path,
+          vendorId: p.vendorId || null,
+          productId: p.productId || null,
+          manufacturer: p.manufacturer || null,
+          usb: chipinfo.usbDescription(p.vendorId),
+          job: portJobs.get(p.path) || null,
+          chip: fits ? { ...chip, boardLabel: boards[chip.board]?.label || null } : null,
+        };
+      }),
+    };
+  }),
+);
 app.post(
   "/api/serial/connect",
   route((req) => {
@@ -222,7 +284,18 @@ app.post(
     const mine = serialMonitor.status();
     const monitorClosed = !!(mine.connected && mine.path === port);
     if (monitorClosed) await serialMonitor.disconnect();
-    const info = await chipcheck.readChipInfo({ port, esptool: chipcheck.findEsptool(await arduinoDataDir()) });
+    portJobs.set(port, "chip info");
+    let info;
+    try {
+      info = await chipcheck.readChipInfo({ port, esptool: chipcheck.findEsptool(await arduinoDataDir()) });
+    } finally {
+      portJobs.delete(port);
+    }
+    notePortChip(port, {
+      chip: info.chip,
+      memory: [info.flashMB && `${info.flashMB} MB flash`, info.psramMB && `${info.psramMB} MB PSRAM`].filter(Boolean).join(" · ") || null,
+      mac: info.mac || null,
+    }, ports);
     const list = Object.entries(boards).map(([id, b]) => ({ id, ...b }));
     return {
       port,
@@ -1194,6 +1267,27 @@ async function checkPort(path) {
     message: `${path} is free now. Try the upload again; if it fails the same way, hold the board's FLASH/BOOT button while uploading.`,
   };
 }
+// The board's port, kept open by the server from the check before compiling until the
+// flashing starts: a compile takes minutes, and meanwhile nothing else may take the
+// port (a browser's Web Serial reconnecting after the check restarted the board, a
+// serial monitor in another program), or the upload would fail after the compile
+// with "in use". DTR and RTS are released, so the chip keeps running; what it prints
+// is dropped. Returns release(), or null when the port could not be opened (the
+// upload then goes on as before).
+async function holdPort(path) {
+  const { SerialPort } = require("serialport");
+  const port = new SerialPort({ path, baudRate: 115200, autoOpen: false, hupcl: false });
+  const error = await new Promise((resolve) => port.open((e) => resolve(e)));
+  if (error) return null;
+  port.on("data", () => {});
+  port.on("error", () => {});
+  await new Promise((resolve) => port.set({ dtr: false, rts: false }, () => resolve()));
+  let released = null;
+  return () =>
+    (released ??= new Promise((resolve) => (port.isOpen ? port.close(() => resolve()) : resolve())).then(
+      () => new Promise((resolve) => setTimeout(resolve, 200)), // the driver lets it go
+    ));
+}
 // opts.onLine(line): each output line (progress); opts.quiet(line): true for lines
 // kept out of the console and the error message (verbose compiler commands).
 // The compiler's error lines come early in a long output; repeat them at the end, so
@@ -1408,7 +1502,11 @@ const EXTRA_CORES = [
 async function ensureCore(fqbn) {
   const extra = EXTRA_CORES.find((c) => String(fqbn).startsWith(c.core + ":"));
   if (!extra) return;
-  const have = await cli(["core", "list", "--format", "json"]);
+  // The whole list, line by line: it is hundreds of KB (every board of every core),
+  // and cli()'s output keeps only its last 50 KB, which missed an installed core and
+  // started an upgrade of it (hundreds of MB) before every build.
+  let have = "";
+  await cli(["core", "list", "--format", "json"], { onLine: (l) => (have += l + "\n"), quiet: () => true });
   if (have.includes(`"${extra.core}"`)) return;
   emit("build", `Installing ${extra.note}…
 `);
@@ -1419,7 +1517,8 @@ async function ensureCore(fqbn) {
 // Installs Arduino libraries a build needs (e.g. DS18B20 / DHT sensors) once.
 async function ensureLibraries(names = []) {
   if (!names.length) return;
-  const have = await cli(["lib", "list", "--format", "json"]);
+  let have = ""; // the whole list (as ensureCore: cli() keeps only the last 50 KB)
+  await cli(["lib", "list", "--format", "json"], { onLine: (l) => (have += l + "\n"), quiet: () => true });
   for (const name of names)
     if (!have.includes(`"${name}"`)) {
       emit("build", `Installing the ${name} library (first time only)…\n`);
@@ -1923,11 +2022,20 @@ app.post(
     // The board version the module needs (Freenove N8R8 / N16R8: its flash size).
     let boardSwitched = null;
     let pre = null; // the chip on the port (its real flash and PSRAM), USB uploads
+    const jobPort = port; // the port the upload started on (the job is shown there)
+    let releasePort = null; // holdPort(): the port kept open while compiling
+    if (method === "usb") portJobs.set(jobPort, "upload");
+    try {
     if (method === "usb") {
       await serialMonitor.disconnect();
       pre = await uploadPreflight(port, settings.board); // before compiling
+      if (pre?.chip) notePortChip(pre.port || port, { chip: pre.chip, memory: pre.memory || null }, await serialMonitor.list());
       // The chosen port was not there, the only board's is used (the reply names it).
-      if (pre?.port && pre.port !== port) settings.serialPort = port = pre.port;
+      if (pre?.port && pre.port !== port) {
+        settings.serialPort = port = pre.port;
+        portJobs.delete(jobPort);
+        portJobs.set(port, "upload");
+      }
       // The chip's own USB (Espressif's vendor 303A): the build puts Serial on it on
       // boards whose Serial is the UART socket (lib/flow.js usbCdc).
       const usb = (await serialMonitor.list()).find((p) => p.path === port);
@@ -1936,6 +2044,9 @@ app.post(
         emit("build", `${pre.switchNote}\n`);
         settings.board = boardSwitched = pre.switchTo;
       }
+      // Checked and free: the server keeps it until the flashing starts (holdPort).
+      releasePort = await holdPort(port).catch(() => null);
+      if (releasePort) emit("build", `${port} is held for this upload while the firmware compiles.\n`);
     }
     let fw;
     const where =
@@ -1973,6 +2084,7 @@ app.post(
           { stage: "resources", resources },
         );
       if (method === "usb") {
+        await releasePort?.(); // the uploader opens it now
         emit("build", `Uploading to ${port}…\n`);
         let output;
         try {
@@ -2098,6 +2210,7 @@ app.post(
         size: fw.size,
       });
       progressBar.finish(true);
+      if (method === "usb") notePortChip(port, { board: settings.board, build: fw.build }, await serialMonitor.list());
       return {
         ok: true,
         method,
@@ -2124,6 +2237,11 @@ app.post(
       });
       progressBar.finish(false);
       throw e;
+    }
+    } finally {
+      await releasePort?.(); // a failed compile: the port is free again
+      portJobs.delete(jobPort);
+      portJobs.delete(port);
     }
   }),
 );

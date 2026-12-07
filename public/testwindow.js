@@ -410,7 +410,15 @@ const testWin = { dialog: null, panes: [], ports: new Map(), run: null, win: nul
 // Called by the upload sections (panels.js uploadArea): shown in the chip's pane header.
 function twUploadStatus(chipId, kind, text, detail = "") {
   testWin.status.set(chipId, { kind, text, detail, at: new Date() });
-  for (const p of testWin.panes) if (p.chip.id === chipId) p.showStatus?.();
+  for (const p of testWin.panes)
+    if (p.chip.id === chipId) {
+      // A USB upload (server PC or browser) has the chip's port from the start (the
+      // server holds it while it compiles): the pane shows it connected, Connect off.
+      const method = p.upload?.querySelector(".method-select")?.value;
+      p.usbBusy = kind === "busy" && (method === "usb" || method === "web");
+      p.showStatus?.();
+      p.showConnect?.();
+    }
 }
 const testFloated = () => !!testWin.win && !testWin.win.closed;
 // Timers and painting run in the window that is shown: this page may be minimized
@@ -614,7 +622,31 @@ function testPane(chip, index) {
   // The Connect button says what it is connected to ("Connected COM19").
   pane.showConnect = () => {
     const port = pane.mon.port;
+    // The chip on screen: the USB connection section above (Connect serial) connects it,
+    // so its own Connect would be the same button twice. Other chips keep theirs.
+    const section = $("usbSection");
+    connect.hidden = !!section && !!testWin.body?.contains(section) && pane.chip.id === currentChipId();
+    connect.disabled = !!pane.usbBusy;
+    if (pane.usbBusy) {
+      const method = pane.upload?.querySelector(".method-select")?.value;
+      const where = method === "usb" ? $("serialPort")?.value.trim() || "" : port?.comName || "";
+      connect.classList.add("tw-connected");
+      connect.textContent = `Connected${where ? " " + where : ""}`;
+      connect.title = `The upload has ${where || "the port"}: this pane connects again when it has finished`;
+      dot.classList.add("on");
+      state.textContent = "uploading…";
+      input.disabled = send.disabled = reset.disabled = true;
+      for (const b of quick.querySelectorAll("button")) b.disabled = true;
+      pane.shownBusy = true;
+      return;
+    }
     const on = pane.live();
+    if (pane.shownBusy) {
+      // The upload has ended: until the pane connects again (testWinAfterUpload).
+      pane.shownBusy = false;
+      connect.classList.remove("tw-connected");
+      state.textContent = on ? "connected" : pane.uploading ? "uploading…" : "not connected";
+    }
     const where = port ? port.comName || "" : on ? localSerialPath || "" : "";
     connect.classList.toggle("tw-connected", on);
     connect.textContent = on ? `Connected${where ? " " + where : ""}` : "Connect";
@@ -657,7 +689,7 @@ function testPane(chip, index) {
   pane.box = box;
   pane.showState = (on, message) => {
     if (on && typeof clearPortMissing === "function") clearPortMissing(); // panels.js
-    state.textContent = !on && pane.uploading ? "uploading…" : message.replace(/^Web Serial /, "");
+    state.textContent = !on && (pane.uploading || pane.usbBusy) ? "uploading…" : message.replace(/^Web Serial /, "");
     pane.showCom(); // and the Connect button: "Connected COM19" or Connect
   };
   pane.mon = serialLinkFor(chip.id);
@@ -971,13 +1003,11 @@ function testWinBuild() {
   grid.append(...testWin.panes.map((p) => p.box));
   testWin.notice = el("p", "tw-notice");
   testWin.notice.hidden = true;
+  // (A tooltip, not a paragraph: the window stays compact.)
+  grid.title =
+    "Each chip: ↥ Upload, then its messages and commands on its own USB port (Web Serial; it reconnects after an upload). Debug builds answer many commands; Release builds: help, status, hello, io, wifi, reboot.";
   testWin.body.replaceChildren(
     testWin.notice,
-    el(
-      "p",
-      "muted",
-      "Each chip: ↥ Upload, then its messages and commands on its own USB port (Web Serial; it reconnects after an upload). Debug builds answer many commands; Release builds: help, status, hello, io, wifi, reboot.",
-    ),
     ...(testWin.panes.length > 1 ? [uploadAllRow()] : []),
     grid,
     testScriptsBox(),

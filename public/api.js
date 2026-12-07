@@ -41,15 +41,19 @@ async function api(url, body, method, fetcher = fetch) {
     location.href =
       "/login.html?next=" + encodeURIComponent(location.pathname + location.search);
   }
-  if (!response.ok) {
+  // A long request through Cloudflare (server.js holdOpen) answers 200 at once and
+  // gives its real status in the result.
+  const status = Number.isInteger(data?.httpStatus) ? data.httpStatus : response.status;
+  if (data && typeof data === "object") delete data.httpStatus;
+  if (status < 200 || status > 299) {
     const message =
       typeof data?.error === "string" ? data.error : "Request failed";
     // stage (e.g. "upload") tells callers which step of a multi-step request failed.
     throw Object.assign(
-      Error(`${message} (${verb} ${path}, HTTP ${response.status})`),
+      Error(`${message} (${verb} ${path}, HTTP ${status})`),
       {
         stage: data?.stage,
-        status: response.status,
+        status,
         detail: message,
         lan: data?.lan,
         chip: data?.chip, // upload check: the chip found on the port

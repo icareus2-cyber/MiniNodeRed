@@ -17,12 +17,21 @@
     </header>
     <div id="status" class="status">
       <span class="pair"><span class="dot" id="brokerDot"></span><span id="brokerText">Not connected</span></span>
+      <span class="sep">·</span>
       <span class="pair"><span class="dot" id="chipDot"></span><span id="chipText">Board: unknown</span></span>
     </div>
 
     <main id="panel">
       <div id="controls" class="controls"></div>
       <p id="boardText" class="board-text" hidden></p>
+      <!-- 📷: shown when the board has a camera (its state reports "shots"). -->
+      <section id="camera" class="camera" hidden>
+        <div class="camera-row">
+          <button id="snap" type="button" class="primary">📷 Take a picture</button>
+          <small id="shots"></small>
+        </div>
+        <img id="pic" alt="The latest picture" hidden />
+      </section>
     </main>
 
     <!-- Setup: saved on this phone only. -->
@@ -49,7 +58,20 @@
         <fieldset>
           <legend>MQTT broker</legend>
           <select id="fBroker"></select>
-          <label id="hostRow">Cluster address<input id="fHost" placeholder="abc123.s1.eu.hivemq.cloud" inputmode="url" /></label>
+          <label id="hostRow"
+            >Cluster address<span id="hostQ" class="help-q" role="button" tabindex="0" title="Help" aria-expanded="false">?</span
+            ><input id="fHost" placeholder="abc123.s1.eu.hivemq.cloud" inputmode="url" />
+            <div id="hostHelp" class="help-box" hidden>
+              <ol>
+                <li>Sign in at console.hivemq.cloud (a Google login is fine).</li>
+                <li>Open your cluster (Manage Cluster). No cluster yet: create one on the free Serverless plan.</li>
+                <li>On its Overview page, copy the Cluster URL, e.g. abc123def456.s1.eu.hivemq.cloud.</li>
+                <li>Paste it here without https:// and without a port number.</li>
+              </ol>
+              <p>Username and password are not your Google login: create them in the cluster's Access Management (Credentials), with Publish and Subscribe. The board and the phones use them.</p>
+              <a href="https://console.hivemq.cloud/" target="_blank" rel="noopener">Open console.hivemq.cloud</a>
+            </div>
+          </label>
           <label id="urlRow">WebSocket URL<input id="fUrl" placeholder="wss://broker.example.com:8884/mqtt" inputmode="url" /></label>
           <div class="two">
             <label>Username<input id="fUser" autocapitalize="off" /></label>

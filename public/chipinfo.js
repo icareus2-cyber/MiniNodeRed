@@ -113,13 +113,21 @@ function boardChipOf(board) {
 }
 // Microflow boards ([{ id, label, fqbn, family, flashMB, psramMB }]) that fit the chip:
 // the same chip type, and the flash and PSRAM their build expects.
+// Boards made for exactly this memory come first (a Freenove N16R8 for a 16 MB
+// module), the generic Dev Module after them: it fits every chip of its type, so it
+// is the last thing to suggest.
 function matchBoards(info, list) {
-  return (list || []).filter(
-    (b) =>
-      boardChipOf(b) === info.chip &&
-      !(b.flashMB && info.flashMB && b.flashMB !== info.flashMB) &&
-      !(b.psramMB && info.psramMB != null && info.psramMB < b.psramMB),
-  );
+  const exact = (b) => (b.flashMB && b.flashMB === info.flashMB ? 2 : 0) + (b.psramMB && b.psramMB === info.psramMB ? 1 : 0);
+  return (list || [])
+    .filter(
+      (b) =>
+        boardChipOf(b) === info.chip &&
+        !(b.flashMB && info.flashMB && b.flashMB !== info.flashMB) &&
+        !(b.psramMB && info.psramMB != null && info.psramMB < b.psramMB),
+    )
+    .map((b, i) => [b, i])
+    .sort(([a, i], [b, j]) => exact(b) - exact(a) || i - j)
+    .map(([b]) => b);
 }
 
 // What a USB port is, from its vendor ID (hex text or a number).
@@ -268,34 +276,79 @@ function showChipInfo(area, r) {
   if (r.note) area.append(el("p", "muted", r.note));
   if (!r.chip) return;
   const current = boards.find((b) => b.id === $("board").value);
-  const fits = r.boards || [];
+  // The same board with another memory module (Freenove N8R8 / N16R8) comes first.
+  const family = (b) => b && (b.variantOf || b.id);
+  const sibling = (b) => current && family(boards.find((x) => x.id === b.id)) === family(current);
+  const fits = [...(r.boards || [])].sort((a, b) => sibling(b) - sibling(a));
   const fitsHere = current && fits.some((b) => b.id === current.id);
   showI2cPins(area, fitsHere ? current : boards.find((b) => b.id === fits[0]?.id));
-  if (fitsHere) {
+  const memory = r.flashMB ? ` with ${r.flashMB} MB flash` : "";
+  // Boards with this chip whose memory differs from what was read: still offered (the
+  // reading can be off, e.g. PSRAM beside the chip is not seen), after the ones that fit.
+  const others = boards.filter((b) => boardChipOf(b) === r.chip && !fits.some((f) => f.id === b.id));
+  const needs = (b) =>
+    [b.flashMB && `${b.flashMB} MB flash`, b.psramMB && `${b.psramMB} MB PSRAM`].filter(Boolean).join(", ");
+  if (fitsHere && fits.length === 1 && !others.length) {
     area.append(el("p", "result-head pass", `✓ The Device panel's board, ${current.label}, fits this chip.`));
     return;
   }
-  area.append(
+  if (!fits.length && !others.length) {
+    area.append(el("p", "result-head fail", `Microflow has no board for the ${r.chip}${memory} yet.`));
+    return;
+  }
+  if (!fits.length) {
+    area.append(
+      el(
+        "p",
+        "result-head fail",
+        `No ${r.chip} board in Microflow matches the memory read${memory}${r.psramMB ? ` and ${r.psramMB} MB PSRAM` : ""}. If you know your board, pick it: the memory reading can be wrong (PSRAM beside the chip is not seen).`,
+      ),
+    );
+    fits.push(...others.splice(0));
+  }
+  // Several boards carry this chip (an ESP32-S3 Dev Module and a Freenove ESP32-S3
+  // WROOM CAM read the same): the chip can't say which board it sits on, so the
+  // person picks. The Device panel's board stays chosen when it fits.
+  else area.append(
     el(
       "p",
-      "result-head fail",
-      fits.length
-        ? `The Device panel is set to ${current?.label || "no board"}, which is not built for this ${r.chip}${r.flashMB ? ` with ${r.flashMB} MB flash` : ""}. Boards that fit:`
-        : `Microflow has no board for the ${r.chip}${r.flashMB ? ` with ${r.flashMB} MB flash` : ""} yet.`,
+      fitsHere ? "result-head pass" : "result-head fail",
+      fitsHere
+        ? `✓ The Device panel's board, ${current.label}, fits this chip. ${fits.length + others.length - 1} other board${fits.length + others.length > 2 ? "s use" : " uses"} the ${r.chip} too, and the chip can't tell which board it is on: if yours is another, pick it.`
+        : sibling(fits[0])
+          ? `This is the same board with another memory module (${r.chip}${memory}): the Device panel is set to ${current.label}. Pick ${fits[0].label} (Upload also switches to it by itself).`
+          : `The Device panel is set to ${current?.label || "no board"}, which is not built for this ${r.chip}${memory}. The chip can't tell which board it is on: pick yours.`,
     ),
   );
+  const pick = el("select", "board-pick");
+  const group = (label, list, note) => {
+    if (!list.length) return;
+    const g = document.createElement("optgroup");
+    g.label = label;
+    for (const b of list) {
+      const o = el("option", "", note && needs(b) ? `${b.label} — built for ${needs(b)}` : b.label);
+      o.value = b.id;
+      g.append(o);
+    }
+    pick.append(g);
+  };
+  group(others.length ? "Fit this chip" : `Boards with the ${r.chip}`, fits, !fitsHere && !r.boards?.length);
+  group(`Same ${r.chip}, other memory`, others, true);
+  pick.value = fitsHere ? current.id : fits[0].id;
+  const use = el("button", "primary", "Use this board");
+  const sync = () => (use.disabled = pick.value === current?.id);
+  pick.onchange = sync;
+  sync();
+  use.onclick = async () => {
+    const b = [...fits, ...others].find((x) => x.id === pick.value);
+    $("board").value = b.id;
+    await $("board").onchange?.();
+    if ($("board").value !== b.id) return; // switching was cancelled
+    toast(`Board set to ${b.label}.`);
+    $("modal").close();
+  };
   const row = el("div", "step-row");
-  for (const b of fits.slice(0, 6)) {
-    const use = el("button", "", `Use ${b.label}`);
-    use.onclick = async () => {
-      $("board").value = b.id;
-      await $("board").onchange?.();
-      if ($("board").value !== b.id) return; // switching was cancelled
-      toast(`Board set to ${b.label}.`);
-      $("modal").close();
-    };
-    row.append(use);
-  }
+  row.append(el("label", "", "Your board "), pick, use);
   area.append(row);
 }
 // The button: Local serial asks the server (its esptool); Web Serial and guests read
