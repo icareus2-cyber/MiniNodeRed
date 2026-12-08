@@ -2699,6 +2699,14 @@ table.devices td {
 .verify-step.skip {
   color: var(--muted);
 }
+/* The board runs, but its hardware does not match the flow (lib/verify.js). */
+.verify-step.warn b,
+.verify-step.warn span {
+  color: #b35c00;
+}
+.verify-step.warn {
+  background: #fff6e8;
+}
 /* ðŸ” Test serial port: what the board sent at a step */
 .verify-step pre.serial-sample {
   grid-column: 1 / -1;

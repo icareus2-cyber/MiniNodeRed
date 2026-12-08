@@ -35,3 +35,11 @@ test("received text is shown readably", () => {
   assert.ok(unreadableShare("\x01\x02�ab") > 0.5);
   assert.equal(unreadableShare("text\n"), 0);
 });
+
+test("a build for more flash than the module has is named (N16R8 firmware on an N8R8)", () => {
+  const boot =
+    "ESP-ROM:esp32s3-20210327\nrst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)\nE (204) spi_flash: Detected size(8192k) smaller than the size in the binary image header(16384k). Probe failed.\nassert failed: __esp_system_init_fn_init_flash startup_funcs.c:118 (flash_ret == ESP_OK)\nRebooting...\nrst:0xc (RTC_SW_CPU_RST)";
+  const found = serialFindings(boot);
+  assert.match(found[0], /^Wrong flash size: this module has 8 MB of flash, but the program was built for 16 MB/);
+  assert.match(found[0], /N8R8/);
+});

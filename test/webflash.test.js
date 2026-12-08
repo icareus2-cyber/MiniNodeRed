@@ -135,3 +135,34 @@ test("a port that never answers does not hang the upload", async () => {
   await restartChip(stuck, (ms) => new Promise((r) => setTimeout(r, ms / 20)));
   assert.ok(Date.now() - t0 < 1000);
 });
+
+// The module's flash size before writing: a 16 MB build (Freenove N16R8) on an 8 MB
+// module (N8R8) stopped at "Detected size(8192k) smaller than the size in the binary
+// image header(16384k)" and restarted forever. The server's USB upload checked it
+// (lib/chipcheck.js); the browser upload did not.
+test("the browser upload refuses a build for more flash than the module has", async () => {
+  const s = src.indexOf("function flashProblem(");
+  const { flashProblem, readFlashMB } = new Function(`${src.slice(s, src.indexOf("// Closes the upload's connection."))}; return { flashProblem, readFlashMB };`)();
+  const list = [
+    { id: "freenove-s3cam", label: "Freenove N8R8", flashMB: 8 },
+    { id: "freenove-s3cam-n16r8", label: "Freenove N16R8", flashMB: 16, variantOf: "freenove-s3cam" },
+    { id: "esp32", label: "ESP32 Dev" },
+  ];
+  const small = flashProblem(8, "freenove-s3cam-n16r8", list);
+  assert.match(small, /has 8 MB of flash, but the Device panel is set to Freenove N16R8, built for 16 MB/);
+  assert.match(small, /would not start/);
+  assert.match(small, /Choose Freenove N8R8 in the Device panel/);
+  assert.match(small, /Nothing was written/);
+  assert.match(flashProblem(16, "freenove-s3cam", list), /Choose Freenove N16R8/, "more flash: its own version");
+  assert.equal(flashProblem(16, "freenove-s3cam-n16r8", list), "");
+  assert.equal(flashProblem(null, "freenove-s3cam-n16r8", list), "", "not read: no refusal");
+  assert.equal(flashProblem(4, "esp32", list), "", "boards without a set flash size");
+  // The JEDEC flash ID's top byte is the size: 0x17 = 8 MB (this N8R8: c84017).
+  const sizes = { 23: "8MB", 24: "16MB" };
+  assert.equal(await readFlashMB({ readFlashId: async () => 0x1740c8, DETECTED_FLASH_SIZES: sizes }), 8);
+  assert.equal(await readFlashMB({ readFlashId: async () => 0x1840c8, DETECTED_FLASH_SIZES: sizes }), 16);
+  assert.equal(await readFlashMB({ readFlashId: async () => { throw Error("x"); } }), null);
+  // Checked after connecting, before anything is written.
+  assert.ok(src.indexOf("const wrongFlash = flashProblem(flashMB, board);") < src.indexOf("await loader.writeFlash("));
+  assert.match(src, /if \(wrongFlash\) throw Object\.assign\(Error\(wrongFlash\), \{ final: true/);
+});

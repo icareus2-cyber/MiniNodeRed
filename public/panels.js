@@ -898,12 +898,12 @@ async function verifyInto(container, options, { usb = true } = {}) {
       rows[index] ||= list.appendChild(el("div", "verify-step"));
       rows[index].className =
         "verify-step " +
-        (step.ok === null ? "skip" : step.ok ? "pass" : "fail");
+        (step.ok === null ? "skip" : step.warn ? "warn" : step.ok ? "pass" : "fail");
       rows[index].replaceChildren(
         el(
           "b",
           "",
-          `${step.ok === null ? "–" : step.ok ? "✓" : "✗"} ${step.name}`,
+          `${step.ok === null ? "–" : step.warn ? "⚠" : step.ok ? "✓" : "✗"} ${step.name}`,
         ),
         el("span", "", step.detail),
       );
@@ -929,6 +929,11 @@ async function verifyInto(container, options, { usb = true } = {}) {
     status.textContent = report.ok
       ? `✓ Board ${d.id || ""} is alive${d.build ? " · build " + d.build : ""}`
       : "✗ Board check failed — see the first ✗ below";
+    // Runs, but the hardware does not match the flow: said at the top, and as a toast.
+    if (report.warnings?.length) {
+      status.textContent += ` · ⚠ ${report.warnings.length === 1 ? "a hardware warning" : `${report.warnings.length} hardware warnings`} below`;
+      toast(`⚠ Board ${d.id || ""}: ${report.warnings[0]}`);
+    }
     const actions = el("div", "actions spaced-top");
     actions.append(runAgain);
     if (d.id && d.id !== $("deviceId").value.trim())
@@ -1924,6 +1929,8 @@ async function uploadArea(compact = false) {
       // Written, but the board's check after the restart failed.
       if (checks.querySelector(".verify-step.fail"))
         status("warn", "⚠ Uploaded · board check failed", `Build ${r.build}: see the checks below`);
+      else if (report?.warnings?.length)
+        status("warn", "⚠ Uploaded · check the hardware", `Build ${r.build} runs: ${report.warnings[0]}`);
       // Now work with the board itself: PUSH, ▶, Switch and 🖼 go to it.
       const id =
         request.settings.deviceId ||

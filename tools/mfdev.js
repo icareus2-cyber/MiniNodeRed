@@ -12,6 +12,7 @@
 //   node tools/mfdev.js trace COM3                              the values the nodes received
 //   node tools/mfdev.js watch COM3 [--seconds 30] [--elf …]     serial log; panics decoded
 //   node tools/mfdev.js decode --elf file.elf 0x42001234 …      addresses → source lines
+//   node tools/mfdev.js camtest COM3 [--pictures 3]             picture speed: camera, WiFi, upload, PC download
 //
 // Close Microflow's serial monitor for the port first (one program per port).
 const fs = require("node:fs");
@@ -22,6 +23,24 @@ const { spawnSync } = require("node:child_process");
 const ROOT = path.join(__dirname, "..");
 const BAUD = 115200;
 
+// The PC downloads a picture from the board n times: bytes, time, and failures.
+async function timeDownloads(url, n, ms = 20000) {
+  const runs = [];
+  for (let k = 0; k < n; k++) {
+    const start = Date.now();
+    try {
+      const r = await fetch(`${url}?t=${start}`, { signal: AbortSignal.timeout(ms) });
+      const bytes = (await r.arrayBuffer()).byteLength;
+      runs.push({ ok: r.ok, bytes, ms: Date.now() - start });
+    } catch (e) {
+      runs.push({ ok: false, ms: Date.now() - start, error: e.name === "TimeoutError" ? `no picture in ${ms / 1000} s` : e.message });
+    }
+  }
+  const good = runs.filter((x) => x.ok);
+  const avg = good.length ? Math.round(good.reduce((a, x) => a + x.ms, 0) / good.length) : null;
+  const kbs = good.length ? Math.round(good.reduce((a, x) => a + x.bytes, 0) / 1024 / (good.reduce((a, x) => a + x.ms, 0) / 1000)) : null;
+  return { url, got: `${good.length} of ${n}`, avgMs: avg, kbPerS: kbs, runs };
+}
 // ── Arguments ──
 function parseArgs(argv) {
   const opts = { _: [] };
@@ -123,20 +142,38 @@ class SerialTarget {
     return null;
   }
   // Sends a test terminal command; the reply is the "» " lines that follow.
+  // One listener takes every reply line: several often arrive in the same chunk (help,
+  // wifi scan, camtest), and a listener added after the first line would miss the rest.
   async command(text, ms = 6000) {
     const reply = [];
-    const first = this.waitFor((l) => (l.startsWith("» ") ? l.slice(2) : null), ms);
-    await this.write(text + "\n");
-    const one = await first;
-    if (one === null) return null;
-    reply.push(one);
-    // More lines of the same reply arrive together (help, wifi scan).
-    for (;;) {
-      const more = await this.waitFor((l) => (l.startsWith("» ") ? l.slice(2) : null), 250);
-      if (more === null) break;
-      reply.push(more);
+    let last = 0;
+    let wake = null;
+    const on = (l) => {
+      if (!l.startsWith("» ")) return;
+      reply.push(l.slice(2));
+      last = Date.now();
+      wake?.();
+    };
+    this.waiters.push(on);
+    try {
+      await this.write(text + "\n");
+      const end = Date.now() + ms;
+      // Up to ms for the first line, then until 250 ms pass without another.
+      for (;;) {
+        const wait = reply.length ? last + 250 - Date.now() : end - Date.now();
+        if (wait <= 0) break;
+        let timer;
+        await new Promise((r) => {
+          wake = r;
+          timer = setTimeout(r, wait);
+        });
+        clearTimeout(timer); // woken by a line: no timer left to keep the process up
+        wake = null;
+      }
+    } finally {
+      this.waiters = this.waiters.filter((w) => w !== on);
     }
-    return reply.join("\n");
+    return reply.length ? reply.join("\n") : null;
   }
   async close() {
     if (this.port?.isOpen) await new Promise((r) => this.port.close(() => r()));
@@ -354,6 +391,23 @@ async function main(argv, out = (o) => console.log(JSON.stringify(o, null, 2)), 
       out(r);
       return r.ok ? 0 : 1;
     }
+    case "camtest": {
+      // The board's own test (camtest: camera, WiFi round trips, upload to the broker),
+      // then the PC downloads the picture from the board's web server, as a phone on the
+      // same WiFi would (no download when the PC cannot reach the board).
+      if (/^https?:/i.test(targets[0] || "")) throw Error("camtest <serial port>");
+      const r = await withTarget(targets[0], async (t) => {
+        const hello = (await t.command("hello", 6000)) || "";
+        const reply = await t.command(`camtest ${+opts.pictures || 3}`, (+opts.timeout || 150) * 1000);
+        const result = { target: targets[0], ok: reply !== null && !/^error/.test(reply), board: reply === null ? null : reply.split("\n") };
+        if (reply === null) result.error = "no reply: a build without camtest (upload the new firmware), or the test took too long";
+        const pic = /Camera picture: (http:\/\/[^\s]+)\.png/.exec(hello);
+        if (pic) result.pcDownload = await timeDownloads(pic[1] + ".jpg", +opts.pictures || 3);
+        return result;
+      }, deps);
+      out(r);
+      return r.ok ? 0 : 1;
+    }
     case "decode": {
       const addrs = [target, ...rest].filter(Boolean);
       if (!opts.elf) throw Error("decode --elf <file> <0xaddr…>");
@@ -370,12 +424,13 @@ async function main(argv, out = (o) => console.log(JSON.stringify(o, null, 2)), 
           "trace <port> [--after seq]",
           "watch <port> [--seconds 30] [--elf file | --board id]",
           "decode --elf <file> <0xaddr…>",
+          "camtest <port> [--pictures 3] [--timeout 150]",
         ],
       });
       return what ? 1 : 0;
   }
 }
-module.exports = { main, parseArgs, portKind, panicAddrs, decode, findElf, findAddr2line, SerialTarget, WebTarget, checkOne };
+module.exports = { main, timeDownloads, parseArgs, portKind, panicAddrs, decode, findElf, findAddr2line, SerialTarget, WebTarget, checkOne };
 if (require.main === module)
   main(process.argv.slice(2)).then(
     (code) => process.exit(code),

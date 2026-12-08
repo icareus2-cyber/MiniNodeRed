@@ -114,6 +114,12 @@ test("the API: each account sees and claims its own Device IDs", async () => {
     assert.equal((await phones([{ ...p1, key: "short" }])).status, 400);
     assert.equal((await phones([{ ...p1, name: "  " }])).status, 400);
     assert.equal((await phones([{ ...p1, link: "javascript:alert(1)" }])).status, 400);
+    // A board on the home WiFi by its IP (Android phones can't always open .local names).
+    assert.equal((await phones([{ ...p1, link: "http://192.168.1.145/phone#k=k1k1k1k1k1k1k1" }])).status, 200);
+    assert.equal((await phones([{ ...p1, link: "http://10.0.0.7/#k=k1k1k1k1k1k1k1" }])).status, 200);
+    assert.equal((await phones([{ ...p1, link: "http://8.8.8.8/#k=k1k1k1k1k1k1k1" }])).status, 400, "only home-network addresses");
+    assert.equal((await phones([{ ...p1, link: "http://192.168.1.145.evil.com/#k=x" }])).status, 400);
+    assert.deepEqual((await phones([p1, p2])).json, { ok: true });
     assert.equal((await phones(Array.from({ length: 21 }, (_, i) => ({ ...p1, key: `key${i}`.padEnd(12, "x") })))).status, 400);
     assert.equal((await ask("PUT", "/api/device-ids/pump-7x/phones", { cookie: eve, body: { phones: [p1] } })).status, 404);
     assert.equal((await ask("GET", "/api/device-ids", { cookie: dee })).json[0].phones.length, 2, "unchanged");
@@ -155,10 +161,10 @@ test("phone control: the connected board keeps its Device ID, phones and panel a
       "\n}\n" +
       from("const randomDeviceId = ", "// The board's phones (each its own key") +
       from("const phoneLinkJson = ", "// ── 🔒 Security") +
-      "\nthis.fns = { phoneDeviceIdFor, claimDeviceId, phonePanelOf, phoneSetupLink };",
+      "\nthis.fns = { phoneDeviceIdFor, claimDeviceId, phonePanelOf, phoneSetupLink, phoneLocalHost, phoneHostOf };",
     Object.assign(box, { asked, btoa: (s) => Buffer.from(s, "binary").toString("base64"), atob: (s) => Buffer.from(s, "base64").toString("binary") }),
   );
-  const { phoneDeviceIdFor, claimDeviceId, phonePanelOf, phoneSetupLink } = box.fns;
+  const { phoneDeviceIdFor, claimDeviceId, phonePanelOf, phoneSetupLink, phoneLocalHost, phoneHostOf } = box.fns;
   const link = phoneSetupLink({ device: "board-0p6p1j", panel: "n3c7ce627834c", key: "abcdefghijkm2345" });
   const ids = [
     { id: "board-0p6p1j", flowId: "flow-old", flowName: "Old copy", chip: "", phones: [{ name: "Mum", key: "abcdefghijkm2345", link }] },
@@ -190,4 +196,24 @@ test("phone control: the connected board keeps its Device ID, phones and panel a
   box.calls.length = 0;
   assert.equal(await claimDeviceId("board-0p6p1j", false), false, "Cancel: not taken over");
   assert.equal(asked.length, 1);
+  // Local mode: the QR codes carry the connected board's IP (Android phones often
+  // can't open .local names), else the address in the board's earlier links.
+  box.chipLast = { id: "board-5o2d57", ip: "192.168.1.145", at: Date.now() };
+  assert.equal(phoneLocalHost(ids, "board-5o2d57"), "192.168.1.145");
+  box.chipLast = { id: "board-5o2d57", ip: "192.168.1.145", at: Date.now() - 11 * 60000 };
+  assert.equal(phoneLocalHost(ids, "board-5o2d57"), "", "an old status: no address");
+  box.chipLast = { id: "board-5o2d57", ip: "(IP unset)", at: Date.now() };
+  const local = [
+    { id: "board-5o2d57", phones: [{ link: "http://192.168.1.150/phone#k=abc" }] },
+    { id: "board-x", phones: [{ link: "http://board-x.local/phone#k=abc" }] },
+  ];
+  assert.equal(phoneLocalHost(local, "board-5o2d57"), "192.168.1.150");
+  assert.equal(phoneLocalHost(local, "board-x"), "", "a .local link: no address");
+  assert.equal(phoneHostOf(" http://192.168.1.145/phone#k=x "), "192.168.1.145");
+  assert.equal(phoneHostOf("Board-5o2d57.local"), "board-5o2d57.local");
+  assert.equal(phoneHostOf("192.168.1.145:80 x"), "");
+  assert.equal(phoneHostOf("10.0.0.7"), "10.0.0.7");
+  assert.equal(phoneHostOf("8.8.8.8"), "", "only home-network addresses (as the server keeps them)");
+  assert.equal(phoneHostOf("192.168.1.999"), "");
+  assert.equal(phoneHostOf("example.com"), "");
 });

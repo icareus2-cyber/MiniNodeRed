@@ -604,3 +604,30 @@ test("reason 2 names the access point and the lower transmit power already tried
   assert.match(wifi.detail, /reason 2 \(the router did not finish the login in time .*\), router signal -57 dBm, access point a8:6b:ad:12:34:56; it already tried with less transmit power \(15 dBm\)/);
   assert.match(wifi.detail, /not a hub\) or a 5 V 2 A charger/);
 });
+test("hardware that does not match the flow is a warning, not a failed check", async () => {
+  const { hardwareWarnings } = require("../lib/verify");
+  // The board found an OV5640 while the Camera node says OV2640, and WiFi needed less power.
+  const Port = fakeBoard(() => status({ wifi: 3, mqtt: 0, ip: "192.168.1.145", hw: 1 | 4, cam: 0x5640 }));
+  const seen = [];
+  const report = await verifyBoard({ serialPort: "COM19", family: "esp32", Port, limits: fast, onStep: (i, s) => seen.push(s) });
+  assert.equal(report.ok, true, "the board runs: the upload is not a failure");
+  const hw = seen.at(-1);
+  assert.equal(hw.name, "Hardware matches the flow");
+  assert.equal(hw.warn, true);
+  assert.match(hw.detail, /The camera is an OV5640, not the one set in the Camera node: set the Camera node's sensor to OV5640/);
+  assert.match(hw.detail, /less transmit power/);
+  assert.equal(report.warnings.length, 2);
+  // Everything as the flow expects: a plain ✓.
+  const good = await verifyBoard({ serialPort: "COM19", family: "esp32", Port: fakeBoard(() => status({ wifi: 3, mqtt: 0, hw: 0 })), limits: fast });
+  assert.equal(good.steps.at(-1).warn, false);
+  assert.deepEqual(good.warnings, []);
+  // Older firmware without "hw": no hardware step at all.
+  const old = await verifyBoard({ serialPort: "COM19", family: "esp32", Port: fakeBoard(() => status({ wifi: 3, mqtt: 0 })), limits: fast });
+  assert.ok(!old.steps.some((s) => s.name === "Hardware matches the flow"));
+  // Each flag says what to do.
+  assert.match(hardwareWarnings({ hw: 2 })[0], /camera did not start: check its ribbon cable/);
+  assert.match(hardwareWarnings({ hw: 8 })[0], /power dip \(brownout\)/);
+  assert.match(hardwareWarnings({ hw: 16 })[0], /No PSRAM found/);
+  assert.match(hardwareWarnings({ hw: 0 }, { lowerPower: 15 })[0], /\(15 dBm\)/, "seen in the WiFi messages too");
+  assert.match(hardwareWarnings({ hw: 1, cam: 0x26 })[0], /The camera is an OV2640/);
+});

@@ -147,3 +147,41 @@ test("mfdev without an ELF says how to get one", () => {
   assert.equal(r.file, null);
   assert.match(r.note, /upload the flow from Microflow first, or pass --elf/);
 });
+
+test("mfdev camtest prints the board's speed test and times the PC's downloads", async () => {
+  const http = require("node:http");
+  const server = http.createServer((req, res) => {
+    if (req.url.startsWith("/camera/cam.jpg")) { res.writeHead(200, { "Content-Type": "image/jpeg" }); res.end(Buffer.alloc(30000)); }
+    else { res.writeHead(404); res.end(); }
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const at = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const { sent, deps } = fakeBoard((cmd) =>
+      ({
+        hello: `» Microflow abc debug as t\n» Camera picture: ${at}/camera/cam.png (type camera for a new one)`,
+        "camtest 2": "» picture speed test (2 pictures)\n» camera: 640x480 JPEG from the camera, 28.0 KB; a picture takes 120 ms (110-130)",
+      })[cmd],
+    );
+    let printed;
+    const code = await mfdev.main(["camtest", "COM9", "--pictures", "2"], (o) => (printed = o), deps);
+    assert.equal(code, 0, JSON.stringify(printed));
+    assert.deepEqual(sent, ["hello", "camtest 2"]);
+    assert.equal(printed.board.length, 2);
+    assert.match(printed.board[1], /^camera: 640x480/);
+    assert.equal(printed.pcDownload.got, "2 of 2");
+    assert.equal(printed.pcDownload.runs[0].bytes, 30000);
+  } finally {
+    server.closeAllConnections(); // fetch keeps its sockets open
+    server.close();
+  }
+});
+
+test("mfdev camtest on a build without it says to upload the new firmware", async () => {
+  const { deps } = fakeBoard((cmd) => (cmd === "hello" ? "» Microflow abc" : cmd.startsWith("camtest") ? "» error: unknown command 'camtest' (try help)" : null));
+  let printed;
+  const code = await mfdev.main(["camtest", "COM9"], (o) => (printed = o), deps);
+  assert.equal(code, 1);
+  assert.equal(printed.ok, false);
+  assert.equal(printed.pcDownload, undefined, "no camera address, no download");
+});

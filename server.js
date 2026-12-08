@@ -584,6 +584,11 @@ app.get(
   "/api/device-ids",
   route((req) => store.listDeviceIds(req.user)),
 );
+// A phone's QR link: the phone app (https://), or a board on the home WiFi by its name
+// (http://<device id>.local/) or its home-network IP (http://192.168.1.145/), which
+// Android phones open when they can't open .local names.
+const PHONE_LINK =
+  /^(https:\/\/|http:\/\/([a-z0-9-]+\.local|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\/)/i;
 // { id, flowId, chip, move, link } → { ok: true, id } or { ok: false, taken, flowName }.
 // link: the board's QR link (it carries the access key), kept for its owner only.
 app.post(
@@ -592,7 +597,7 @@ app.post(
     const { id, flowId, chip = "", move = false, link = null } = req.body || {};
     if (!DEVICE_ID.test(String(id))) throw Error("Device ID: letters, digits, - and _ (up to 32).");
     if (typeof chip !== "string" || chip.length > 64) throw Error("Bad chip.");
-    if (link !== null && (typeof link !== "string" || link.length > 4000 || !/^(https:\/\/|http:\/\/[a-z0-9-]+\.local\/)/i.test(link)))
+    if (link !== null && (typeof link !== "string" || link.length > 4000 || !PHONE_LINK.test(link)))
       throw Error("Bad link.");
     if (!flowId || !store.canWriteFlow(String(flowId), req.user)) throw notFound("Flow");
     return store.claimDeviceId(String(id), String(flowId), chip, req.user, !!move, link);
@@ -601,7 +606,6 @@ app.post(
 // The phones that may switch the board: [{ name, key, link }] (each its own access
 // key; the board's firmware lists them). Replaces the list.
 const PHONE_KEY = /^[a-z0-9]{12,40}$/;
-const PHONE_LINK = /^(https:\/\/|http:\/\/[a-z0-9-]+\.local\/)/i;
 app.put(
   "/api/device-ids/:id/phones",
   route((req) => {
@@ -1391,17 +1395,15 @@ function lanAddress() {
 }
 // Progress bar for a compile or an upload (lib/progress.js), sent as "progress"
 // events; stage times are kept per board for the next estimate.
+// Where sketches are built (builds/<board>/…). BUILDS_DIR: another folder, e.g. for a
+// second server on this PC (tests), so it never replaces the main one's last build.
+const BUILDS = process.env.BUILDS_DIR ? path.resolve(process.env.BUILDS_DIR) : path.join(__dirname, "builds");
 function buildProgress(action, settings, method) {
   return new BuildProgress({
     action,
     method,
     family: boards[settings.board]?.family,
-    timingFile: path.join(
-      __dirname,
-      "builds",
-      String(settings.board),
-      "timing.json",
-    ),
+    timingFile: path.join(BUILDS, String(settings.board), "timing.json"),
     send: (p) => emit("progress", p.label, { ...p, action, quiet: true }),
   });
 }
@@ -1527,7 +1529,7 @@ async function ensureLibraries(names = []) {
 }
 // Compiles generated source as builds/<folder>/<name>/<name>.ino (persistent cache).
 async function compileSketch(folder, name, fw, progress) {
-  const root = path.join(__dirname, "builds", folder);
+  const root = path.join(BUILDS, folder);
   const dir = path.join(root, name);
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, name + ".ino"), fw.source);

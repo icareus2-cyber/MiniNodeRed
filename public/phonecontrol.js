@@ -632,6 +632,27 @@ function phoneRunningId(ids) {
 // The ID to offer: this board's own, else the one the connected board runs (keeping
 // its phones' QR codes), else the Device panel's when no other board has it, else a
 // new one. note: why it is not the Device panel's.
+// Local mode: the address the phones open. The connected board's IP (its status in the
+// last 10 minutes), else the address in this board's earlier links, else "" (the
+// .local name, which many Android phones can't open).
+const PHONE_IP = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+function phoneLocalHost(ids, id) {
+  const now = typeof chipLast !== "undefined" ? chipLast : null;
+  if (now && phoneHostOf(now.ip) && Date.now() - (now.at || 0) < 600000) return now.ip;
+  const record = ids.find((d) => sameId(d.id, id));
+  for (const p of record?.phones || []) {
+    const m = /^http:\/\/([^/#:]+)/.exec(p.link || "");
+    if (m && !/\.local$/i.test(m[1])) return m[1];
+  }
+  return "";
+}
+// What the phones open: a home-network IP (192.168.…, 10.…, 172.16–31.…) or a .local
+// name, as the server keeps them (server.js PHONE_LINK); "" otherwise.
+const phoneHostOf = (text) => {
+  const h = String(text || "").trim().replace(/^https?:\/\//i, "").replace(/[/#?].*$/, "").toLowerCase();
+  const home = /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h) && PHONE_IP.test(h) && h.split(".").every((n) => Number(n) <= 255);
+  return home || /^[a-z0-9-]{1,63}\.local$/.test(h) ? h : "";
+};
 function phoneDeviceIdFor(ids, base) {
   const chip = phoneChip();
   const own = flow.id && ids.find((d) => d.flowId === flow.id && d.chip === chip);
@@ -841,6 +862,16 @@ async function phoneControl() {
   const deviceRow = field("Device ID", device, "");
   form.append(known);
   if (offer.note) form.append(el("p", "pwa-note", offer.note));
+  // Local mode: the address in the QR codes. The board's IP works on every phone.
+  const address = Object.assign(el("input"), { value: phoneLocalHost(ids, offer.id), maxLength: 64, placeholder: "e.g. 192.168.1.145" });
+  const addressRow = field("Board address (local)", address, "");
+  const addressHint = () => {
+    const name = `${(device.value.trim() || "board").toLowerCase()}.local`;
+    addressRow.hint.textContent = address.value.trim()
+      ? "The phones open the board here: give the board this fixed IP in your router, so it stays the same."
+      : `Empty: the QR codes use ${name}, which many Android phones can't open. The board's IP works everywhere: connect the board (USB or LAN) to fill it in, or type it (the board prints “Web page: http://…” on USB serial).`;
+  };
+  address.oninput = addressHint;
   // The phones: each gets its own key and QR code. The board's own list under the
   // account, else the keys in its code (a board set up before: one key), else one.
   // Another of the account's boards (its Device ID chosen, or the connected board
@@ -859,6 +890,8 @@ async function phoneControl() {
   let before = phonesOf(offer.id);
   const phones = before.length ? before.map((p) => ({ ...p })) : [{ name: "Phone 1", key: null }];
   device.onchange = () => {
+    if (!address.value.trim()) address.value = phoneLocalHost(ids, device.value.trim());
+    addressHint();
     const next = phonesOf(device.value.trim());
     if (!next.length && !before.length) return; // nothing to bring along: the list stays
     before = next;
@@ -909,6 +942,8 @@ async function phoneControl() {
     const b = PHONE_BROKERS[brokerPick.value] || {};
     hostRow.hidden = userRow.hidden = passRow.hidden = !b.login;
     testRow.hidden = local;
+    addressRow.hidden = !local;
+    addressHint();
     testOut.replaceChildren();
     host.required = user.required = pass.required = !!b.login;
     brokerRow.hint.textContent = local
@@ -954,6 +989,9 @@ async function phoneControl() {
             ? "The Device ID is the board's name on your WiFi: letters, digits and - (not first or last)."
             : "The Device ID: letters, digits, - and _.",
         );
+      const where = local && address.value.trim() ? phoneHostOf(address.value) : "";
+      if (local && address.value.trim() && !where)
+        throw Error("The board address: its IP on your home WiFi, e.g. 192.168.1.145 (or its name, <Device ID>.local), without anything after it.");
       // Kept under the account: no other board may have it.
       // The panel ID in its phones' links (the topics): kept, so their QR codes still work.
       const record = ids.find((d) => sameId(d.id, id));
@@ -969,6 +1007,7 @@ async function phoneControl() {
       const info = {
         ...made,
         device: id,
+        host: where || `${id.toLowerCase()}.local`,
         mqtt,
         login: !!b.login,
         newPhones: named.filter((p) => !before.some((x) => x.key === p.key)).map((p) => p.name),
@@ -976,7 +1015,7 @@ async function phoneControl() {
       };
       const linkFor = (key) =>
         local
-          ? `http://${id.toLowerCase()}.local${made.path || "/"}#k=${key}`
+          ? `http://${info.host}${made.path || "/"}#k=${key}`
           : phoneSetupLink({ ...setup, key });
       const setup = {
         title: title.value.trim().slice(0, 40),
@@ -1085,9 +1124,12 @@ function phoneInstallLocal(phones, made) {
     `Save the flow, then ⬆ Upload it over USB. ${made.mqtt ? "WiFi is ticked (MQTT stays on: other parts of this flow use the broker)." : "WiFi is ticked and MQTT is off: the board needs no broker and no internet."}`,
   );
   step("Connect the phone to the same WiFi as the board.");
-  step(`On each phone, scan its own QR code with the camera: http://${made.device.toLowerCase()}.local/ opens the panel, served by the board, and the phone keeps its key. It is now paired with its code: a copy on another phone does nothing. Always open it the same way (one Home screen icon): the .local name and the IP address count as two different phones.`);
+  const byName = /\.local$/.test(made.host || "");
+  step(`On each phone, scan its own QR code with the camera: http://${made.host}${made.path || "/"} opens the panel, served by the board, and the phone keeps its key. It is now paired with its code: a copy on another phone does nothing. Always open it the same way (one Home screen icon): the .local name and the IP address count as two different phones.`);
   step(
-    `If the phone can't open the name (some Android phones don't know .local names), open the board's IP address once with the key: http://<IP>${made.path || "/"}#k=… (the end of the link above). The board prints “Web page: http://192.168…” on USB serial when it joins the WiFi, and your router lists it. Give the board a fixed IP in the router.`,
+    byName
+      ? `If the phone can't open the name (many Android phones don't know .local names), open the board's IP address once with the key: http://<IP>${made.path || "/"}#k=… (the end of the link above), or press the PWA button again with the board connected: the QR codes then carry its IP. The board prints “Web page: http://192.168…” on USB serial when it joins the WiFi, and your router lists it. Give the board a fixed IP in the router.`
+      : `Give the board the fixed IP ${made.host} in your router (DHCP reservation): if its address changes, the phones' links stop working until you press the PWA button again with the new one.`,
   );
   step("Keep it on the phone: Android (Chrome) ⋮ → Add to Home screen; iPhone (Safari) Share → Add to Home Screen.");
   step("A phone that lost its pairing (browser data cleared, or opened by IP instead of the name) pairs again after “phone unpair N” in the terminal (USB, any serial monitor at 115200), N its number in the list. No upload needed.");

@@ -318,6 +318,11 @@ test("cloud phone camera: the code publishes the picture; the firmware has camer
   assert.match(sketch, /esp_camera_fb_get\(\) : NULL;\r?\n.*\r?\n.*\r?\n  if \(fb\) \{ esp_camera_fb_return\(fb\); fb = esp_camera_fb_get\(\); \}/);
   assert.match(sketch, /network\.setCACert\(MF_MQTT_CA\)/, "port 8883: MQTT over TLS");
   assert.match(sketch, /network\.setConnectionTimeout\(5000\)/, "a stalled write gives up before the MQTT keep-alive");
+  // The TLS login gets 15 s (a slow, lossy WiFi), then writes 5 s again.
+  assert.match(
+    sketch,
+    /network\.setConnectionTimeout\(15000\);\r?\n#endif\r?\n    bool linked = mqtt\.connect\([^\n]*\r?\n#if ESP_ARDUINO_VERSION_MAJOR >= 3\r?\n    network\.setConnectionTimeout\(5000\);/,
+  );
   assert.match(sketch, /mqtt\.beginPublish\(mfPicTopic\.c_str\(\), n \+ 7, false\)/, "in parts, not retained");
   assert.match(sketch, /mqtt\.loop\(\);\r?\n#ifdef MF_CAMERA_MQTT\r?\n  mfPicPump\(\);/, "one part per pass of loop()");
   const offline = build({ ...flow, board: settings.board }, { ...settings, mqtt: false }).source;

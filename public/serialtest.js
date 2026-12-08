@@ -45,6 +45,13 @@ function serialFindings(text) {
   const has = (re) => re.test(text);
   if (has(/waiting for download|download mode|boot:0x[0-9a-f]+ \((DOWNLOAD|UART)/i))
     out.push("The chip is in DOWNLOAD mode (waiting for an upload), not running the program: release the BOOT button (GPIO 0) and press RESET, or ⟲ Reset board.");
+  // A build for more flash than the module has (e.g. Freenove N16R8 firmware on an
+  // N8R8): it stops before the program, every time.
+  const flash = /Detected size\((\d+)k\) smaller than the size in the binary image header\((\d+)k\)/i.exec(text);
+  if (flash)
+    out.push(
+      `Wrong flash size: this module has ${flash[1] / 1024} MB of flash, but the program was built for ${flash[2] / 1024} MB, so it never starts (a reset loop). In the Device panel choose the board version with ${flash[1] / 1024} MB flash (e.g. Freenove … N8R8), then upload again.`,
+    );
   if (has(/Brownout detector was triggered/i))
     out.push("Brownout: the supply voltage dropped (the camera and WiFi draw a lot). Use a better USB cable or port, or a powered hub.");
   if (has(/Guru Meditation Error|Backtrace:|abort\(\) was called|Stack smashing|LoadProhibited|StoreProhibited|IllegalInstruction/i))

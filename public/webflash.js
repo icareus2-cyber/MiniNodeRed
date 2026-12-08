@@ -107,6 +107,41 @@ function psramProblem(chipText, psram) {
   return `The camera needs ${f(psram.need)} of PSRAM, but this module has ${mb} MB (${f(room)} free for pictures): the camera would not start. Choose a smaller resolution, Grey or Colour JPEG in the Camera node, then upload again. Nothing was written: the board keeps its program.`;
 }
 
+// The module's flash against the board chosen in the Device panel (as the server's USB
+// upload does, lib/chipcheck.js). A build for 16 MB (Freenove N16R8) on an 8 MB module
+// (N8R8) does not start: the chip stops at "Detected size(8192k) smaller than the size
+// in the binary image header(16384k)" and restarts again and again. flashMB: what the
+// chip's flash ID says (null: not read). Returns an error message, or "" when it fits.
+function flashProblem(flashMB, boardId, list = boards) {
+  const b = list.find((x) => x.id === boardId);
+  if (!b?.flashMB || !flashMB || flashMB === b.flashMB) return "";
+  const family = b.variantOf || b.id;
+  const fits = list.filter((x) => (x.id === family || x.variantOf === family) && x.flashMB === flashMB);
+  // More flash than the build uses: it runs (the rest stays unused), unless a version
+  // of this board made for that much exists to choose.
+  if (flashMB > b.flashMB && !fits.length) return "";
+  const choose = fits.length
+    ? `Choose ${fits.map((x) => x.label).join(" or ")} in the Device panel, then upload again.`
+    : "Choose the board with this module's flash size in the Device panel, then upload again.";
+  return (
+    `This module has ${flashMB} MB of flash, but the Device panel is set to ${b.label}, built for ${b.flashMB} MB. ` +
+    (flashMB < b.flashMB ? "That program would not start on this module (it would restart again and again). " : "") +
+    `${choose} Nothing was written: the board keeps its program.`
+  );
+}
+// The flash size (MB) from the chip's flash ID (JEDEC: the size code is its top byte,
+// 0x18 = 16 MB, 0x17 = 8 MB; esptool-js's own table), or null.
+async function readFlashMB(loader) {
+  try {
+    const code = ((await loader.readFlashId()) >> 16) & 0xff;
+    const text = loader.DETECTED_FLASH_SIZES?.[code] || "";
+    const m = /^(\d+)MB$/.exec(text);
+    return m ? Number(m[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
 // Closes the upload's connection. After the restart an ESP32-S3 on its own USB leaves
 // and comes back, and esptool-js's disconnect() may then wait forever for its reader;
 // after 3 s the reader is cancelled and the port closed here. Otherwise the browser
@@ -182,6 +217,17 @@ async function webFlash(port, firmware, { board, onProgress, onLine, onStage, ps
         );
       const tooBig = psramProblem(chipText, psram);
       if (tooBig) throw Object.assign(Error(tooBig), { final: true });
+      // The module's memory before anything is written: flash size, and PSRAM for
+      // boards that need it (camera boards).
+      const flashMB = await readFlashMB(loader);
+      const b = boards.find((x) => x.id === board);
+      const psramMB = Number(/Embedded PSRAM (\d+)\s*MB/i.exec(chipText)?.[1]) || 0;
+      onLine?.(`Module memory: ${flashMB ? `${flashMB} MB flash` : "flash size not read"}${psramMB ? ` · ${psramMB} MB PSRAM` : ""}${b?.flashMB ? ` (the build is for ${b.flashMB} MB flash)` : ""}`);
+      const wrongFlash = flashProblem(flashMB, board);
+      if (wrongFlash) throw Object.assign(Error(wrongFlash), { final: true, flashMB });
+      // PSRAM beside the chip is not reported, only PSRAM in the chip package: a note.
+      if (b?.psramMB && !psramMB && /S3/.test(got || ""))
+        onLine?.(`⚠ No PSRAM found in the chip package; ${b.label} expects ${b.psramMB} MB. If the camera does not start, the module has no PSRAM.`);
       onProgress?.(0);
       await loader.writeFlash({
         fileArray: [{ data, address: firmware.address || 0 }],
