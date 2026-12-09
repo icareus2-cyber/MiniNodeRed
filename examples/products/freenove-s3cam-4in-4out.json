@@ -36,7 +36,7 @@
         "type": "pin-in",
         "label": "Input 2 (GPIO 38)",
         "x": 40,
-        "y": 130,
+        "y": 160,
         "name": "I2",
         "config": {
           "kind": "gpio-in",
@@ -52,7 +52,7 @@
         "type": "pin-in",
         "label": "Input 3 (GPIO 39)",
         "x": 40,
-        "y": 220,
+        "y": 280,
         "name": "I3",
         "config": {
           "kind": "gpio-in",
@@ -68,7 +68,7 @@
         "type": "pin-in",
         "label": "Input 4 (GPIO 40)",
         "x": 40,
-        "y": 310,
+        "y": 400,
         "name": "I4",
         "config": {
           "kind": "gpio-in",
@@ -84,7 +84,7 @@
         "type": "terminal",
         "label": "Terminal io",
         "x": 40,
-        "y": 420,
+        "y": 530,
         "name": "IOCMD",
         "config": {
           "command": "io"
@@ -95,7 +95,7 @@
         "type": "web-in",
         "label": "Web in snap",
         "x": 40,
-        "y": 510,
+        "y": 640,
         "name": "SNAP",
         "config": {
           "name": "snap"
@@ -106,7 +106,7 @@
         "type": "arduino",
         "label": "I/O",
         "x": 330,
-        "y": 200,
+        "y": 260,
         "name": "IO",
         "config": {
           "vars": "// 4 inputs (a contact to GND: closed reads 1 here) and 4 outputs. The chip keeps\n// the truth; the page and the terminal show it.\nconst int N = 4;\nbool inp[N] = {false};\nbool out[N] = {false};\nunsigned long shots = 0; // pictures taken since the start\n// {\"in\":[0,1,0,0],\"out\":[1,0,0,0],\"shots\":3} for the page (Web out \"io\").\nString ioState() {\n  String s = \"{\\\"in\\\":[\";\n  for (int i = 0; i < N; i++) s += String(i ? \",\" : \"\") + (inp[i] ? \"1\" : \"0\");\n  s += \"],\\\"out\\\":[\";\n  for (int i = 0; i < N; i++) s += String(i ? \",\" : \"\") + (out[i] ? \"1\" : \"0\");\n  return s + \"],\\\"shots\\\":\" + shots + \"}\";\n}\nString ioText() {\n  String s = \"in:\";\n  for (int i = 0; i < N; i++) s += String(\" \") + (i + 1) + (inp[i] ? \" closed\" : \" open\");\n  s += \" · out:\";\n  for (int i = 0; i < N; i++) s += String(\" \") + (i + 1) + (out[i] ? \" ON\" : \" off\");\n  return s + \" · pictures: \" + shots;\n}",
@@ -136,7 +136,7 @@
         "type": "pin-out",
         "label": "Output 2 (GPIO 21)",
         "x": 620,
-        "y": 130,
+        "y": 160,
         "name": "O2",
         "config": {
           "kind": "gpio-out",
@@ -151,7 +151,7 @@
         "type": "pin-out",
         "label": "Output 3 (GPIO 41)",
         "x": 620,
-        "y": 220,
+        "y": 280,
         "name": "O3",
         "config": {
           "kind": "gpio-out",
@@ -166,7 +166,7 @@
         "type": "pin-out",
         "label": "Output 4 (GPIO 42)",
         "x": 620,
-        "y": 310,
+        "y": 400,
         "name": "O4",
         "config": {
           "kind": "gpio-out",
@@ -181,7 +181,7 @@
         "type": "web-out",
         "label": "Web out io",
         "x": 620,
-        "y": 420,
+        "y": 530,
         "name": "IOSTATE",
         "config": {
           "name": "io"
@@ -192,7 +192,7 @@
         "type": "camera",
         "label": "Camera",
         "x": 620,
-        "y": 510,
+        "y": 640,
         "name": "CAM",
         "config": {
           "sensor": "ov2640",
@@ -212,7 +212,7 @@
         "type": "web-page",
         "label": "Web page",
         "x": 330,
-        "y": 420,
+        "y": 530,
         "name": "PAGE",
         "config": {
           "path": "/",
