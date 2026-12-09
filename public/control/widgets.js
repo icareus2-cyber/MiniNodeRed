@@ -78,6 +78,11 @@
       help: "Online or offline: the board's own retained status (microflow/<device>/status).",
       props: [],
     },
+    map: {
+      group: "Indicators", label: "Map", icon: "📍", w: 340, h: 260, read: "value", write: null,
+      help: "Where something is: a position as JSON ({\"lat\":…,\"lon\":…}, e.g. a phone's GPS on phone/gps) or \"lat,lon\" text, on an OpenStreetMap map (needs the internet).",
+      props: [num("zoom", "Zoom (3-19)", 16, 3, 19), text("latField", "Latitude field", "lat", 30), text("lonField", "Longitude field", "lon", 30), text("accField", "Accuracy field, m (blank: none)", "acc", 30), color("color", "Marker", "#d6336c")],
+    },
     // ── Mimic symbols ──
     tank: {
       group: "Mimic", label: "Tank", icon: "🛢", w: 140, h: 200, read: "value", write: null,
@@ -190,6 +195,29 @@
     return Math.max(0, Math.min(1, (n - min) / (max - min)));
   };
   const has = (n) => n !== null && n !== undefined && n !== "" && Number.isFinite(Number(n));
+  // A position from a value: JSON with latitude / longitude fields, or "lat,lon" text.
+  // { lat, lon, acc? } or null.
+  function position(v, p = {}) {
+    let o = v;
+    if (typeof o === "string") {
+      const t = o.trim();
+      const m = /^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/.exec(t);
+      if (m) o = { lat: Number(m[1]), lon: Number(m[2]) };
+      else if (t.startsWith("{"))
+        try {
+          o = JSON.parse(t);
+        } catch {
+          return null;
+        }
+      else return null;
+    }
+    if (!o || typeof o !== "object") return null;
+    const get = (f, ...alt) => [f, ...alt].map((k) => (k ? o[k] : undefined)).find((x) => x !== undefined);
+    const lat = Number(get(p.latField || "lat", "lat", "latitude")), lon = Number(get(p.lonField || "lon", "lon", "lng", "longitude"));
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 85 || Math.abs(lon) > 180) return null;
+    const acc = p.accField ? Number(o[p.accField]) : NaN;
+    return Number.isFinite(acc) ? { lat, lon, acc } : { lat, lon };
+  }
   // Properties with their defaults filled in.
   function propsOf(w) {
     const t = TYPES[w.type];
@@ -202,7 +230,7 @@
     const t = TYPES[type];
     const w = { id, type, x, y, w: t.w, h: t.h, label: type === "text" || type === "frame" || type === "image" ? "" : t.label, props: {} };
     for (const d of t.props) w.props[d.key] = d.default;
-    if (t.read) w.read = { device: "", topic: t.read === "picture" ? "panel/cam" : t.read === "status" ? "" : "panel/value", field: "" };
+    if (t.read) w.read = { device: "", topic: t.read === "picture" ? "panel/cam" : t.read === "status" ? "" : type === "map" ? "gps" : "panel/value", field: "" };
     if (t.write === "toggle") w.write = { device: "", topic: "", on: "1", off: "0" };
     if (t.write === "press") w.write = { device: "", topic: "panel/button/set", press: "1", release: "0" };
     if (t.write === "value") w.write = { device: "", topic: "", payload: "{value}" };
@@ -305,6 +333,28 @@
     status(w, p, l) {
       const s = l.online === true ? "online" : l.online === false ? "offline" : "unknown";
       return `<div class="w-status ${s}"><span class="dot"></span>${esc(w.label || "Board")}<b>${s === "unknown" ? "waiting…" : s}</b></div>`;
+    },
+    map(w, p, l) {
+      const at = position(l.value, p);
+      const head = `<small>${esc(w.label)}${at?.acc !== undefined ? `<i>± ${esc(Math.round(at.acc))} m</i>` : ""}</small>`;
+      if (!at) return `<div class="w-map">${head}<div class="tiles"><span class="none">No position yet</span></div></div>`;
+      // OpenStreetMap tiles (256 px) around the point, the point in the middle.
+      const z = Math.max(3, Math.min(19, Math.round(Number(p.zoom) || 16)));
+      const n = 2 ** z;
+      const fx = ((at.lon + 180) / 360) * n;
+      const r = (at.lat * Math.PI) / 180;
+      const fy = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n;
+      const tx = Math.floor(fx), ty = Math.floor(fy);
+      let tiles = "";
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) {
+          const x = (((tx + dx) % n) + n) % n, y = ty + dy;
+          if (y < 0 || y >= n) continue;
+          tiles += `<img alt="" draggable="false" src="https://tile.openstreetmap.org/${z}/${x}/${y}.png" style="left:${(dx - (fx - tx)) * 256}px;top:${(dy - (fy - ty)) * 256}px">`;
+        }
+      const link = `https://www.openstreetmap.org/?mlat=${at.lat.toFixed(6)}&mlon=${at.lon.toFixed(6)}#map=${z}/${at.lat.toFixed(5)}/${at.lon.toFixed(5)}`;
+      return `<div class="w-map">${head}<div class="tiles"><div class="origin">${tiles}</div><span class="pin" style="--c:${esc(p.color)}"></span>
+        <a class="open" href="${esc(link)}" target="_blank" rel="noopener">${esc(at.lat.toFixed(5))}, ${esc(at.lon.toFixed(5))} ↗</a><span class="osm">© OpenStreetMap</span></div></div>`;
     },
     tank(w, p, l) {
       const f = frac(l.value, p.min, p.max);
@@ -433,7 +483,7 @@
     if (t.startsWith("/")) return t.slice(1);
     return `microflow/${device}/${t}`;
   }
-  const api = { TYPES, GROUPS, isOn, pick, number, esc, fmt, propsOf, create, draw, payloadFor, fullTopic };
+  const api = { TYPES, GROUPS, isOn, pick, number, esc, fmt, propsOf, create, draw, payloadFor, fullTopic, position };
   if (typeof module !== "undefined") module.exports = api;
   else root.Widgets = api;
 })(typeof window !== "undefined" ? window : globalThis);

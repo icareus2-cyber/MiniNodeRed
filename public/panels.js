@@ -860,8 +860,8 @@ async function openDevices() {
   modal("Devices", area);
 }
 $("devices").onclick = attempt(openDevices);
-// Control panels open in their own tab (control.html), next to the editor.
-$("controlPanels").onclick = () => window.open("/control.html", "microflow-control");
+// Control panels open in their own tab (/controlpanel, public/control.html), next to the editor.
+$("controlPanels").onclick = () => window.open("/controlpanel", "microflow-control");
 $("modal").addEventListener("close", () => (devicesOpen = false));
 // ── Build & upload history ──────────────────────────────────────
 $("deployments").onclick = attempt(async () => {

@@ -2001,7 +2001,7 @@ const PALETTE_NEW = { inject: { interval: 0 } };
 // node in the CPU program is the part itself.
 const USB_PARTS = ["inject", "terminal"];
 const usbPalette = el("div"); // their buttons; buildPartPalette() shows them
-const PALETTE_RADIO = ["mqtt-in", "mqtt-out", "ble-in", "ble-out"]; // the RADIO group, in this order
+const PALETTE_RADIO = ["mqtt-in", "mqtt-out", "ble-in", "ble-out", "ble-phone"]; // the RADIO group, in this order
 function buildPalette() {
   let group = "";
   $("palette").replaceChildren();

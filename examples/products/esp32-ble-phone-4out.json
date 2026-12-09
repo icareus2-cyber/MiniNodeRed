@@ -1,0 +1,210 @@
+{
+  "title": "ESP32 · 4 outputs switched by a phone over Bluetooth",
+  "description": "An ESP32 DevKit whose 4 outputs (GPIO 16, 17, 18, 19) a phone switches over Bluetooth LE, without WiFi. The board shows up as \"MF relay\". With Microflow's phone app (/phone on Android Chrome): ᛒ Connect…, choose MF relay; then a control panel sends \"ble out 2 on\" to the phone, the phone passes \"out 2 on\" to the board, and the board answers {\"out\":[0,1,0,0]}, which the phone publishes on microflow/<phone ID>/ble for the panel. The template panel \"Phone device\" has the switches. Any BLE serial app (nRF Connect, Serial Bluetooth Terminal) works too: send out 1 on, out all off, out 3 toggle or status, one per line. Upload over USB from the Device panel; WiFi and MQTT stay off.",
+  "safety": "The outputs give 3.3 V and at most about 12 mA: drive relays, motors and lamps through a relay module or a driver board, never directly. Anyone near enough (about 10–30 m) can connect to the board over Bluetooth and switch the outputs: use it for things where that does no harm. If a relay switches mains voltage, wire it with the power off and let a qualified person do mains wiring.",
+  "wiring": [
+    "Outputs: GPIO 16, 17, 18, 19 → the IN pins of a relay module or driver board, or an LED through 330 Ω to GND",
+    "Relay module: its VCC to 5V (VIN) and GND to GND of the board",
+    "Power and upload over USB from this PC; afterwards any 5 V USB supply"
+  ],
+  "tests": [],
+  "flow": {
+    "name": "ESP32 · Bluetooth phone outputs",
+    "board": "esp32",
+    "mqtt": false,
+    "nodes": [
+      {
+        "id": "phone",
+        "type": "ble-phone",
+        "label": "Phone (Bluetooth)",
+        "name": "PHONE",
+        "x": 40,
+        "y": 200,
+        "config": {
+          "name": "MF relay"
+        }
+      },
+      {
+        "id": "io",
+        "type": "arduino",
+        "label": "Outputs",
+        "name": "IO",
+        "x": 330,
+        "y": 200,
+        "config": {
+          "vars": "// 4 outputs, switched by the phone over Bluetooth. The chip keeps the truth and tells\n// the phone after each change: {\"out\":[1,0,0,0]}.\nconst int N = 4;\nbool out[N] = {false};\nString ioState() {\n  String s = \"{\\\"out\\\":[\";\n  for (int i = 0; i < N; i++) s += String(i ? \",\" : \"\") + (out[i] ? \"1\" : \"0\");\n  return s + \"]}\";\n}",
+          "setup": "message(\"Bluetooth outputs ready: connect the phone to \\\"MF relay\\\" and send out <1-4|all> <on|off|toggle>, or status.\");",
+          "message": "// A line from the phone (BLE phone node PHONE): \"out 2 on\", \"out all off\",\n// \"out 3 toggle\" or \"status\". The Microflow phone app sends what follows \"ble\" in a\n// control panel's command (ble out 2 on).\nif (from == \"PHONE\") {\n  String v = value;\n  v.trim();\n  v.toLowerCase();\n  int sp = v.indexOf(' ');\n  String what = sp < 0 ? v : v.substring(0, sp);\n  String rest = sp < 0 ? \"\" : v.substring(sp + 1);\n  rest.trim();\n  if (what == \"out\") {\n    int sp2 = rest.indexOf(' ');\n    String who = sp2 < 0 ? rest : rest.substring(0, sp2);\n    String how = sp2 < 0 ? \"\" : rest.substring(sp2 + 1);\n    how.trim();\n    int n = who.toInt();\n    bool on = how == \"on\" || how == \"1\";\n    bool off = how == \"off\" || how == \"0\";\n    bool flip = how == \"toggle\";\n    if ((on || off || flip) && (who == \"all\" || (n >= 1 && n <= N))) {\n      for (int i = 0; i < N; i++)\n        if (who == \"all\" || i == n - 1) out[i] = flip ? !out[i] : on;\n    } else message(\"Use: out <1-4|all> <on|off|toggle>\");\n  } else if (what != \"status\") {\n    message(\"Use: out <1-4|all> <on|off|toggle>, status\");\n  }\n}\n// The pins (Output pin boxes) and the state back to the phone (Link out → Link in →\n// BLE phone).\nOUT1 = out[0];\nOUT2 = out[1];\nOUT3 = out[2];\nOUT4 = out[3];\nSTATE = ioState();",
+          "loop": "",
+          "error": ""
+        }
+      },
+      {
+        "id": "o1",
+        "type": "pin-out",
+        "label": "Output 1 (GPIO 16)",
+        "name": "OUT1",
+        "x": 620,
+        "y": 40,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 16,
+          "mode": "level",
+          "part": "out1",
+          "io": "real"
+        }
+      },
+      {
+        "id": "o2",
+        "type": "pin-out",
+        "label": "Output 2 (GPIO 17)",
+        "name": "OUT2",
+        "x": 620,
+        "y": 150,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 17,
+          "mode": "level",
+          "part": "out2",
+          "io": "real"
+        }
+      },
+      {
+        "id": "o3",
+        "type": "pin-out",
+        "label": "Output 3 (GPIO 18)",
+        "name": "OUT3",
+        "x": 620,
+        "y": 260,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 18,
+          "mode": "level",
+          "part": "out3",
+          "io": "real"
+        }
+      },
+      {
+        "id": "o4",
+        "type": "pin-out",
+        "label": "Output 4 (GPIO 19)",
+        "name": "OUT4",
+        "x": 620,
+        "y": 370,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 19,
+          "mode": "level",
+          "part": "out4",
+          "io": "real"
+        }
+      },
+      {
+        "id": "st",
+        "type": "link-out",
+        "label": "State to the phone",
+        "name": "STATE",
+        "x": 620,
+        "y": 500,
+        "config": {
+          "link": "phonestate"
+        }
+      },
+      {
+        "id": "sti",
+        "type": "link-in",
+        "label": "State to the phone",
+        "name": "STATEIN",
+        "x": 40,
+        "y": 360,
+        "config": {
+          "link": "phonestate"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "phone",
+        "to": "io"
+      },
+      {
+        "from": "io",
+        "to": "o1"
+      },
+      {
+        "from": "io",
+        "to": "o2"
+      },
+      {
+        "from": "io",
+        "to": "o3"
+      },
+      {
+        "from": "io",
+        "to": "o4"
+      },
+      {
+        "from": "io",
+        "to": "st"
+      },
+      {
+        "from": "sti",
+        "to": "phone"
+      }
+    ],
+    "parts": [
+      {
+        "id": "out1",
+        "type": "gpio-out",
+        "name": "Output 1 (GPIO 16)",
+        "pins": {
+          "pin": 16
+        },
+        "config": {
+          "active": "high",
+          "keep": "off"
+        }
+      },
+      {
+        "id": "out2",
+        "type": "gpio-out",
+        "name": "Output 2 (GPIO 17)",
+        "pins": {
+          "pin": 17
+        },
+        "config": {
+          "active": "high",
+          "keep": "off"
+        }
+      },
+      {
+        "id": "out3",
+        "type": "gpio-out",
+        "name": "Output 3 (GPIO 18)",
+        "pins": {
+          "pin": 18
+        },
+        "config": {
+          "active": "high",
+          "keep": "off"
+        }
+      },
+      {
+        "id": "out4",
+        "type": "gpio-out",
+        "name": "Output 4 (GPIO 19)",
+        "pins": {
+          "pin": 19
+        },
+        "config": {
+          "active": "high",
+          "keep": "off"
+        }
+      }
+    ]
+  }
+}

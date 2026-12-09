@@ -177,6 +177,7 @@ async function more() {
     item("Duplicate", "Save a copy of this panel under a new name.", "copy");
     item("Export", "Download the panel as a file (.json), without the broker password.", "export");
     item("Import", "Open a panel file (.json) as a new panel.", "import");
+    item("Phone as a device", "Open the phone app (/phone) on an Android phone: its camera, GPS and Bluetooth for this panel.", "phone");
     item("Delete", "Delete this panel. Boards are not affected.", "delete", "danger");
     form.append(list);
   });
@@ -206,6 +207,25 @@ async function more() {
     await loadList(saved.id);
     show(saved);
     toast(`“${saved.name}” imported`);
+  } else if (what === "phone") {
+    const url = `${location.origin}/phone/`;
+    await dialog("Phone as a device", (form, done) => {
+      form.append(
+        el("p", "", "On the Android phone, open this address in Chrome and log in with your Microflow account:"),
+        Object.assign(el("p", "topic big", url), { style: "font-size:18px;user-select:all" }),
+        el("p", "help", `Choose the panel “${state.panel.name}” and give the phone an ID; use that ID as this panel's Device ID (⚙ Panel settings), or as a widget's Device ID. Then ▶ Start. Chrome's ⋮ menu → Add to Home screen installs it as an app.`),
+        el("p", "help", "The phone sends camera pictures on …/cam, its position on …/gps, its state on …/state and what its Bluetooth device says on …/ble; it takes commands on …/cmd/set. The template “Phone device · camera, GPS, Bluetooth” (＋ New) has all of them."),
+      );
+      const row = el("div", "actions");
+      const open = el("button", "primary", "Open here");
+      open.type = "button";
+      open.onclick = () => window.open(url, "_blank");
+      const close = el("button", "", "Close");
+      close.type = "button";
+      close.onclick = () => done(null);
+      row.append(close, open);
+      form.append(row);
+    });
   } else if (what === "delete") {
     if (!confirm(`Delete the panel “${state.panel.name}”?`)) return;
     await api("control-panels/" + encodeURIComponent(state.panel.id), undefined, "DELETE");
@@ -1008,7 +1028,7 @@ async function start() {
     const c = el("div", "card");
     c.append(el("h2", "", "Control panels"), el("p", "", e.status === 403 ? "Log in to Microflow to make and use control panels." : e.message));
     const a = el("a", "", "Log in");
-    a.href = "/login.html?next=" + encodeURIComponent("/control.html");
+    a.href = "/login.html?next=" + encodeURIComponent(location.pathname + location.search);
     if (e.status === 403) c.append(a);
     $("empty").replaceChildren(c);
     return;

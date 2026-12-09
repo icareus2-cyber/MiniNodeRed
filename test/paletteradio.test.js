@@ -6,9 +6,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { catalog } = require("../lib/nodes");
 
-test("RADIO group: Radio in, Radio out, BLE in, BLE out, one block where Radio in was", () => {
+test("RADIO group: Radio in, Radio out, BLE in, BLE out, BLE phone, one block where Radio in was", () => {
   const c = catalog();
-  for (const t of ["mqtt-in", "mqtt-out", "ble-in", "ble-out"]) assert.equal(c[t].group, "RADIO", t);
+  for (const t of ["mqtt-in", "mqtt-out", "ble-in", "ble-out", "ble-phone"]) assert.equal(c[t].group, "RADIO", t);
   const app = fs.readFileSync(path.join(__dirname, "../public/app.js"), "utf8").replace(/\r\n/g, "\n");
   const radio = /const PALETTE_RADIO = (\[[^\]]*\]);/.exec(app)[1];
   const fromParts = /const PALETTE_FROM_PARTS = (\[[^\]]*\]);/.exec(app)[1];
@@ -20,7 +20,7 @@ test("RADIO group: Radio in, Radio out, BLE in, BLE out, one block where Radio i
   const labels = shown.map(([, g]) => g).filter((g, i, all) => g !== all[i - 1]);
   assert.equal(labels.filter((g) => g === "RADIO").length, 1, labels.join(" "));
   const block = shown.filter(([, g]) => g === "RADIO").map(([t]) => t);
-  assert.deepEqual(block, ["mqtt-in", "mqtt-out", "ble-in", "ble-out"]);
+  assert.deepEqual(block, ["mqtt-in", "mqtt-out", "ble-in", "ble-out", "ble-phone"]);
   // Right after Inject, where Radio in used to be.
   const types = shown.map(([t]) => t);
   assert.equal(types[types.indexOf("mqtt-in") - 1], "inject");

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#173a30" />
+    <title>Microflow · Phone device</title>
+    <link rel="manifest" href="/phone/manifest.webmanifest" />
+    <link rel="icon" href="/phone/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/phone/phone.css" />
+  </head>
+  <body>
+    <header>
+      <b>📱 Phone device</b>
+      <span id="who"></span>
+    </header>
+    <main>
+      <!-- Before the start: which panel's broker, this phone's ID, what to send. -->
+      <section id="setup" class="card">
+        <h2>Set up</h2>
+        <p class="help">
+          This phone becomes a device for a Microflow control panel: it sends its camera pictures and GPS position, and
+          does what the panel tells it, including switching a Bluetooth device (an ESP32 with a BLE phone node). Keep
+          this app open on screen while it works.
+        </p>
+        <label>Control panel (its broker is used)<select id="panel"></select></label>
+        <label>Phone ID (the panel's widgets use it as their Device ID)<input id="phone" maxlength="32" pattern="[A-Za-z0-9_-]{1,32}" /></label>
+        <div class="row">
+          <label>Picture every (s, 0 = only on command)<input id="every" type="number" min="0" max="3600" step="1" /></label>
+          <label>Picture size<select id="size"><option value="640">640 px (small)</option><option value="1024">1024 px</option><option value="1600">1600 px (large)</option></select></label>
+        </div>
+        <div class="row">
+          <label>Camera<select id="facing"><option value="environment">Back</option><option value="user">Front (selfie)</option></select></label>
+          <label class="check"><input id="gps" type="checkbox" /> Send the GPS position</label>
+        </div>
+        <button id="start" class="primary big">▶ Start</button>
+        <p id="setupMsg" class="help"></p>
+      </section>
+      <!-- Running: what is connected, the camera, Bluetooth and the commands received. -->
+      <section id="running" hidden>
+        <div class="chips">
+          <span id="cBroker" class="chip">Broker</span><span id="cCam" class="chip">Camera</span><span id="cGps" class="chip">GPS</span><span id="cBle" class="chip">Bluetooth</span>
+        </div>
+        <div class="card cam">
+          <video id="video" playsinline muted></video>
+          <img id="last" alt="" hidden />
+          <div class="camBar"><span id="picInfo">No picture sent yet</span><button id="snap">📷 Send a picture</button></div>
+        </div>
+        <div class="card">
+          <h3>Bluetooth device</h3>
+          <p id="bleInfo" class="help">Not connected. Connect once each time the app starts (Android Chrome).</p>
+          <div class="buttons"><button id="bleConnect" class="primary">ᛒ Connect…</button><button id="bleOff" hidden>Disconnect</button></div>
+          <form id="bleSendForm" class="send"><input id="bleText" placeholder="Send a line to it, e.g. out 1 on" maxlength="200" /><button>Send</button></form>
+        </div>
+        <div class="card">
+          <h3>Position</h3>
+          <p id="gpsInfo" class="help">–</p>
+        </div>
+        <div class="card">
+          <h3>Commands from the panel</h3>
+          <ol id="log" class="log"></ol>
+          <p class="help">
+            Commands (on microflow/&lt;phone ID&gt;/cmd/set): <code>snap</code>, <code>every 10</code> / <code>every off</code>,
+            <code>gps</code>, <code>torch on</code> / <code>off</code>, <code>vibrate 300</code>, <code>say hello</code>,
+            <code>ble out 1 on</code> (any text after ble goes to the Bluetooth device), <code>camera front</code> /
+            <code>back</code>, <code>status</code>.
+          </p>
+        </div>
+        <button id="stop" class="danger big">■ Stop</button>
+      </section>
+    </main>
+    <canvas id="canvas" hidden></canvas>
+    <script src="/api.js"></script>
+    <script src="/phone/phone.js"></script>
+  </body>
+</html>

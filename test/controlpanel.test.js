@@ -242,6 +242,12 @@ test("API: save, list, read without the password, send, delete", async () => {
     return { status: res.status, body: await res.json() };
   };
   try {
+    // The page at its short address, with absolute asset paths (works at /controlpanel/ too).
+    for (const p of ["/controlpanel", "/controlpanel/"]) {
+      const page = await fetch(`http://127.0.0.1:${server.address().port}${p}`);
+      assert.equal(page.status, 200, p);
+      assert.match(await page.text(), /<script src="\/control\/control\.js">/);
+    }
     assert.ok((await call("/templates")).body.length >= 1);
     const sw = { ...W.create("switch", 0, 0, "sw"), write: { device: "", topic: "panel/io/set", on: "1", off: "0" } };
     const made = await call("", { ...panelOf([sw]), broker: { url, password: "pw" } });

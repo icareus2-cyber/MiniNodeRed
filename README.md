@@ -444,6 +444,8 @@ The **Template messages** example shows Template turning raw values into JSON an
 - ESP32, ESP32-C3 and ESP32-S3 only (ESP8266 has no Bluetooth). When WiFi is also on, the receiver scans half of the time so WiFi keeps its share of the radio.
 - Flows with BLE nodes are built with the **Minimal SPIFFS** partition scheme (1.9 MB app, OTA kept), because Bluetooth and WiFi together do not fit the default 1.25 MB. After adding BLE nodes, upload over USB the first time. Remote updates work after that.
 
+**BLE phone** lets a phone connect to the board over Bluetooth (Nordic UART service, under the Bluetooth name you give it). Each line the phone sends comes out of the node; any value sent into the node goes to the phone as a line. One BLE phone node per board, and not together with BLE out. Example **#69** drives four outputs with `out <1-4|all> <on|off|toggle>` and answers with `{"out":[..]}`; see [Phone as a device](#phone-as-a-device).
+
 The **Bluetooth link (two boards)** example sends the BOOT button (GPIO 0) and drives the LED (GPIO 2). Upload the same flow to two ESP32 boards, and pressing BOOT on one lights the LED on the other.
 
 ### Built-in display (LILYGO TTGO T-Display)
@@ -587,7 +589,7 @@ Generated firmware uses the topic prefix `microflow/<Device ID>`. A blank Device
 
 ## Control panels
 
-**🎛 Control panels** in the left rail opens `/control.html` in its own tab. A control panel is an operator screen that controls and watches boards over MQTT.
+**🎛 Control panels** in the left rail opens `/controlpanel` (also `/control.html`) in its own tab; on the web that is `https://<your domain>/controlpanel`. A control panel is an operator screen that controls and watches boards over MQTT.
 
 - **Controls:** switch, push button, slider and setpoint.
 - **Indicators:** lamp, value, gauge, bar, trend chart, camera picture and board status.
@@ -616,6 +618,31 @@ A ready-made panel goes with example **#68**, *Freenove ESP32-S3 WROOM CAM · co
 3. In ⚙ Panel settings, enter the board's Device ID and broker.
 
 The Microflow server keeps one MQTT connection per open panel. Pages never publish: they only name the widget that was used, and the server builds the topic and payload from the saved panel. The broker password stays on the server. Each account sees only its own panels (an admin sees all), and guests have none.
+
+### Phone as a device
+
+An Android phone can act as a board for a control panel: a camera, a GPS tracker and a Bluetooth bridge to an ESP32, which carries out the panel's commands. Open `https://<your domain>/phone/` in Chrome on the phone (⋯ > **Phone as a device** in the control panel shows the address), sign in, and add it to the home screen to install it as an app.
+
+1. Pick the panel whose broker the phone should use, give the phone an ID (letters, digits, `-` and `_`), choose how often to take a picture, the picture size and the camera, and tap **Start**.
+2. Optionally tap **Connect Bluetooth** and choose the ESP32 (once per session; Android asks each time).
+
+The phone talks only to Microflow, and the server publishes for it on the panel's broker under `microflow/<phone ID>/`:
+
+| Topic | What |
+|---|---|
+| `status` | `online` / `offline` (retained; offline is also the MQTT last will) |
+| `state` | JSON: `every`, `gps`, `gpsOn`, `torch`, `ble`, `bleName`, `camera`, `front`, `battery`, `lastCommand` (retained) |
+| `gps` | JSON `{lat, lon, acc}` when the phone moves, at least every 30 s (retained) |
+| `cam` | pictures, in the same parts as the board camera, so the Camera widget shows them |
+| `ble` | each line the ESP32 sends over Bluetooth (retained) |
+| `log` | the answer to each command |
+| `cmd/set` | commands to the phone |
+
+Commands: `snap`, `every <2-3600|off>`, `gps on|off`, `torch on|off`, `vibrate [ms]`, `say <text>`, `camera front|back`, `ble <text>` (sends a line to the ESP32), `ble disconnect` and `status`.
+
+The **Phone device** panel template has a camera, a map, the phone's switches and four outputs on the ESP32 of example **#69** (*BLE phone, 4 outputs*). The **Map** widget (Indicators) shows a position on OpenStreetMap from JSON `{lat, lon}` or `lat,lon` text.
+
+Limits: the page must stay open and on screen (it keeps the screen on), because Android stops the camera, GPS and Bluetooth of a page in the background. Web Bluetooth needs Chrome on Android, and the site must be HTTPS (or localhost).
 
 ## Upload to a microcontroller
 
@@ -863,4 +890,5 @@ Flashing hardware is not exercised by automated tests.
 | `lib/store.js`      | SQLite schema migrations and queries                                  |
 | `lib/serial.js`     | Local serial monitor                                                  |
 | `lib/controlpanel.js` | Control panels: checks, live MQTT hub, ready-made panels (`examples/panels/`); the page is `public/control.html` with `public/control/` |
+| `lib/phonedevice.js` | Phone as a device: publishes for phones on a panel's broker; the phone app is `public/phone.html` with `public/phone/` |
 | `public/`           | Editor (`app.js`), panels (`panels.js`), serial and API helpers; `statusview.js` draws the Status display |

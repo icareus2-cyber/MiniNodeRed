@@ -1,0 +1,505 @@
+{
+  "title": "Phone device · camera, GPS, Bluetooth",
+  "description": "For an Android phone running Microflow's phone app (/phone): its camera pictures (on command or every 10 s), its position on a map, torch, vibrate and speech, and an ESP32 it switches over Bluetooth (example #69). Device ID: the phone's ID in the app.",
+  "product": 69,
+  "panel": {
+    "name": "Phone device",
+    "description": "An Android phone running Microflow's phone app: its camera, GPS position, torch, and the ESP32 of example #69 over Bluetooth.",
+    "device": "phone-1",
+    "broker": {
+      "url": "",
+      "username": "",
+      "password": ""
+    },
+    "size": {
+      "w": 1280,
+      "h": 720
+    },
+    "background": {
+      "color": "#eef2ef",
+      "image": "",
+      "fit": "cover"
+    },
+    "widgets": [
+      {
+        "id": "f_cam",
+        "type": "frame",
+        "x": 30,
+        "y": 90,
+        "w": 420,
+        "h": 560,
+        "label": "",
+        "props": {
+          "title": "CAMERA",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "f_pos",
+        "type": "frame",
+        "x": 470,
+        "y": 90,
+        "w": 400,
+        "h": 560,
+        "label": "",
+        "props": {
+          "title": "POSITION",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "f_phone",
+        "type": "frame",
+        "x": 890,
+        "y": 90,
+        "w": 360,
+        "h": 250,
+        "label": "",
+        "props": {
+          "title": "PHONE",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "f_ble",
+        "type": "frame",
+        "x": 890,
+        "y": 360,
+        "w": 360,
+        "h": 290,
+        "label": "",
+        "props": {
+          "title": "BLUETOOTH · ESP32 #69",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "title",
+        "type": "text",
+        "x": 30,
+        "y": 22,
+        "w": 760,
+        "h": 50,
+        "label": "",
+        "props": {
+          "text": "Phone device · camera, GPS, Bluetooth",
+          "size": 30,
+          "color": "#17302a",
+          "bold": true,
+          "align": "left"
+        }
+      },
+      {
+        "id": "phone",
+        "type": "status",
+        "x": 1010,
+        "y": 28,
+        "w": 240,
+        "h": 44,
+        "label": "Phone",
+        "props": {},
+        "read": {
+          "device": "",
+          "topic": "",
+          "field": ""
+        }
+      },
+      {
+        "id": "cam",
+        "type": "camera",
+        "x": 50,
+        "y": 120,
+        "w": 380,
+        "h": 400,
+        "label": "Phone camera",
+        "props": {
+          "buttonText": "📷 Take a picture"
+        },
+        "read": {
+          "device": "",
+          "topic": "cam",
+          "field": ""
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "payload": "snap"
+        }
+      },
+      {
+        "id": "every",
+        "type": "switch",
+        "x": 50,
+        "y": 552,
+        "w": 200,
+        "h": 64,
+        "label": "Every 10 s",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "state",
+          "field": "every"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "on": "every 10",
+          "off": "every off"
+        }
+      },
+      {
+        "id": "front",
+        "type": "switch",
+        "x": 260,
+        "y": 552,
+        "w": 170,
+        "h": 64,
+        "label": "Front camera",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "state",
+          "field": "front"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "on": "camera front",
+          "off": "camera back"
+        }
+      },
+      {
+        "id": "map",
+        "type": "map",
+        "x": 490,
+        "y": 120,
+        "w": 360,
+        "h": 380,
+        "label": "Where the phone is",
+        "props": {
+          "zoom": 16,
+          "latField": "lat",
+          "lonField": "lon",
+          "accField": "acc",
+          "color": "#d6336c"
+        },
+        "read": {
+          "device": "",
+          "topic": "gps",
+          "field": ""
+        }
+      },
+      {
+        "id": "acc",
+        "type": "value",
+        "x": 490,
+        "y": 520,
+        "w": 170,
+        "h": 80,
+        "label": "Accuracy",
+        "props": {
+          "unit": "m",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "gps",
+          "field": "acc"
+        }
+      },
+      {
+        "id": "gps",
+        "type": "switch",
+        "x": 680,
+        "y": 520,
+        "w": 170,
+        "h": 70,
+        "label": "GPS",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "state",
+          "field": "gpsOn"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "on": "gps on",
+          "off": "gps off"
+        }
+      },
+      {
+        "id": "torch",
+        "type": "switch",
+        "x": 910,
+        "y": 125,
+        "w": 150,
+        "h": 70,
+        "label": "Torch",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "state",
+          "field": "torch"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "on": "torch on",
+          "off": "torch off"
+        }
+      },
+      {
+        "id": "battery",
+        "type": "value",
+        "x": 1080,
+        "y": 125,
+        "w": 150,
+        "h": 70,
+        "label": "Battery",
+        "props": {
+          "unit": "%",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "state",
+          "field": "battery"
+        }
+      },
+      {
+        "id": "vibrate",
+        "type": "button",
+        "x": 910,
+        "y": 205,
+        "w": 150,
+        "h": 46,
+        "label": "Vibrate",
+        "props": {
+          "color": "#2f5d46"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "vibrate 500",
+          "release": ""
+        }
+      },
+      {
+        "id": "say",
+        "type": "button",
+        "x": 1080,
+        "y": 205,
+        "w": 150,
+        "h": 46,
+        "label": "Say hello",
+        "props": {
+          "color": "#2f5d46"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "say Hello from the control panel",
+          "release": ""
+        }
+      },
+      {
+        "id": "last",
+        "type": "value",
+        "x": 910,
+        "y": 260,
+        "w": 320,
+        "h": 66,
+        "label": "Last command",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "log",
+          "field": ""
+        }
+      },
+      {
+        "id": "ble",
+        "type": "lamp",
+        "x": 910,
+        "y": 376,
+        "w": 320,
+        "h": 50,
+        "label": "ESP32 connected",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "yes",
+          "offText": "no: ᛒ Connect… on the phone"
+        },
+        "read": {
+          "device": "",
+          "topic": "state",
+          "field": "ble"
+        }
+      },
+      {
+        "id": "out1",
+        "type": "switch",
+        "x": 910,
+        "y": 458,
+        "w": 155,
+        "h": 60,
+        "label": "ESP32 out 1",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "ble",
+          "field": "out.0"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "on": "ble out 1 on",
+          "off": "ble out 1 off"
+        }
+      },
+      {
+        "id": "out2",
+        "type": "switch",
+        "x": 1075,
+        "y": 458,
+        "w": 155,
+        "h": 60,
+        "label": "ESP32 out 2",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "ble",
+          "field": "out.1"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "on": "ble out 2 on",
+          "off": "ble out 2 off"
+        }
+      },
+      {
+        "id": "out3",
+        "type": "switch",
+        "x": 910,
+        "y": 530,
+        "w": 155,
+        "h": 60,
+        "label": "ESP32 out 3",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "ble",
+          "field": "out.2"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "on": "ble out 3 on",
+          "off": "ble out 3 off"
+        }
+      },
+      {
+        "id": "out4",
+        "type": "switch",
+        "x": 1075,
+        "y": 530,
+        "w": 155,
+        "h": 60,
+        "label": "ESP32 out 4",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "ble",
+          "field": "out.3"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "on": "ble out 4 on",
+          "off": "ble out 4 off"
+        }
+      },
+      {
+        "id": "alloff",
+        "type": "button",
+        "x": 910,
+        "y": 600,
+        "w": 320,
+        "h": 40,
+        "label": "All ESP32 outputs off",
+        "props": {
+          "color": "#8f2a2a"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "ble out all off",
+          "release": ""
+        }
+      },
+      {
+        "id": "note",
+        "type": "text",
+        "x": 30,
+        "y": 662,
+        "w": 1220,
+        "h": 50,
+        "label": "",
+        "props": {
+          "text": "Phone: open https://<your Microflow>/phone on Android Chrome, choose this panel, Phone ID = this panel's Device ID, ▶ Start, and ᛒ Connect… the ESP32 (example #69, \"MF relay\"). Commands go to microflow/<phone>/cmd/set.",
+          "size": 14,
+          "color": "#56635d",
+          "bold": false,
+          "align": "left"
+        }
+      }
+    ]
+  }
+}

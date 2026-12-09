@@ -52,6 +52,7 @@ const remoteInstaller = require("./lib/remoteinstaller");
 const mfManager = require("./lib/mfmanager");
 const simPage = require("./lib/simpage");
 const controlPanel = require("./lib/controlpanel");
+const phoneDevice = require("./lib/phonedevice");
 const { remoteInstallerLink } = require("./public/remoteinstaller");
 const app = express();
 const dbPath = process.env.DB_PATH || "data/microflow.sqlite";
@@ -142,6 +143,20 @@ function holdOpen(req, res, next) {
   next();
 }
 app.use(LONG_REQUESTS, holdOpen);
+// Control panels (public/control.html) at a short address: /controlpanel; the phone
+// app (public/phone.html) at /phone.
+app.get(["/controlpanel", "/controlpanel/"], (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(path.join(__dirname, "public", "control.html"));
+});
+// The phone app lives under /phone/ (its service worker's scope).
+// (Express matches /phone and /phone/ alike: the path decides.)
+app.get("/phone", (req, res) => {
+  const [where, query] = req.originalUrl.split(/\?(.*)/s);
+  if (!where.endsWith("/")) return res.redirect(301, "/phone/" + (query !== undefined ? "?" + query : ""));
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(path.join(__dirname, "public", "phone.html"));
+});
 app.use(
   express.static(path.join(__dirname, "public"), {
     setHeaders: (res) => res.setHeader("Cache-Control", "no-store"),
@@ -368,6 +383,7 @@ app.post(
     const was = id ? store.getPanel(id, req.user) : null;
     const saved = store.savePanel(was ? id : null, controlPanel.checkPanel(req.body, was), req.user);
     panelHub.changed(saved.id, saved);
+    phoneHub.changed(saved.id, saved);
     return controlPanel.publicPanel(saved);
   }),
 );
@@ -377,6 +393,7 @@ app.delete(
     panelOrThrow(req);
     const ok = store.deletePanel(req.params.id, req.user);
     panelHub.changed(req.params.id, null);
+    phoneHub.changed(req.params.id, null);
     return { ok };
   }),
 );
@@ -404,6 +421,49 @@ app.post(
     const widget = typeof req.body?.widget === "string" ? req.body.widget : "";
     const input = req.body?.input && typeof req.body.input === "object" ? req.body.input : {};
     return panelHub.send(panel.id, panel, widget, input);
+  }),
+);
+// ── Phone devices (lib/phonedevice.js, public/phone.html) ───────
+// An Android phone acts like a board for control panels, over the broker of the panel
+// it chose (the panel's owner only): it gets its commands over Server-Sent Events and
+// sends its values and pictures here; the server publishes them on microflow/<phone>/….
+const phoneHub = new phoneDevice.PhoneHub();
+app.get("/api/phone/:id/live", (req, res, next) => {
+  let panel, phone;
+  try {
+    panel = panelOrThrow(req);
+    phone = phoneDevice.checkPhone(req.query.phone);
+  } catch (e) {
+    return next(e);
+  }
+  res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+  res.flushHeaders();
+  const write = (event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
+  let leave = () => {};
+  try {
+    leave = phoneHub.attach(panel.id, panel, phone, write);
+  } catch (e) {
+    write({ kind: "broker", connected: false, message: e.message });
+  }
+  const beat = setInterval(() => res.write(": heartbeat\n\n"), 20000);
+  req.on("close", () => {
+    clearInterval(beat);
+    leave();
+  });
+});
+app.post(
+  "/api/phone/:id/publish",
+  route((req) => {
+    const panel = panelOrThrow(req);
+    return phoneHub.publish(panel.id, req.body?.phone, String(req.body?.kind || ""), req.body?.payload);
+  }),
+);
+app.post(
+  "/api/phone/:id/picture",
+  express.raw({ type: "image/jpeg", limit: "3mb" }),
+  route((req) => {
+    const panel = panelOrThrow(req);
+    return phoneHub.picture(panel.id, req.query.phone, req.body);
   }),
 );
 // ── Flows, revisions ────────────────────────────────────────────
@@ -2335,6 +2395,7 @@ app.use((err, req, res, next) =>
 const stop = () => {
   runtime.stop();
   panelHub.stop();
+  phoneHub.stop();
 };
 if (require.main === module) {
   const port = Number(process.env.PORT) || 3500;
@@ -2348,6 +2409,7 @@ module.exports = {
   store,
   runtime,
   panelHub,
+  phoneHub,
   matches,
   stop,
   withPortHint,

@@ -613,8 +613,11 @@ body.run .w-button:active {
   color: var(--muted);
   font-weight: 600;
 }
+.w-value {
+  container-type: size;
+}
 .w-value b {
-  font-size: 26px;
+  font-size: clamp(13px, calc(60cqh - 12px), 26px); /* smaller only in a low box */
   color: var(--c);
   white-space: nowrap;
   overflow: hidden;
@@ -724,6 +727,77 @@ body.run .w-button:active {
   color: #fff;
   border: 0;
   font-weight: 600;
+}
+.w-map {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.w-map small {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-weight: 600;
+}
+.w-map .tiles {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #dfe6e2;
+}
+.w-map .origin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+}
+.w-map .origin img {
+  position: absolute;
+  width: 256px;
+  height: 256px;
+  max-width: none;
+}
+.w-map .none {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+.w-map .pin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -18px 0 0 -9px;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  background: var(--c);
+  border: 2px solid #fff;
+  box-shadow: 0 2px 6px #0006;
+}
+.w-map .open,
+.w-map .osm {
+  position: absolute;
+  bottom: 4px;
+  font-size: 11px;
+  background: #ffffffd9;
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: #17302a;
+  text-decoration: none;
+}
+.w-map .open {
+  left: 4px;
+  font-weight: 600;
+}
+.w-map .osm {
+  right: 4px;
+  color: #56635d;
 }
 .w-status {
   display: flex;
