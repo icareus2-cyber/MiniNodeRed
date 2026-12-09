@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Microflow · Control panel</title>
+    <link rel="stylesheet" href="control/control.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23193d32'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='%23c3e7aa'%3E%E2%97%94%3C/text%3E%3C/svg%3E"
+    />
+  </head>
+  <body class="edit">
+    <header class="bar">
+      <a class="brand" href="/" title="Back to the Microflow editor"><b>μ</b><span>Control panel</span></a>
+      <select id="panelPick" aria-label="Control panel" title="Your control panels"></select>
+      <button id="newPanel" title="A new panel: empty, or from a ready-made template">＋ New</button>
+      <span class="sep"></span>
+      <div class="mode" role="tablist" aria-label="Mode">
+        <button id="modeEdit" role="tab" aria-selected="true" title="Design the panel: add, move and set up widgets">✎ Design</button
+        ><button id="modeRun" role="tab" aria-selected="false" title="Use the panel: live values, switches and buttons work">▶ Run</button>
+      </div>
+      <button id="savePanel" class="primary" title="Save the panel (Ctrl+S)">Save</button>
+      <span id="dirty" class="dirty" hidden>unsaved</span>
+      <span class="grow"></span>
+      <span id="link" class="link-state" title="The panel's connection to its MQTT broker">no panel</span>
+      <button id="settings" title="Panel settings: name, Device ID, broker, size, background">⚙ Panel settings</button>
+      <button id="fullscreen" title="Full screen (Esc to leave)">⛶</button>
+      <button id="morePanel" title="More: duplicate, export, import, delete">⋯</button>
+    </header>
+    <main>
+      <aside id="palette" class="palette" aria-label="Widgets"></aside>
+      <section id="stageWrap" class="stage-wrap">
+        <div id="stage" class="stage"></div>
+        <div id="empty" class="empty" hidden></div>
+      </section>
+      <aside id="inspector" class="inspector" aria-label="Properties"></aside>
+    </main>
+    <div id="toast" class="toast" role="status" hidden></div>
+    <dialog id="dialog"><form method="dialog" id="dialogForm"></form></dialog>
+    <input id="fileInput" type="file" hidden />
+    <script src="api.js"></script>
+    <script src="control/widgets.js"></script>
+    <script src="control/control.js"></script>
+  </body>
+</html>

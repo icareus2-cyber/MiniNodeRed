@@ -1,0 +1,528 @@
+{
+  "title": "Freenove ESP32-S3 CAM · 4 in, 4 out, camera",
+  "description": "Inputs as lamps, outputs as switches and as what they drive (light, pump with its pipe and tank, fan, heater), the camera's latest picture with a 📷 button, and the board's online status. Board: product #68.",
+  "product": 68,
+  "panel": {
+    "name": "Freenove ESP32-S3 CAM · 4 in, 4 out, camera",
+    "description": "For product #68: inputs, outputs (switches and mimic symbols) and camera pictures over MQTT.",
+    "device": "",
+    "broker": {
+      "url": "",
+      "username": "",
+      "password": ""
+    },
+    "size": {
+      "w": 1280,
+      "h": 720
+    },
+    "background": {
+      "color": "#eef2ef",
+      "image": "",
+      "fit": "cover"
+    },
+    "widgets": [
+      {
+        "id": "f_in",
+        "type": "frame",
+        "x": 20,
+        "y": 80,
+        "w": 400,
+        "h": 190,
+        "label": "",
+        "props": {
+          "title": "INPUTS · closed = contact to GND",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "f_out",
+        "type": "frame",
+        "x": 20,
+        "y": 290,
+        "w": 400,
+        "h": 330,
+        "label": "",
+        "props": {
+          "title": "OUTPUTS",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "f_mimic",
+        "type": "frame",
+        "x": 440,
+        "y": 80,
+        "w": 420,
+        "h": 540,
+        "label": "",
+        "props": {
+          "title": "WHAT THE OUTPUTS DRIVE · click to switch",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "f_cam",
+        "type": "frame",
+        "x": 880,
+        "y": 80,
+        "w": 380,
+        "h": 540,
+        "label": "",
+        "props": {
+          "title": "CAMERA",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "title",
+        "type": "text",
+        "x": 24,
+        "y": 18,
+        "w": 820,
+        "h": 50,
+        "label": "",
+        "props": {
+          "text": "Freenove ESP32-S3 CAM · 4 inputs, 4 outputs, camera",
+          "size": 26,
+          "color": "#17302a",
+          "bold": true,
+          "align": "left"
+        }
+      },
+      {
+        "id": "board",
+        "type": "status",
+        "x": 1040,
+        "y": 22,
+        "w": 220,
+        "h": 44,
+        "label": "Board",
+        "props": {},
+        "read": {
+          "device": "",
+          "topic": "",
+          "field": ""
+        }
+      },
+      {
+        "id": "in1",
+        "type": "lamp",
+        "x": 40,
+        "y": 120,
+        "w": 170,
+        "h": 60,
+        "label": "Input 1",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "closed",
+          "offText": "open"
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "in.0"
+        }
+      },
+      {
+        "id": "in2",
+        "type": "lamp",
+        "x": 230,
+        "y": 120,
+        "w": 170,
+        "h": 60,
+        "label": "Input 2",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "closed",
+          "offText": "open"
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "in.1"
+        }
+      },
+      {
+        "id": "in3",
+        "type": "lamp",
+        "x": 40,
+        "y": 190,
+        "w": 170,
+        "h": 60,
+        "label": "Input 3",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "closed",
+          "offText": "open"
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "in.2"
+        }
+      },
+      {
+        "id": "in4",
+        "type": "lamp",
+        "x": 230,
+        "y": 190,
+        "w": 170,
+        "h": 60,
+        "label": "Input 4",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "closed",
+          "offText": "open"
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "in.3"
+        }
+      },
+      {
+        "id": "out1",
+        "type": "switch",
+        "x": 40,
+        "y": 330,
+        "w": 170,
+        "h": 70,
+        "label": "Output 1",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "out.0"
+        },
+        "write": {
+          "device": "",
+          "topic": "panel/io/set",
+          "on": "out 1 on",
+          "off": "out 1 off"
+        }
+      },
+      {
+        "id": "out2",
+        "type": "switch",
+        "x": 230,
+        "y": 330,
+        "w": 170,
+        "h": 70,
+        "label": "Output 2",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "out.1"
+        },
+        "write": {
+          "device": "",
+          "topic": "panel/io/set",
+          "on": "out 2 on",
+          "off": "out 2 off"
+        }
+      },
+      {
+        "id": "out3",
+        "type": "switch",
+        "x": 40,
+        "y": 420,
+        "w": 170,
+        "h": 70,
+        "label": "Output 3",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "out.2"
+        },
+        "write": {
+          "device": "",
+          "topic": "panel/io/set",
+          "on": "out 3 on",
+          "off": "out 3 off"
+        }
+      },
+      {
+        "id": "out4",
+        "type": "switch",
+        "x": 230,
+        "y": 420,
+        "w": 170,
+        "h": 70,
+        "label": "Output 4",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "out.3"
+        },
+        "write": {
+          "device": "",
+          "topic": "panel/io/set",
+          "on": "out 4 on",
+          "off": "out 4 off"
+        }
+      },
+      {
+        "id": "alloff",
+        "type": "button",
+        "x": 40,
+        "y": 520,
+        "w": 360,
+        "h": 56,
+        "label": "All outputs off",
+        "props": {
+          "color": "#8a2a2a"
+        },
+        "write": {
+          "device": "",
+          "topic": "panel/io/set",
+          "press": "out all off",
+          "release": ""
+        }
+      },
+      {
+        "id": "m_light",
+        "type": "bulb",
+        "x": 480,
+        "y": 130,
+        "w": 100,
+        "h": 120,
+        "label": "Light · Out 1",
+        "props": {
+          "onColor": "#ffd43b"
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "out.0"
+        },
+        "write": {
+          "device": "",
+          "topic": "panel/io/set",
+          "on": "out 1 on",
+          "off": "out 1 off"
+        }
+      },
+      {
+        "id": "m_fan",
+        "type": "fan",
+        "x": 700,
+        "y": 130,
+        "w": 120,
+        "h": 120,
+        "label": "Fan · Out 3",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "out.2"
+        },
+        "write": {
+          "device": "",
+          "topic": "panel/io/set",
+          "on": "out 3 on",
+          "off": "out 3 off"
+        }
+      },
+      {
+        "id": "m_pump",
+        "type": "pump",
+        "x": 470,
+        "y": 300,
+        "w": 120,
+        "h": 120,
+        "label": "Pump · Out 2",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "out.1"
+        },
+        "write": {
+          "device": "",
+          "topic": "panel/io/set",
+          "on": "out 2 on",
+          "off": "out 2 off"
+        }
+      },
+      {
+        "id": "m_pipe1",
+        "type": "pipe",
+        "x": 588,
+        "y": 318,
+        "w": 112,
+        "h": 30,
+        "label": "",
+        "props": {
+          "shape": "h",
+          "color": "#8a979c",
+          "flowColor": "#3c8dbc",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "out.1"
+        }
+      },
+      {
+        "id": "m_pipe2",
+        "type": "pipe",
+        "x": 700,
+        "y": 318,
+        "w": 40,
+        "h": 120,
+        "label": "",
+        "props": {
+          "shape": "sw",
+          "color": "#8a979c",
+          "flowColor": "#3c8dbc",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "out.1"
+        }
+      },
+      {
+        "id": "m_tank",
+        "type": "tank",
+        "x": 750,
+        "y": 300,
+        "w": 90,
+        "h": 150,
+        "label": "Tank",
+        "props": {
+          "min": 0,
+          "max": 1,
+          "unit": "",
+          "decimals": 0,
+          "color": "#3c8dbc",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "out.1"
+        }
+      },
+      {
+        "id": "m_heat",
+        "type": "heater",
+        "x": 480,
+        "y": 480,
+        "w": 140,
+        "h": 100,
+        "label": "Heater · Out 4",
+        "props": {
+          "onColor": "#e8590c",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "out.3"
+        },
+        "write": {
+          "device": "",
+          "topic": "panel/io/set",
+          "on": "out 4 on",
+          "off": "out 4 off"
+        }
+      },
+      {
+        "id": "cam",
+        "type": "camera",
+        "x": 900,
+        "y": 120,
+        "w": 340,
+        "h": 380,
+        "label": "Latest picture",
+        "props": {
+          "buttonText": "📷 Take a picture"
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/cam",
+          "field": ""
+        },
+        "write": {
+          "device": "",
+          "topic": "panel/io/set",
+          "payload": "snap"
+        }
+      },
+      {
+        "id": "shots",
+        "type": "value",
+        "x": 900,
+        "y": 520,
+        "w": 340,
+        "h": 80,
+        "label": "Pictures taken",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "panel/io",
+          "field": "shots"
+        }
+      },
+      {
+        "id": "note",
+        "type": "text",
+        "x": 24,
+        "y": 640,
+        "w": 1240,
+        "h": 60,
+        "label": "",
+        "props": {
+          "text": "Board: product #68 (Products tab). Same Device ID and broker here (⚙ Panel settings) and in Microflow's Device panel. Commands: microflow/<device>/panel/io/set · state: …/panel/io · pictures: …/panel/cam",
+          "size": 14,
+          "color": "#4d5d55",
+          "bold": false,
+          "align": "left"
+        }
+      }
+    ]
+  }
+}

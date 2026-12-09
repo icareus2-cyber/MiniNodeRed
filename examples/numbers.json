@@ -65,5 +65,6 @@
   "products/esp8266-relay-2ch": 64,
   "products/esp8266-relay-4ch": 65,
   "products/esp8266-relay-8ch": 66,
-  "products/freenove-s3cam-4in-4out": 67
+  "products/freenove-s3cam-4in-4out": 67,
+  "products/freenove-s3cam-control-panel": 68
 }

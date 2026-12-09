@@ -51,6 +51,7 @@ const linuxDeploy = require("./lib/linuxdeploy");
 const remoteInstaller = require("./lib/remoteinstaller");
 const mfManager = require("./lib/mfmanager");
 const simPage = require("./lib/simpage");
+const controlPanel = require("./lib/controlpanel");
 const { remoteInstallerLink } = require("./public/remoteinstaller");
 const app = express();
 const dbPath = process.env.DB_PATH || "data/microflow.sqlite";
@@ -345,6 +346,66 @@ app.get("/api/events", (req, res) => {
     streams.delete(res);
   });
 });
+// ── Control panels (lib/controlpanel.js, public/control.html) ───
+// Screens that control and watch boards over MQTT, one account's each. Guests have
+// none (lib/auth.js answers them 403). A page watches a panel over Server-Sent Events
+// and uses its widgets through /send: the server publishes what the saved panel says.
+const panelHub = new controlPanel.PanelHub();
+const PANEL_TEMPLATES = path.join(__dirname, "examples", "panels");
+const panelOrThrow = (req) => found(store.getPanel(req.params.id, req.user), "Control panel");
+app.get("/api/control-panels", (req, res) => res.json(store.listPanels(req.user)));
+app.get(
+  "/api/control-panels/templates",
+  route(() =>
+    controlPanel.templates(PANEL_TEMPLATES).map((t) => ({ ...t, panel: controlPanel.publicPanel(t.panel) })),
+  ),
+);
+app.get("/api/control-panels/:id", route((req) => controlPanel.publicPanel(panelOrThrow(req))));
+app.post(
+  "/api/control-panels",
+  route((req) => {
+    const id = typeof req.body?.id === "string" ? req.body.id : null;
+    const was = id ? store.getPanel(id, req.user) : null;
+    const saved = store.savePanel(was ? id : null, controlPanel.checkPanel(req.body, was), req.user);
+    panelHub.changed(saved.id, saved);
+    return controlPanel.publicPanel(saved);
+  }),
+);
+app.delete(
+  "/api/control-panels/:id",
+  route((req) => {
+    panelOrThrow(req);
+    const ok = store.deletePanel(req.params.id, req.user);
+    panelHub.changed(req.params.id, null);
+    return { ok };
+  }),
+);
+app.get("/api/control-panels/:id/live", (req, res, next) => {
+  let panel;
+  try {
+    panel = panelOrThrow(req);
+  } catch (e) {
+    return next(e);
+  }
+  res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+  res.flushHeaders();
+  const write = (event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
+  const leave = panelHub.watch(panel.id, panel, write);
+  const beat = setInterval(() => res.write(": heartbeat\n\n"), 20000);
+  req.on("close", () => {
+    clearInterval(beat);
+    leave();
+  });
+});
+app.post(
+  "/api/control-panels/:id/send",
+  route((req) => {
+    const panel = panelOrThrow(req);
+    const widget = typeof req.body?.widget === "string" ? req.body.widget : "";
+    const input = req.body?.input && typeof req.body.input === "object" ? req.body.input : {};
+    return panelHub.send(panel.id, panel, widget, input);
+  }),
+);
 // ── Flows, revisions ────────────────────────────────────────────
 // Each user sees their own flows and the shared examples (an admin sees all).
 const canRead = (req, flowId) => {
@@ -2271,7 +2332,10 @@ app.use((err, req, res, next) =>
             : err.message,
       }),
 );
-const stop = () => runtime.stop();
+const stop = () => {
+  runtime.stop();
+  panelHub.stop();
+};
 if (require.main === module) {
   const port = Number(process.env.PORT) || 3500;
   app.listen(port, "127.0.0.1", () =>
@@ -2283,6 +2347,7 @@ module.exports = {
   db,
   store,
   runtime,
+  panelHub,
   matches,
   stop,
   withPortHint,

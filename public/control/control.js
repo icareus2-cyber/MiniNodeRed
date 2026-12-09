@@ -1,0 +1,1023 @@
+// Microflow control panel page: design panels (palette → stage → properties) and run
+// them live. Widgets (widgets.js) draw themselves; this file places them, edits them,
+// saves panels (/api/control-panels) and follows the board values the server streams
+// (/api/control-panels/<id>/live). Using a widget posts /send: the server publishes.
+/* global Widgets, api */
+const $ = (id) => document.getElementById(id);
+const W = Widgets;
+const SNAP = 10;
+const state = {
+  list: [],
+  panel: null, // the panel on screen (id once saved)
+  saved: "", // JSON of the panel as last saved, to know when there are changes
+  selected: null,
+  mode: "edit",
+  undo: [],
+  redo: [],
+  live: new Map(), // topic → { payload, time }
+  history: new Map(), // "topic|field" → [[time, number], …]
+  pics: new Map(), // topic → { url, time }
+  pending: new Map(), // widget id → { until, from }
+  source: null,
+  scale: 1,
+};
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+let toastTimer;
+function toast(message, bad = false) {
+  const t = $("toast");
+  t.textContent = message;
+  t.className = "toast" + (bad ? " bad" : "");
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), bad ? 6000 : 2600);
+}
+const attempt = (fn) => async (...a) => {
+  try {
+    return await fn(...a);
+  } catch (e) {
+    toast(String(e.message || e).replace(/ \((GET|POST|PUT|DELETE) \/api\/[^)]*\)$/, ""), true);
+  }
+};
+const uid = () => "w" + Math.random().toString(36).slice(2, 9);
+const dirty = () => !!state.panel && JSON.stringify(state.panel) !== state.saved;
+function markDirty() {
+  $("dirty").hidden = !dirty();
+}
+// ── Undo: snapshots of the widget list and settings ──
+function remember() {
+  state.undo.push(JSON.stringify(state.panel));
+  if (state.undo.length > 60) state.undo.shift();
+  state.redo = [];
+}
+function undo(back = true) {
+  const from = back ? state.undo : state.redo;
+  const to = back ? state.redo : state.undo;
+  if (!from.length) return;
+  to.push(JSON.stringify(state.panel));
+  state.panel = JSON.parse(from.pop());
+  if (!state.panel.widgets.some((w) => w.id === state.selected)) state.selected = null;
+  render();
+}
+// ── Panels: list, open, new, save, delete ──
+async function loadList(pick) {
+  state.list = await api("control-panels");
+  const sel = $("panelPick");
+  sel.replaceChildren(
+    ...(state.list.length ? [] : [Object.assign(el("option", "", "No panels yet"), { value: "" })]),
+    ...state.list.map((p) => Object.assign(el("option", "", p.name + (p.owner ? ` · ${p.owner}` : "")), { value: p.id })),
+  );
+  if (pick) sel.value = pick;
+}
+async function open(id) {
+  if (dirty() && !confirm("The panel has unsaved changes. Leave them?")) {
+    $("panelPick").value = state.panel?.id || "";
+    return;
+  }
+  if (!id) return show(null);
+  const p = await api("control-panels/" + encodeURIComponent(id));
+  show(p);
+  history.replaceState(null, "", "?panel=" + encodeURIComponent(p.id) + (state.mode === "run" ? "&run" : ""));
+}
+function show(panel, { keepSaved = false } = {}) {
+  state.panel = panel;
+  if (!keepSaved) state.saved = panel ? JSON.stringify(panel) : "";
+  state.selected = null;
+  state.undo = [];
+  state.redo = [];
+  state.live.clear();
+  state.history.clear();
+  state.pics.clear();
+  state.pending.clear();
+  $("panelPick").value = panel?.id || "";
+  connect();
+  render();
+}
+const blank = (name) => ({
+  name,
+  description: "",
+  device: "",
+  broker: { url: "", username: "", password: "" },
+  size: { w: 1280, h: 720 },
+  background: { color: "#eef2ef", image: "", fit: "cover" },
+  widgets: [],
+});
+async function newPanel() {
+  if (dirty() && !confirm("The panel has unsaved changes. Leave them?")) return;
+  const templates = await api("control-panels/templates").catch(() => []);
+  const choice = await dialog("New control panel", (form, done) => {
+    form.append(el("p", "help", "Start empty, or from a ready-made panel for one of Microflow's examples."));
+    const list = el("div", "choices");
+    const item = (title, text, value) => {
+      const b = el("button", "choice");
+      b.type = "button";
+      b.append(el("b", "", title), el("span", "", text));
+      b.onclick = () => done(value);
+      list.append(b);
+    };
+    item("Empty panel", "Add switches, lamps, gauges and mimic symbols yourself.", { blank: true });
+    for (const t of templates) item(t.title, t.description, { template: t });
+    form.append(list);
+  });
+  if (!choice) return;
+  const base = choice.template ? structuredClone(choice.template.panel) : blank("New panel");
+  delete base.id;
+  const details = await dialog("New control panel", (form, done) => {
+    const name = field(form, "Name", "text", base.name);
+    const device = field(form, "Device ID of the board (as in Microflow's Device panel)", "text", base.device);
+    device.placeholder = "for example s3cam-1";
+    device.pattern = "[A-Za-z0-9_-]{0,32}";
+    const url = field(form, "MQTT broker (the board's)", "text", base.broker.url);
+    url.placeholder = "mqtt://192.168.1.10:1883 or mqtts://<cluster>.hivemq.cloud:8883";
+    const user = field(form, "Broker user (if any)", "text", base.broker.username);
+    const pass = field(form, "Broker password (if any)", "password", "");
+    form.append(el("p", "help", "These can be changed later in ⚙ Panel settings. The password stays on the Microflow server."));
+    actions(form, done, "Create", () => ({
+      name: name.value.trim() || "New panel",
+      device: device.value.trim(),
+      broker: { url: url.value.trim(), username: user.value.trim(), password: pass.value },
+    }));
+  });
+  if (!details) return;
+  Object.assign(base, { name: details.name, device: details.device, broker: details.broker });
+  const saved = await api("control-panels", base);
+  await loadList(saved.id);
+  show(saved);
+  setMode(base.widgets.length ? "run" : "edit");
+  history.replaceState(null, "", "?panel=" + encodeURIComponent(saved.id));
+  toast(`“${saved.name}” created`);
+}
+async function save() {
+  if (!state.panel) return;
+  const saved = await api("control-panels", state.panel);
+  const wasSelected = state.selected;
+  state.panel = saved;
+  state.saved = JSON.stringify(saved);
+  state.selected = saved.widgets.some((w) => w.id === wasSelected) ? wasSelected : null;
+  await loadList(saved.id);
+  connect();
+  render();
+  toast("Saved");
+}
+async function more() {
+  if (!state.panel) return;
+  const what = await dialog(state.panel.name, (form, done) => {
+    const list = el("div", "choices");
+    const item = (title, text, value, cls = "") => {
+      const b = el("button", "choice " + cls);
+      b.type = "button";
+      b.append(el("b", "", title), el("span", "", text));
+      b.onclick = () => done(value);
+      list.append(b);
+    };
+    item("Duplicate", "Save a copy of this panel under a new name.", "copy");
+    item("Export", "Download the panel as a file (.json), without the broker password.", "export");
+    item("Import", "Open a panel file (.json) as a new panel.", "import");
+    item("Delete", "Delete this panel. Boards are not affected.", "delete", "danger");
+    form.append(list);
+  });
+  if (what === "copy") {
+    const copy = structuredClone(state.panel);
+    delete copy.id;
+    copy.name = (copy.name + " (copy)").slice(0, 80);
+    copy.broker = { ...copy.broker, password: "" };
+    const saved = await api("control-panels", copy);
+    await loadList(saved.id);
+    show(saved);
+    toast("Copy saved. Enter the broker password again in ⚙ Panel settings if it has one.");
+  } else if (what === "export") {
+    const { id, updated, ...doc } = state.panel;
+    doc.broker = { url: doc.broker.url, username: doc.broker.username, password: "" };
+    const a = el("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: "application/json" }));
+    a.download = doc.name.replace(/[^\w.-]+/g, "-") + ".panel.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } else if (what === "import") {
+    const file = await pickFile(".json,application/json");
+    if (!file) return;
+    const doc = JSON.parse(await file.text());
+    delete doc.id;
+    const saved = await api("control-panels", doc);
+    await loadList(saved.id);
+    show(saved);
+    toast(`“${saved.name}” imported`);
+  } else if (what === "delete") {
+    if (!confirm(`Delete the panel “${state.panel.name}”?`)) return;
+    await api("control-panels/" + encodeURIComponent(state.panel.id), undefined, "DELETE");
+    state.saved = "";
+    state.panel = null;
+    await loadList();
+    show(state.list[0] ? await api("control-panels/" + encodeURIComponent(state.list[0].id)) : null);
+    toast("Deleted");
+  }
+}
+// ── Panel settings ──
+async function settings() {
+  if (!state.panel) return;
+  const p = state.panel;
+  const result = await dialog("Panel settings", (form, done) => {
+    const name = field(form, "Name", "text", p.name);
+    const desc = field(form, "Description", "text", p.description);
+    const device = field(form, "Device ID (the board's, from Microflow's Device panel)", "text", p.device);
+    device.placeholder = "for example s3cam-1";
+    form.append(el("p", "help", "Widgets read and write microflow/<Device ID>/<topic>. A widget can name another board in its own Device field."));
+    form.append(el("h4", "", "MQTT broker"));
+    const url = field(form, "Broker URL", "text", p.broker.url);
+    url.placeholder = "mqtt://192.168.1.10:1883";
+    const row = el("div", "row");
+    form.append(row);
+    const user = field(row, "User", "text", p.broker.username);
+    const pass = field(row, "Password", "password", "");
+    pass.placeholder = p.broker.hasPassword ? "saved: leave blank to keep" : "";
+    const clear = p.broker.hasPassword ? check(form, "Remove the saved password", false) : null;
+    form.append(el("p", "help", "The same broker as the board's (Device panel → MQTT). The password is kept on the Microflow server and never sent to this page."));
+    form.append(el("h4", "", "Screen"));
+    const size = el("div", "row");
+    form.append(size);
+    const w = field(size, "Width (px)", "number", p.size.w);
+    const h = field(size, "Height (px)", "number", p.size.h);
+    const bg = el("div", "row");
+    form.append(bg);
+    const color = field(bg, "Background colour", "color", p.background.color);
+    const fit = select(bg, "Background picture", p.background.fit, { cover: "Fill the screen", contain: "Whole picture" });
+    let image = p.background.image;
+    const pic = el("div", "row");
+    const choose = el("button", "", image ? "Change picture…" : "Choose a picture…");
+    choose.type = "button";
+    const remove = el("button", "danger", "Remove picture");
+    remove.type = "button";
+    remove.hidden = !image;
+    choose.onclick = attempt(async () => {
+      const got = await pickImage(3_000_000, 1920);
+      if (!got) return;
+      image = got;
+      choose.textContent = "Change picture…";
+      remove.hidden = false;
+    });
+    remove.onclick = () => {
+      image = "";
+      remove.hidden = true;
+      choose.textContent = "Choose a picture…";
+    };
+    pic.append(choose, remove);
+    form.append(pic, el("p", "help", "A photo of the machine, a plan of the room or a process drawing to place the widgets on (PNG, JPEG, WebP, GIF; made smaller if needed)."));
+    actions(form, done, "Apply", () => ({
+      name: name.value.trim() || p.name,
+      description: desc.value,
+      device: device.value.trim(),
+      broker: { url: url.value.trim(), username: user.value.trim(), password: pass.value, clearPassword: !!clear?.checked, hasPassword: p.broker.hasPassword },
+      size: { w: Number(w.value) || p.size.w, h: Number(h.value) || p.size.h },
+      background: { color: color.value, fit: fit.value, image },
+    }));
+  });
+  if (!result) return;
+  remember();
+  Object.assign(state.panel, result);
+  render();
+  toast("Applied: Save to keep it");
+}
+// ── Dialog helpers ──
+function dialog(title, build) {
+  const d = $("dialog");
+  const form = $("dialogForm");
+  form.replaceChildren(el("h2", "", title));
+  return new Promise((resolve) => {
+    let value = null;
+    const done = (v) => {
+      value = v;
+      d.close();
+    };
+    build(form, done);
+    d.onclose = () => resolve(value);
+    d.showModal();
+  });
+}
+function field(parent, label, type, value) {
+  const l = el("label", "", label);
+  const i = el("input");
+  i.type = type;
+  i.value = value ?? "";
+  l.append(i);
+  parent.append(l);
+  return i;
+}
+function check(parent, label, value) {
+  const l = el("label", "check");
+  const i = el("input");
+  i.type = "checkbox";
+  i.checked = !!value;
+  l.append(i, document.createTextNode(label));
+  parent.append(l);
+  return i;
+}
+function select(parent, label, value, options) {
+  const l = el("label", "", label);
+  const s = el("select");
+  for (const [k, v] of Object.entries(options)) s.append(Object.assign(el("option", "", v), { value: k }));
+  s.value = value;
+  l.append(s);
+  parent.append(l);
+  return s;
+}
+function actions(form, done, ok, value) {
+  const row = el("div", "actions");
+  const cancel = el("button", "", "Cancel");
+  cancel.type = "button";
+  cancel.onclick = () => done(null);
+  const go = el("button", "primary", ok);
+  go.type = "submit";
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    done(value());
+  };
+  row.append(cancel, go);
+  form.append(row);
+}
+function pickFile(accept) {
+  return new Promise((resolve) => {
+    const input = $("fileInput");
+    input.value = "";
+    input.accept = accept;
+    input.onchange = () => resolve(input.files[0] || null);
+    input.oncancel = () => resolve(null);
+    input.click();
+  });
+}
+// A picture as a data URL, made smaller (JPEG, longest side `side`) when too large.
+async function pickImage(max = 2_000_000, side = 1600) {
+  const file = await pickFile("image/png,image/jpeg,image/webp,image/gif");
+  if (!file) return null;
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw Error("Choose a PNG, JPEG, WebP or GIF picture.");
+  const url = await new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(Error("The picture could not be read."));
+    r.readAsDataURL(file);
+  });
+  if (url.length <= max) return url;
+  const img = new Image();
+  await new Promise((resolve, reject) => {
+    img.onload = resolve;
+    img.onerror = () => reject(Error("The picture could not be opened."));
+    img.src = url;
+  });
+  for (let s = side, q = 0.85; s >= 320; s = Math.round(s * 0.75), q -= 0.1) {
+    const k = Math.min(1, s / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * k);
+    c.height = Math.round(img.height * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const small = c.toDataURL("image/jpeg", Math.max(0.5, q));
+    if (small.length <= max) return small;
+  }
+  throw Error("The picture is too large even when made smaller: choose a smaller one.");
+}
+// ── Live values ──
+function connect() {
+  state.source?.close();
+  state.source = null;
+  const p = state.panel;
+  if (!p?.id) return link("no panel", "");
+  link("connecting…", "");
+  const es = (state.source = new EventSource(`/api/control-panels/${encodeURIComponent(p.id)}/live`));
+  es.onmessage = (e) => {
+    let ev;
+    try {
+      ev = JSON.parse(e.data);
+    } catch {
+      return;
+    }
+    if (state.source !== es) return;
+    if (ev.kind === "broker") link(ev.message, ev.connected ? "ok" : "bad");
+    else if (ev.kind === "value") {
+      state.live.set(ev.topic, { payload: ev.payload, time: ev.time });
+      for (const w of p.widgets) if (w.type === "chart") addPoint(w, ev.topic, ev.payload, ev.time);
+      refresh(ev.topic);
+    } else if (ev.kind === "history") {
+      state.history.set(ev.topic, ev.points);
+      refresh(ev.topic.split("|")[0]);
+    } else if (ev.kind === "picture") {
+      state.pics.set(ev.topic, { url: ev.url, time: ev.time });
+      for (const [id, pend] of state.pending) if (pend.picture === ev.topic) state.pending.delete(id);
+      refresh(ev.topic);
+    } else if (ev.kind === "reload" || ev.kind === "deleted") {
+      if (ev.kind === "deleted") toast("This panel was deleted.", true);
+      setTimeout(connect, 300);
+    }
+  };
+  es.onerror = () => state.source === es && link("connection to Microflow lost: retrying…", "bad");
+}
+function link(text, cls) {
+  const l = $("link");
+  l.textContent = text;
+  l.className = "link-state " + cls;
+  l.title = text;
+}
+function addPoint(w, topic, payload, time) {
+  if (!w.read || topicOf(w, "read") !== topic) return;
+  const n = W.number(W.pick(payload, w.read.field));
+  if (n === null) return;
+  const k = `${topic}|${w.read.field}`;
+  const h = state.history.get(k) || [];
+  if (h.at(-1)?.[0] === time) return; // already from the server's history
+  h.push([time, n]);
+  if (h.length > 2000) h.splice(0, h.length - 2000);
+  state.history.set(k, h);
+}
+const deviceOf = (w, part) => w[part]?.device || state.panel.device;
+function topicOf(w, part) {
+  const t = W.TYPES[w.type];
+  const x = w[part];
+  if (!x) return "";
+  const dev = deviceOf(w, part);
+  if (part === "read" && t.read === "status") return dev ? `microflow/${dev}/status` : "";
+  if (!x.topic || (!dev && !x.topic.startsWith("/"))) return "";
+  return W.fullTopic(x.topic, dev);
+}
+// What a widget shows now.
+function liveOf(w) {
+  const t = W.TYPES[w.type];
+  const topic = topicOf(w, "read");
+  const out = { now: Date.now(), pending: state.pending.has(w.id) };
+  if (t.read === "status") {
+    const s = state.live.get(topic)?.payload;
+    out.online = s === "online" ? true : s === "offline" ? false : undefined;
+  } else if (t.read === "picture") {
+    const pic = state.pics.get(topic);
+    out.pic = pic?.url;
+    out.picTime = pic?.time;
+  } else if (t.read === "value" && topic) {
+    const got = state.live.get(topic);
+    if (got) {
+      out.value = W.pick(got.payload, w.read.field);
+      out.on = W.isOn(out.value);
+      out.time = got.time;
+    }
+    if (w.type === "chart") out.history = state.history.get(`${topic}|${w.read.field}`) || [];
+  }
+  if (state.mode === "edit" && out.value === undefined && t.read === "value") {
+    // Designing with no data yet: show a sample so the widget is visible.
+    const p = W.propsOf(w);
+    const mid = W.number(p.min) !== null && W.number(p.max) !== null ? (Number(p.min) + Number(p.max)) / 2 : 42;
+    if (["gauge", "bar", "tank", "value", "slider", "setpoint"].includes(w.type)) out.value = mid;
+  }
+  return out;
+}
+// ── Drawing the stage ──
+function render() {
+  const p = state.panel;
+  $("empty").hidden = !!p;
+  $("stage").hidden = !p;
+  $("savePanel").disabled = !p;
+  $("settings").disabled = !p;
+  $("morePanel").disabled = !p;
+  markDirty();
+  if (!p) {
+    $("empty").replaceChildren(emptyCard());
+    $("inspector").replaceChildren();
+    document.title = "Microflow · Control panel";
+    return;
+  }
+  document.title = `${p.name} · Microflow control panel`;
+  const stage = $("stage");
+  stage.style.width = p.size.w + "px";
+  stage.style.height = p.size.h + "px";
+  stage.style.backgroundColor = p.background.color;
+  const parts = [];
+  if (p.background.image) {
+    const bg = el("img", "bg");
+    bg.src = p.background.image;
+    bg.alt = "";
+    bg.style.objectFit = p.background.fit;
+    parts.push(bg);
+  }
+  for (const w of p.widgets) parts.push(widgetEl(w));
+  stage.replaceChildren(...parts);
+  fit();
+  inspector();
+}
+function widgetEl(w) {
+  const t = W.TYPES[w.type];
+  const box = el("div", "widget w-" + w.type);
+  box.dataset.id = w.id;
+  Object.assign(box.style, { left: w.x + "px", top: w.y + "px", width: w.w + "px", height: w.h + "px" });
+  if (w.id === state.selected) box.classList.add("selected");
+  const clickable = t.write && w.write?.topic && ["toggle", "press", "value", "send"].includes(t.write);
+  box.classList.toggle("clickable", !!clickable);
+  box.innerHTML = W.draw(w, liveOf(w));
+  if (state.mode === "edit") {
+    const h = el("span", "handle");
+    h.title = "Drag to resize";
+    box.append(h);
+  } else wireRun(box, w);
+  return box;
+}
+// Redraws the widgets that read a topic (not a slider being dragged or a field being typed in).
+function refresh(topic) {
+  if (!state.panel) return;
+  // A board value arrived: toggles waiting for it are done.
+  for (const w of state.panel.widgets)
+    if (state.pending.has(w.id) && !state.pending.get(w.id).picture && topicOf(w, "read") === topic) state.pending.delete(w.id);
+  for (const w of state.panel.widgets) {
+    if (topicOf(w, "read") !== topic) continue;
+    const box = document.querySelector(`.widget[data-id="${CSS.escape(w.id)}"]`);
+    if (!box) continue;
+    if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") continue;
+    if (box.dataset.dragging) continue;
+    box.replaceWith(widgetEl(w));
+  }
+  if (state.selected) {
+    const live = $("inspector").querySelector(".live");
+    const w = state.panel.widgets.find((x) => x.id === state.selected);
+    if (live && w) live.textContent = liveText(w);
+  }
+}
+function redraw(w) {
+  const box = document.querySelector(`.widget[data-id="${CSS.escape(w.id)}"]`);
+  if (box) box.replaceWith(widgetEl(w));
+}
+function fit() {
+  const p = state.panel;
+  if (!p) return;
+  const wrap = $("stageWrap");
+  const stage = $("stage");
+  let s = 1;
+  if (state.mode === "run") {
+    const r = wrap.getBoundingClientRect();
+    s = Math.min((r.width - 24) / p.size.w, (r.height - 24) / p.size.h);
+    s = Math.max(0.2, Math.min(s, 3));
+  } else {
+    const r = wrap.getBoundingClientRect();
+    s = Math.min(1, (r.width - 48) / p.size.w);
+    s = Math.max(0.35, s);
+  }
+  state.scale = s;
+  stage.style.transform = `scale(${s})`;
+  stage.style.marginBottom = `${p.size.h * (s - 1)}px`;
+  stage.style.marginRight = `${p.size.w * (s - 1)}px`;
+}
+window.addEventListener("resize", fit);
+function emptyCard() {
+  const c = el("div", "card");
+  c.append(
+    el("h2", "", "Control panels"),
+    el("p", "", "A control panel shows what your boards do and lets you switch them: lamps, gauges, charts, camera pictures, and mimic drawings of tanks, pumps, valves and pipes, over MQTT."),
+  );
+  const b = el("button", "primary", "＋ New panel");
+  b.onclick = attempt(newPanel);
+  c.append(b);
+  return c;
+}
+// ── Run mode: using the widgets ──
+function wireRun(box, w) {
+  const t = W.TYPES[w.type];
+  if (!t.write || !w.write?.topic) return;
+  if (t.write === "toggle") {
+    box.onclick = attempt(async () => {
+      const now = liveOf(w);
+      await use(w, { on: !now.on }, { revert: true });
+    });
+  } else if (t.write === "press") {
+    const b = box.querySelector("button") || box;
+    let down = false;
+    b.onpointerdown = attempt(async (e) => {
+      e.preventDefault();
+      b.setPointerCapture?.(e.pointerId);
+      down = true;
+      b.classList.add("down");
+      await use(w, { down: true });
+    });
+    const up = attempt(async () => {
+      if (!down) return;
+      down = false;
+      b.classList.remove("down");
+      if (w.write.release) await use(w, { down: false });
+    });
+    b.onpointerup = up;
+    b.onpointercancel = up;
+  } else if (t.write === "value" && w.type === "slider") {
+    const input = box.querySelector("input");
+    const out = box.querySelector("output");
+    const p = W.propsOf(w);
+    input.oninput = () => (out.textContent = W.fmt(input.value, p.decimals, p.unit));
+    input.onpointerdown = () => (box.dataset.dragging = "1");
+    input.onchange = attempt(async () => {
+      delete box.dataset.dragging;
+      await use(w, { value: Number(input.value) });
+    });
+  } else if (t.write === "value") {
+    const form = box.querySelector("form");
+    form.onsubmit = attempt(async (e) => {
+      e.preventDefault();
+      const input = form.querySelector("input");
+      if (input.value === "") throw Error("Enter a number first.");
+      await use(w, { value: Number(input.value) });
+      input.value = "";
+      input.blur();
+    });
+  } else if (t.write === "send") {
+    const b = box.querySelector("button");
+    if (b)
+      b.onclick = attempt(async () => {
+        await use(w, {}, { picture: topicOf(w, "read") });
+      });
+  }
+}
+// Sends through the server. revert: a toggle waits for the board's state (4 s).
+async function use(w, input, { revert = false, picture = "" } = {}) {
+  if (dirty()) throw Error("Save the panel first: widgets send what the saved panel says.");
+  if (revert || picture) {
+    const before = state.live.get(topicOf(w, "read"))?.time || 0;
+    state.pending.set(w.id, { from: before, picture });
+    redraw(w);
+    const wait = picture ? 20000 : 4000;
+    setTimeout(() => {
+      const p = state.pending.get(w.id);
+      if (!p) return;
+      state.pending.delete(w.id);
+      redraw(w);
+      const now = state.live.get(topicOf(w, "read"))?.time || 0;
+      if (picture) toast("No picture arrived: check that the board is online and uses cameraPublish.", true);
+      else if (now === before) toast(`${w.label || "The board"} did not answer: is the board online?`, true);
+    }, wait);
+  }
+  try {
+    await api(`control-panels/${encodeURIComponent(state.panel.id)}/send`, { widget: w.id, input });
+  } catch (e) {
+    state.pending.delete(w.id);
+    redraw(w);
+    throw e;
+  }
+}
+// ── Design mode: palette, select, move, resize, keys ──
+function palette() {
+  const pal = $("palette");
+  pal.replaceChildren();
+  for (const g of W.GROUPS) {
+    pal.append(el("h3", "", g.toUpperCase()));
+    for (const [type, t] of Object.entries(W.TYPES)) {
+      if (t.group !== g) continue;
+      const b = el("button", "tool");
+      b.type = "button";
+      b.title = t.help;
+      b.draggable = true;
+      b.append(el("i", "", t.icon), el("span", "", t.label));
+      b.onclick = () => add(type);
+      b.ondragstart = (e) => e.dataTransfer.setData("text/x-widget", type);
+      pal.append(b);
+    }
+  }
+}
+function add(type, at) {
+  const p = state.panel;
+  if (!p) return toast("Make or open a panel first.", true);
+  remember();
+  const t = W.TYPES[type];
+  let x, y;
+  if (at) [x, y] = at;
+  else {
+    const wrap = $("stageWrap").getBoundingClientRect();
+    const st = $("stage").getBoundingClientRect();
+    x = (wrap.left + wrap.width / 2 - st.left) / state.scale - t.w / 2;
+    y = (wrap.top + wrap.height / 2 - st.top) / state.scale - t.h / 2;
+  }
+  x = Math.max(0, Math.min(p.size.w - t.w, Math.round(x / SNAP) * SNAP));
+  y = Math.max(0, Math.min(p.size.h - t.h, Math.round(y / SNAP) * SNAP));
+  const w = W.create(type, x, y, uid());
+  // Frames go behind everything else.
+  if (type === "frame") p.widgets.unshift(w);
+  else p.widgets.push(w);
+  state.selected = w.id;
+  render();
+}
+const stage = $("stage");
+stage.addEventListener("dragover", (e) => {
+  if (state.mode === "edit" && e.dataTransfer.types.includes("text/x-widget")) e.preventDefault();
+});
+stage.addEventListener("drop", (e) => {
+  const type = e.dataTransfer.getData("text/x-widget");
+  if (!type) return;
+  e.preventDefault();
+  const r = stage.getBoundingClientRect();
+  const t = W.TYPES[type];
+  add(type, [(e.clientX - r.left) / state.scale - t.w / 2, (e.clientY - r.top) / state.scale - t.h / 2]);
+});
+stage.addEventListener("pointerdown", (e) => {
+  if (state.mode !== "edit" || !state.panel) return;
+  const box = e.target.closest(".widget");
+  if (!box) {
+    if (state.selected) {
+      state.selected = null;
+      render();
+    }
+    return;
+  }
+  e.preventDefault();
+  const w = state.panel.widgets.find((x) => x.id === box.dataset.id);
+  if (!w) return;
+  const resizing = e.target.classList.contains("handle");
+  if (state.selected !== w.id) {
+    state.selected = w.id;
+    document.querySelectorAll(".widget.selected").forEach((b) => b.classList.remove("selected"));
+    box.classList.add("selected");
+    inspector();
+  }
+  const start = { x: e.clientX, y: e.clientY, wx: w.x, wy: w.y, ww: w.w, wh: w.h };
+  let moved = false;
+  stage.setPointerCapture(e.pointerId);
+  const move = (ev) => {
+    const dx = (ev.clientX - start.x) / state.scale, dy = (ev.clientY - start.y) / state.scale;
+    if (!moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+    if (!moved) remember();
+    moved = true;
+    const snap = (v) => (ev.shiftKey ? Math.round(v) : Math.round(v / SNAP) * SNAP);
+    if (resizing) {
+      w.w = Math.max(20, snap(start.ww + dx));
+      w.h = Math.max(20, snap(start.wh + dy));
+    } else {
+      w.x = snap(start.wx + dx);
+      w.y = snap(start.wy + dy);
+    }
+    Object.assign(box.style, { left: w.x + "px", top: w.y + "px", width: w.w + "px", height: w.h + "px" });
+  };
+  const up = () => {
+    stage.removeEventListener("pointermove", move);
+    stage.removeEventListener("pointerup", up);
+    stage.removeEventListener("pointercancel", up);
+    if (moved) {
+      redraw(w);
+      inspector();
+      markDirty();
+    }
+  };
+  stage.addEventListener("pointermove", move);
+  stage.addEventListener("pointerup", up);
+  stage.addEventListener("pointercancel", up);
+});
+document.addEventListener("keydown", (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || $("dialog").open;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    if (state.panel) attempt(save)();
+    return;
+  }
+  if (e.key === "Escape" && document.body.classList.contains("full")) return setFull(false);
+  if (typing || state.mode !== "edit" || !state.panel) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    return undo(!e.shiftKey);
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+    e.preventDefault();
+    return undo(false);
+  }
+  const w = state.panel.widgets.find((x) => x.id === state.selected);
+  if (!w) return;
+  if (e.key === "Delete" || e.key === "Backspace") {
+    e.preventDefault();
+    return removeWidget(w);
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
+    e.preventDefault();
+    return duplicate(w);
+  }
+  const step = e.shiftKey ? SNAP : 1;
+  const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+  if (d) {
+    e.preventDefault();
+    remember();
+    w.x += d[0];
+    w.y += d[1];
+    redraw(w);
+    inspector();
+    markDirty();
+  }
+});
+function removeWidget(w) {
+  remember();
+  state.panel.widgets = state.panel.widgets.filter((x) => x !== w);
+  state.selected = null;
+  render();
+}
+function duplicate(w) {
+  remember();
+  const copy = { ...structuredClone(w), id: uid(), x: w.x + 20, y: w.y + 20 };
+  state.panel.widgets.splice(state.panel.widgets.indexOf(w) + 1, 0, copy);
+  state.selected = copy.id;
+  render();
+}
+function order(w, front) {
+  remember();
+  const list = state.panel.widgets.filter((x) => x !== w);
+  if (front) list.push(w);
+  else list.unshift(w);
+  state.panel.widgets = list;
+  render();
+}
+// ── Properties ──
+function liveText(w) {
+  const topic = topicOf(w, "read");
+  if (!topic) return "(no topic)";
+  const t = W.TYPES[w.type];
+  if (t.read === "picture") {
+    const pic = state.pics.get(topic);
+    return pic ? `picture at ${new Date(pic.time).toLocaleTimeString()}` : "no picture yet";
+  }
+  const got = state.live.get(topic);
+  if (!got) return "nothing received yet";
+  const v = t.read === "value" ? W.pick(got.payload, w.read.field) : got.payload;
+  return `${typeof v === "object" ? JSON.stringify(v) : String(v)}   (${new Date(got.time).toLocaleTimeString()})`;
+}
+function inspector() {
+  const box = $("inspector");
+  const p = state.panel;
+  if (!p || state.mode !== "edit") return box.replaceChildren();
+  const w = p.widgets.find((x) => x.id === state.selected);
+  if (!w) {
+    box.replaceChildren(
+      el("h2", "", p.name),
+      el("p", "help", `${p.widgets.length} widget${p.widgets.length === 1 ? "" : "s"} · ${p.size.w}×${p.size.h} · board ${p.device || "(no Device ID yet)"}`),
+      el("p", "help", "Click a widget in the palette (or drag it onto the panel) to add it. Click a widget on the panel to set it up; drag to move, the orange corner to resize (Shift: no grid). Arrows nudge it, Delete removes it, Ctrl+D copies it, Ctrl+Z undoes."),
+      el("p", "help", "Board side: a Radio out publishes on microflow/<Device ID>/<topic> (retained); a Radio in on …/<topic>/set receives commands. ▶ Run uses the panel."),
+    );
+    const s = el("button", "", "⚙ Panel settings");
+    s.onclick = attempt(settings);
+    box.append(s);
+    return;
+  }
+  const t = W.TYPES[w.type];
+  const change = (fn, again = true) => (e) => {
+    remember();
+    fn(e.target);
+    redraw(w);
+    markDirty();
+    if (again) inspector();
+  };
+  box.replaceChildren(el("h2", "", `${t.icon}  ${t.label}`), el("p", "help", t.help));
+  const lab = field(box, "Label", "text", w.label);
+  lab.maxLength = 80;
+  lab.onchange = change((i) => (w.label = i.value), false);
+  const geo = el("div", "row4");
+  box.append(geo);
+  for (const k of ["x", "y", "w", "h"]) {
+    const i = field(geo, { x: "X", y: "Y", w: "Width", h: "Height" }[k], "number", w[k]);
+    i.onchange = change((i) => (w[k] = Math.round(Number(i.value) || 0)), false);
+  }
+  const props = W.propsOf(w);
+  if (t.props.length) box.append(el("h4", "", "Look"));
+  for (const d of t.props) {
+    if (d.type === "bool") {
+      const c = check(box, d.label, props[d.key]);
+      c.onchange = change((i) => (w.props[d.key] = i.checked));
+    } else if (d.type === "select") {
+      const s = select(box, d.label, props[d.key], d.options);
+      s.onchange = change((i) => (w.props[d.key] = i.value));
+    } else if (d.type === "image") {
+      const row = el("div", "buttons");
+      const pick = el("button", "", props.src ? "Change picture…" : "Choose a picture…");
+      pick.onclick = attempt(async () => {
+        const url = await pickImage(2_000_000, 1600);
+        if (!url) return;
+        remember();
+        w.props.src = url;
+        redraw(w);
+        markDirty();
+        inspector();
+      });
+      row.append(pick);
+      if (props.src) {
+        const rm = el("button", "danger", "Remove");
+        rm.onclick = change(() => (w.props.src = ""));
+        row.append(rm);
+      }
+      box.append(row);
+    } else {
+      const i = field(box, d.label, d.type === "number" ? "number" : d.type === "color" ? "color" : "text", props[d.key] ?? "");
+      if (d.type === "number") i.step = "any";
+      if (d.max && d.type === "text") i.maxLength = d.max;
+      i.onchange = change((i) => (w.props[d.key] = d.type === "number" ? (i.value === "" ? null : Number(i.value)) : i.value), false);
+    }
+  }
+  if (t.read) {
+    box.append(el("h4", "", t.read === "status" ? "Board" : t.read === "picture" ? "Pictures from" : "Reads"));
+    w.read ||= { device: "", topic: "", field: "" };
+    const dev = field(box, "Device ID (blank: the panel's)", "text", w.read.device);
+    dev.placeholder = p.device || "set it in ⚙ Panel settings";
+    dev.onchange = change((i) => (w.read.device = i.value.trim()));
+    if (t.read !== "status") {
+      const topic = field(box, t.read === "picture" ? "Topic (cameraPublish)" : "Topic", "text", w.read.topic);
+      topic.placeholder = t.read === "picture" ? "panel/cam" : "panel/io";
+      topic.onchange = change((i) => (w.read.topic = i.value.trim()));
+    }
+    if (t.read === "value") {
+      const f = field(box, "Field in the JSON (blank: the whole payload)", "text", w.read.field);
+      f.placeholder = "for example out.0 or temp";
+      f.onchange = change((i) => (w.read.field = i.value.trim()));
+    }
+    const full = topicOf(w, "read");
+    box.append(el("div", "topic", full || "(set the Device ID)"));
+    const live = el("div", "live", liveText(w));
+    box.append(live);
+  }
+  if (t.write) {
+    box.append(el("h4", "", "Sends"));
+    w.write ||= {};
+    const dev = field(box, "Device ID (blank: the panel's)", "text", w.write.device || "");
+    dev.placeholder = p.device || "set it in ⚙ Panel settings";
+    dev.onchange = change((i) => (w.write.device = i.value.trim()));
+    const topic = field(box, "Topic (blank: sends nothing)", "text", w.write.topic || "");
+    topic.placeholder = "panel/io/set";
+    topic.onchange = change((i) => (w.write.topic = i.value.trim()));
+    const pay = (key, label) => {
+      const i = field(box, label, "text", w.write[key] ?? "");
+      i.onchange = change((x) => (w.write[key] = x.value), false);
+    };
+    if (t.write === "toggle") (pay("on", "Payload to switch on"), pay("off", "Payload to switch off"));
+    if (t.write === "press") (pay("press", "Payload when pressed"), pay("release", "Payload when let go (blank: none)"));
+    if (t.write === "value") pay("payload", "Payload ({value} = the number)");
+    if (t.write === "send") pay("payload", "Payload");
+    const full = topicOf(w, "write");
+    if (full) box.append(el("div", "topic", full));
+  }
+  const buttons = el("div", "buttons");
+  const b = (text, fn, cls = "") => {
+    const x = el("button", cls, text);
+    x.onclick = fn;
+    buttons.append(x);
+  };
+  b("Copy", () => duplicate(w));
+  b("To front", () => order(w, true));
+  b("To back", () => order(w, false));
+  b("Delete", () => removeWidget(w), "danger");
+  box.append(buttons);
+}
+// ── Modes, full screen ──
+function setMode(mode) {
+  state.mode = mode;
+  document.body.classList.toggle("edit", mode === "edit");
+  document.body.classList.toggle("run", mode === "run");
+  $("modeEdit").setAttribute("aria-selected", String(mode === "edit"));
+  $("modeRun").setAttribute("aria-selected", String(mode === "run"));
+  if (mode === "run") state.selected = null;
+  if (mode === "run" && dirty()) toast("Unsaved changes: Save so that the controls send what you see.");
+  render();
+  if (state.panel?.id) history.replaceState(null, "", "?panel=" + encodeURIComponent(state.panel.id) + (mode === "run" ? "&run" : ""));
+}
+function setFull(on) {
+  document.body.classList.toggle("full", on);
+  if (on && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  setTimeout(fit, 120);
+}
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement) document.body.classList.remove("full");
+  setTimeout(fit, 120);
+});
+window.addEventListener("beforeunload", (e) => {
+  if (dirty()) e.preventDefault();
+});
+// Pictures and trend charts age: redraw charts every 2 s in Run mode.
+setInterval(() => {
+  if (state.mode !== "run" || !state.panel) return;
+  for (const w of state.panel.widgets) if (w.type === "chart") redraw(w);
+}, 2000);
+// ── Start ──
+async function start() {
+  $("panelPick").onchange = attempt((e) => open(e.target.value));
+  $("newPanel").onclick = attempt(newPanel);
+  $("savePanel").onclick = attempt(save);
+  $("settings").onclick = attempt(settings);
+  $("morePanel").onclick = attempt(more);
+  $("modeEdit").onclick = () => setMode("edit");
+  $("modeRun").onclick = () => setMode("run");
+  $("fullscreen").onclick = () => {
+    if (state.mode !== "run") setMode("run");
+    setFull(true);
+  };
+  palette();
+  try {
+    await loadList();
+  } catch (e) {
+    $("empty").hidden = false;
+    $("stage").hidden = true;
+    const c = el("div", "card");
+    c.append(el("h2", "", "Control panels"), el("p", "", e.status === 403 ? "Log in to Microflow to make and use control panels." : e.message));
+    const a = el("a", "", "Log in");
+    a.href = "/login.html?next=" + encodeURIComponent("/control.html");
+    if (e.status === 403) c.append(a);
+    $("empty").replaceChildren(c);
+    return;
+  }
+  const q = new URLSearchParams(location.search);
+  const want = q.get("panel") || state.list[0]?.id;
+  if (q.has("run")) state.mode = "run";
+  setMode(state.mode);
+  if (want) await attempt(open)(want);
+  else render();
+}
+start();

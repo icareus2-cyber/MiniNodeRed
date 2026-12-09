@@ -585,6 +585,38 @@ Generated firmware uses the topic prefix `microflow/<Device ID>`. A blank Device
 
 **Devices** lists every board heard while the runtime runs (either mode), with its status and last telemetry. It also shows which saved upload its build ID belongs to, so stale firmware is easy to spot. Turn telemetry off to save airtime; status and injects still work.
 
+## Control panels
+
+**🎛 Control panels** in the left rail opens `/control.html` in its own tab. A control panel is an operator screen that controls and watches boards over MQTT.
+
+- **Controls:** switch, push button, slider and setpoint.
+- **Indicators:** lamp, value, gauge, bar, trend chart, camera picture and board status.
+- **Mimic symbols:** tank, pump, valve, pipe, motor, fan, heater and light. Each one moves or lights up with its value, and a click can switch it.
+- **Decoration:** text, picture and frame. Under **⚙ Panel settings** you can also give the panel a background picture, such as a photo of the machine or a plan of the room.
+
+**Design** mode has a palette, the panel and the properties of the selected widget.
+
+- Click a widget in the palette, or drag it onto the panel.
+- Drag to move (10 px grid; hold Shift for no grid). Drag the orange corner to resize.
+- Arrow keys nudge, Delete removes, Ctrl+D copies, Ctrl+Z / Ctrl+Y undo and redo, and Ctrl+S saves.
+
+**Run** mode scales the panel to the window, and ⛶ shows it full screen. **New** starts an empty panel or a ready-made one from `examples/panels/`. The **⋯** menu duplicates, exports, imports and deletes panels.
+
+Each widget reads `microflow/<Device ID>/<topic>` and sends to a topic of its own. On the board, these are a Radio out (retained) and a Radio in.
+
+- The Device ID is the panel's, unless the widget names another board.
+- A topic starting with `/` is used as written.
+- **Field** picks a value out of a JSON payload, for example `out.1` from `{"out":[0,1,0,0]}`.
+- Camera pictures come from `cameraPublish("<topic>")` in a C/C++ node.
+
+A ready-made panel goes with example **#68**, *Freenove ESP32-S3 WROOM CAM · control panel (MQTT)*. It has 4 inputs as lamps, 4 outputs as switches and as the mimic symbols they drive, and the camera's latest picture with a 📷 button. To use it:
+
+1. Upload #68.
+2. Make a panel from the template.
+3. In ⚙ Panel settings, enter the board's Device ID and broker.
+
+The Microflow server keeps one MQTT connection per open panel. Pages never publish: they only name the widget that was used, and the server builds the topic and payload from the saved panel. The broker password stays on the server. Each account sees only its own panels (an admin sees all), and guests have none.
+
 ## Upload to a microcontroller
 
 ### Board check before a USB upload
@@ -830,4 +862,5 @@ Flashing hardware is not exercised by automated tests.
 | `lib/testrunner.js` | MQTT test-case runner                                                 |
 | `lib/store.js`      | SQLite schema migrations and queries                                  |
 | `lib/serial.js`     | Local serial monitor                                                  |
+| `lib/controlpanel.js` | Control panels: checks, live MQTT hub, ready-made panels (`examples/panels/`); the page is `public/control.html` with `public/control/` |
 | `public/`           | Editor (`app.js`), panels (`panels.js`), serial and API helpers; `statusview.js` draws the Status display |
