@@ -5972,6 +5972,12 @@ async function init() {
   if (status.running && status.mode === "host")
     showSimPins(status.pins, status.lcd);
   updateTestsButton();
+  // Board Doctor's "Install a broker on a chip" opens the broker board window.
+  if (params.has("brokerBoard")) {
+    params.delete("brokerBoard"); // a reload does not open it again
+    history.replaceState(null, "", location.pathname + (String(params) ? "?" + params : "") + location.hash);
+    $("brokerBoard").click();
+  }
 }
 // From Remote Installer (Luckfox > Microflow > Open Microflow for this board):
 // /?linuxHost=<ip>&linuxUser=<user> fills in the board for the Luckfox upload dialog.

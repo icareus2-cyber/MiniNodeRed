@@ -149,6 +149,11 @@ app.get(["/controlpanel", "/controlpanel/"], (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.sendFile(path.join(__dirname, "public", "control.html"));
 });
+// Board Doctor, the board test program (public/diagnostic.html): /diagnostic or /doctor.
+app.get(["/diagnostic", "/doctor"], (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(path.join(__dirname, "public", "diagnostic.html"));
+});
 // The phone app lives under /phone/ (its service worker's scope).
 // (Express matches /phone and /phone/ alike: the path decides.)
 app.get("/phone", (req, res) => {

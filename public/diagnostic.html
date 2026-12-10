@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Microflow · Board Doctor</title>
+    <link rel="stylesheet" href="/diagnostic/doctor.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23193d32'/%3E%3Cpath d='M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z' fill='%23c3e7aa'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <div class="top" id="top">
+    <header class="bar">
+      <a class="brand" href="/" title="Back to the Microflow editor"><b>✚</b><span>Board Doctor</span></a>
+      <span class="sub">Is my ESP32-S3 working?</span>
+      <span class="grow"></span>
+      <span id="link" class="link" role="status">not connected</span>
+      <button id="disconnect" hidden>Disconnect</button>
+    </header>
+    <section class="connect" id="connect" aria-label="Connect to the board">
+      <div class="way">
+        <b>USB cable</b>
+        <select id="port" aria-label="USB port"></select>
+        <button id="ports" title="Look for ports again">↻</button>
+        <button id="goUsb" class="primary">Connect</button>
+      </div>
+      <div class="way">
+        <b>MQTT</b>
+        <input id="mqttId" aria-label="Device ID" title="The board's Device ID" maxlength="32" />
+        <button id="goMqtt" class="primary">Connect</button><span class="hint" id="mqttNone" hidden>not installed</span>
+      </div>
+      <div class="way">
+        <b>Bluetooth</b>
+        <span class="hint ble-hint">“Board Doctor” in Chrome or Edge</span>
+        <button id="goBle" class="primary">Connect</button>
+      </div>
+      <div class="way new"><span class="hint">New board? Put the program on it first:</span><button data-go="update">Install Board Doctor</button></div>
+    </section>
+    <nav class="tabs" role="tablist" id="tabs">
+      <button role="tab" data-tab="auto">Auto test</button>
+      <button role="tab" data-tab="menu">Menu test</button>
+      <button role="tab" data-tab="pins">Pins</button>
+      <button role="tab" data-tab="speed">Speed</button>
+      <button role="tab" data-tab="update">Update program</button>
+      <button role="tab" data-tab="report">Report</button>
+    </nav>
+    </div>
+    <main>
+      <section id="tab-auto" role="tabpanel">
+        <div class="autotop"><div class="verdict" id="verdict" data-state="part"><strong id="verdictText">Not tested yet</strong><span id="verdictMore">Connect the board, then press Start. It takes about 15 seconds.</span></div>
+        <div class="row"><button id="runAll" class="primary big">▶ Start auto test</button><button id="stopAll" class="big" hidden>■ Stop</button></div></div>
+        <p class="hint" id="boardLine"></p>
+        <ol class="tests" id="tests"></ol>
+      </section>
+      <section id="tab-menu" role="tabpanel" hidden>
+        <p class="lead">Choose one test. Some need your eyes or your hands.</p>
+        <div class="cards" id="menu"></div>
+      </section>
+      <section id="tab-pins" role="tabpanel" hidden>
+        <div class="pinwrap">
+          <div>
+            <div class="row"><label class="check"><input type="checkbox" id="live" checked /> Live levels</label><button id="freeAll">Set all pins free</button></div>
+            <div id="board"></div>
+            <div class="legend"><span><i class="high"></i>high (3.3 V)</span><span><i class="low"></i>low (0 V)</span><span><i class="out"></i>driven by you</span><span><i class="strap"></i>boot pin: careful</span><span><i class="no"></i>not for testing</span></div>
+          </div>
+          <div class="card" id="pinCard"></div>
+        </div>
+      </section>
+      <section id="tab-speed" role="tabpanel" hidden>
+        <p class="lead">How fast the chip and its connection are. Compare with another board of the same type.</p>
+        <div class="row"><button id="runSpeed" class="primary big">▶ Start speed test</button></div>
+        <table class="speed"><thead><tr><th>Test</th><th class="n">Result</th><th></th></tr></thead><tbody id="speeds"></tbody></table>
+      </section>
+      <section id="tab-update" role="tabpanel" hidden>
+        <p class="lead">Three ways to put a program on the board. A new board needs USB the first time; after that WiFi and MQTT work too.</p>
+        <div class="card form" id="form">
+          <label>Program<select id="program"></select></label>
+          <label>Board<select id="f-board"></select></label>
+          <label>PSRAM<select id="f-psram"><option value="auto">As the board setting</option><option value="none">None</option><option value="opi">Octal (8 MB or more)</option><option value="enabled">Quad (2 MB)</option></select></label>
+          <label>Device ID<input id="f-deviceId" maxlength="32" /></label>
+          <label>WiFi name<input id="f-ssid" autocomplete="off" /></label>
+          <label>WiFi password<input id="f-password" type="password" autocomplete="off" /></label>
+          <p class="hint wide" id="programNote"></p>
+        </div>
+        <div class="cards three">
+          <article class="card"><h3>1 · USB cable</h3><p>For a new board, or when nothing else works.</p><label>Port<select id="f-serialPort"></select></label><div class="row"><button class="primary" data-up="usb">Upload by USB</button><button id="detect" title="Reads the chip, its flash and PSRAM over USB">Detect chip</button></div><p class="why" data-why="usb"></p></article>
+          <article class="card"><h3>2 · WiFi (OTA)</h3><p>The board and this PC are on the same network.</p><label>Board's IP address<input id="f-ip" placeholder="192.168.1.50" /></label><div class="row"><button class="primary" data-up="lan">Update by WiFi</button></div><p class="why" data-why="lan"></p></article>
+          <article class="card"><h3>3 · MQTT (OTA)</h3><p>From anywhere, through the broker. The program is sent encrypted.</p><div class="row broker-line"><span>Broker: <b id="brokerName"></b><small id="brokerNow"></small></span><button id="brokerSetup">Set up…</button></div><label>Device ID on the board now<input id="f-targetId" maxlength="32" /></label><div class="row"><button class="primary" data-up="mqtt">Update by MQTT</button></div><p class="why" data-why="mqtt"></p></article>
+        </div>
+        <dialog id="brokerBox" aria-labelledby="brokerTitle"><form method="dialog" class="card"><h3 id="brokerTitle">MQTT broker</h3><fieldset class="brokers"><legend>Broker</legend><label><input type="radio" name="brokerKind" value="local" /> <span>Local broker<small id="state-local"></small></span></label><label><input type="radio" name="brokerKind" value="public" /> <span>Public broker<small id="state-public"></small></span></label></fieldset><label><span id="brokerLabel">Broker URL</span><input id="f-brokerUrl" /></label><div class="row inline"><label>User (if needed)<input id="f-username" autocomplete="off" /></label><label>Password<input id="f-mqttPassword" type="password" autocomplete="off" /></label></div><p class="hint">To move the board to another broker, choose it here, then upload once by USB or WiFi.</p><div class="tip" id="localTip" role="note"><b>💡 No local broker yet?</b><p>You can use a spare ESP32 chip as your own MQTT broker, with no internet needed. Use another chip, not the one you are testing. Then enter its address above.</p><a class="button" href="/?brokerBoard=1" target="_blank" rel="noopener">⇄ Install a broker on a chip</a></div><div class="row"><button class="primary">Done</button></div></form></dialog>
+        <div id="upBox" hidden><div class="progress" id="upBar"><i></i></div><p id="upText" role="status"></p><details><summary>Details</summary><pre id="upLog"></pre></details></div>
+      </section>
+      <section id="tab-report" role="tabpanel" hidden>
+        <div class="row noprint"><button id="print" class="primary">Print</button><button id="save">Save as file</button><button id="clear">Clear results</button></div>
+        <div id="report" class="card"></div>
+      </section>
+    </main>
+    <dialog id="dialog"><form method="dialog"><h3 id="dTitle"></h3><p id="dText"></p><div class="row"><button value="yes" class="primary" id="dYes">Yes</button><button value="no" id="dNo">Cancel</button></div></form></dialog>
+    <div id="toast" role="alert" hidden></div>
+    <script src="/api.js"></script>
+    <script src="/diagnostic/core.js"></script>
+    <script src="/diagnostic/links.js"></script>
+    <script src="/diagnostic/doctor.js"></script>
+  </body>
+</html>

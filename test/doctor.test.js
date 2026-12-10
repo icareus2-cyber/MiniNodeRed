@@ -1,0 +1,110 @@
+// Board Doctor: the firmware (lib/doctorfw.js), the page's shared part
+// (public/diagnostic/core.js) and their place in the builds.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { execFileSync } = require("node:child_process");
+const { build, validate, analyze } = require("../lib/flow");
+const doctorfw = require("../lib/doctorfw");
+const core = require("../public/diagnostic/core");
+const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+const form = { board: "esp32s3", ssid: "net", password: "pw", brokerUrl: "mqtt://broker.example.com:1884" };
+const make = (f = form, opts) => build(validate(core.flow(f.board)), core.settings(f, opts));
+
+test("the Doctor's flow is valid and needs no pins", () => {
+  for (const board of ["esp32s3", "freenove-s3cam", "freenove-s3cam-n16r8"])
+    assert.deepEqual(analyze(validate(core.flow(board)), board).errors, []);
+});
+test("one program takes updates over USB, WiFi and MQTT", () => {
+  const fw = make();
+  assert.deepEqual([fw.features.otaMqtt, fw.features.otaLan, fw.features.net], [true, true, true]);
+  assert.match(fw.source, /#include <ArduinoOTA\.h>/);
+  assert.match(fw.source, /ArduinoOTA\.handle\(\)/);
+  assert.match(fw.source, /\/ota\/\+/);
+  assert.equal(fw.source.match(/MF_OTA_PASS = /g).length, 1);
+  assert.match(fw.source, /setServer\("broker\.example\.com", 1884\)/);
+  assert.match(fw.fqbn, /PartitionScheme=min_spiffs/);
+});
+test("without a broker: USB, Bluetooth and WiFi; without WiFi: USB and Bluetooth", () => {
+  const lan = make({ board: "esp32s3", ssid: "net", brokerUrl: "mqtt://127.0.0.1:1883" });
+  assert.deepEqual([lan.features.otaMqtt, lan.features.otaLan, lan.features.net], [false, true, false]);
+  const usb = make({ board: "esp32s3" });
+  assert.deepEqual([usb.features.ota, usb.features.online], [false, false]);
+  for (const fw of [lan, usb]) assert.match(fw.source, /static String mfDoctor\(String rest\)/);
+});
+test("ordinary builds carry nothing of the Doctor", () => {
+  const fw = make(form, { doctor: false });
+  // (The Doctor's own flow calls it; every other flow has none.)
+  assert.doesNotMatch(fw.source, /mfDrRun|String mfDoctorLine\(String line\)/);
+  assert.notEqual(fw.build, make().build);
+});
+test("every listed test and speed test is in the firmware", () => {
+  const { source } = make();
+  for (const t of core.TESTS) assert.match(source, new RegExp(`\\{ "${t.id}", "[^"]+", mfDr\\w+ \\}`));
+  for (const s of core.SPEEDS) assert.match(source, new RegExp(`id == "${s.id}"`));
+  assert.doesNotMatch(source, /undefined|\[object/);
+});
+test("USB, serial, flash and boot pins are left alone", () => {
+  for (const board of ["esp32s3", "freenove-s3cam-n16r8"]) {
+    const { all, safe } = doctorfw.pins(board, { psram: "auto" });
+    for (const p of [19, 20, 26, 33, 35, 37, 43, 44]) assert.ok(!all.includes(p), `${board} GPIO ${p}`);
+    for (const p of [0, 3, 45, 46]) assert.ok(all.includes(p) && !safe.includes(p), `${board} GPIO ${p}`);
+    for (const p of [1, 4, 21, 48]) assert.ok(safe.includes(p), `${board} GPIO ${p}`);
+  }
+  assert.ok(doctorfw.pins("esp32s3", { psram: "none" }).safe.includes(35));
+});
+test("the PSRAM choice sets the board option; other boards are refused", () => {
+  assert.match(make({ ...form, psram: "opi" }).fqbn, /PSRAM=opi/);
+  assert.match(make({ ...form, psram: "none" }).fqbn, /PSRAM=disabled/);
+  assert.doesNotMatch(make().fqbn, /PSRAM/);
+  assert.throws(() => make({ ...form, psram: "x" }), /PSRAM must be/);
+  assert.throws(() => doctorfw.options({}, "esp8266"), /ESP32-S3/);
+});
+test("the board's lines: whole ones, without the terminal's mark, matched to commands", () => {
+  const got = [];
+  const feed = core.lineReader((l) => got.push(l));
+  feed('boot\n» {"dr":"test","t":"ra');
+  feed('m","r":"pass","d":"64 KB"}\r\n');
+  assert.deepEqual(got, ["boot", '{"dr":"test","t":"ram","r":"pass","d":"64 KB"}']);
+  const x = core.parse(got[1]);
+  assert.ok(core.answers(x, "doctor run ram"));
+  assert.ok(!core.answers(x, "doctor run psram"));
+  assert.ok(core.answers({ dr: "pin", p: 4 }, "doctor pin 4 high"));
+  assert.ok(!core.answers({ dr: "echo", d: "a" }, "doctor echo b"));
+  assert.equal(core.parse('» {"dr":"te'), null);
+});
+test("the verdict never hides a failure and never passes a part of the tests", () => {
+  const all = (r) => Object.fromEntries(core.TESTS.map((t) => [t.id, { r }]));
+  assert.equal(core.verdict(all("pass")).state, "pass");
+  assert.equal(core.verdict({ ...all("pass"), psram: { r: "skip" } }).state, "pass");
+  assert.equal(core.verdict({ ...all("pass"), pins: { r: "warn" } }).state, "warn");
+  assert.equal(core.verdict({ ...all("warn"), ram: { r: "fail" } }).state, "fail");
+  assert.equal(core.verdict({ ram: { r: "pass" } }).state, "part");
+});
+test("what stops an update is said before it starts", () => {
+  assert.match(core.updateProblem("usb", {}), /USB port/);
+  assert.equal(core.updateProblem("usb", { serialPort: "COM7" }), "");
+  assert.match(core.updateProblem("lan", { ssid: "n", ip: "" }), /IP address/);
+  assert.equal(core.updateProblem("lan", { ssid: "n", ip: "192.168.1.5" }), "");
+  assert.match(core.updateProblem("mqtt", { ssid: "n", brokerUrl: "mqtt://localhost" }), /Broker URL/);
+  assert.equal(core.updateProblem("mqtt", { ssid: "n", brokerUrl: "mqtt://b.c", targetId: "x" }), "");
+  assert.match(core.updateProblem("mqtt", { brokerUrl: "mqtt://b.c" }), /WiFi/);
+});
+test("the page is reached from the editor", () => {
+  assert.match(read("server.js"), /app\.get\(\["\/diagnostic", "\/doctor"\]/);
+  assert.match(read("public/index.html"), /id="boardDoctor"/);
+  assert.match(read("public/panels.js"), /\$\("boardDoctor"\)\.onclick/);
+  const html = read("public/diagnostic.html");
+  for (const [, src] of html.matchAll(/(?:src|href)="(\/[^"]+\.(?:js|css))"/g)) assert.ok(fs.existsSync(path.join(__dirname, "../public", src)), src);
+});
+const cli = process.env.ARDUINO_CLI;
+test("Board Doctor compiles for the ESP32-S3", { skip: !cli && "set ARDUINO_CLI to compile", timeout: 900000 }, () => {
+  for (const f of [form, { board: "esp32s3" }, { board: "esp32s3", ssid: "n", psram: "opi" }]) {
+    const fw = make(f);
+    const dir = path.join(fs.mkdtempSync(path.join(require("node:os").tmpdir(), "mf-doctor-")), "microflow");
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, "microflow.ino"), fw.source);
+    execFileSync(cli, ["compile", "--fqbn", fw.fqbn, dir], { stdio: "pipe" });
+  }
+});

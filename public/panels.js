@@ -862,6 +862,8 @@ async function openDevices() {
 $("devices").onclick = attempt(openDevices);
 // Control panels open in their own tab (/controlpanel, public/control.html), next to the editor.
 $("controlPanels").onclick = () => window.open("/controlpanel", "microflow-control");
+// Board Doctor: the board test program (/diagnostic, public/diagnostic.html), in its own tab.
+$("boardDoctor").onclick = () => window.open("/diagnostic", "microflow-doctor");
 $("modal").addEventListener("close", () => (devicesOpen = false));
 // ── Build & upload history ──────────────────────────────────────
 $("deployments").onclick = attempt(async () => {

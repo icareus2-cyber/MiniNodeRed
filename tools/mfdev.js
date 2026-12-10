@@ -94,6 +94,10 @@ class SerialTarget {
     const native = this.kind === "native-usb";
     await new Promise((r) => (port.set ? port.set(native ? { dtr: true, rts: false } : { dtr: false, rts: false }, () => r()) : r()));
     port.on("data", (d) => this.feed(d.toString("utf8")));
+    // Node 26 on Windows: an idle event loop leaves serial data waiting until the next
+    // event. A timer keeps it awake while the port is open.
+    this.awake = setInterval(() => {}, 20);
+    this.awake.unref?.();
     this.port = port;
   }
   feed(text) {
@@ -176,6 +180,7 @@ class SerialTarget {
     return reply.length ? reply.join("\n") : null;
   }
   async close() {
+    clearInterval(this.awake);
     if (this.port?.isOpen) await new Promise((r) => this.port.close(() => r()));
   }
 }

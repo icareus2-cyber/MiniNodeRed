@@ -644,6 +644,20 @@ The **Phone device** panel template has a camera, a map, the phone's switches an
 
 Limits: the page must stay open and on screen (it keeps the screen on), because Android stops the camera, GPS and Bluetooth of a page in the background. Web Bluetooth needs Chrome on Android, and the site must be HTTPS (or localhost).
 
+## Board Doctor (diagnostic program)
+
+**🩺 Board Doctor** in the left rail opens `/diagnostic` in its own tab. It tests an ESP32-S3 board (first sample: ESP32-S3 Dev Module; the other ESP32-S3 boards with a pin picture work too).
+
+1. **Update program**: choose the board and upload *Board Doctor* over USB (**Detect chip** finds the PSRAM type). The first time must be USB.
+2. **Connect** by USB, MQTT (Device ID) or Bluetooth (the board shows up as "Board Doctor"; Chrome or Edge).
+3. **Auto test**: 16 tests of the chip, memory, flash, clock, WiFi, Bluetooth and pins. The pin check uses only the chip's weak resistors, so nothing is driven. **Menu test**: BOOT button, RGB LED, wire test, full pin test (unplug everything first), I2C search. **Pins**: click a pin on the board's picture to switch or read it. **Speed**: CPU, memory, flash and the connection. **Report**: print or save.
+
+Three ways to update the program: **USB**, **WiFi (OTA)** and **MQTT (OTA)**. Board Doctor accepts all three (`otaVia: "both"`), and the page can put one of your saved flows on the board the same way, keeping remote update on.
+
+A USB upload puts the WiFi name and password on the board, and the page then shows the board's IP address. The broker (**Set up…** in the MQTT box) can be a local one or a public one; a spare ESP32 can be the local one (MQTT broker board).
+
+Without the page: in any serial monitor (115200 baud) or Bluetooth terminal app type `menu`, a test's number, or `auto`. A PASS covers the listed tests only.
+
 ## Upload to a microcontroller
 
 ### Board check before a USB upload
@@ -890,5 +904,6 @@ Flashing hardware is not exercised by automated tests.
 | `lib/store.js`      | SQLite schema migrations and queries                                  |
 | `lib/serial.js`     | Local serial monitor                                                  |
 | `lib/controlpanel.js` | Control panels: checks, live MQTT hub, ready-made panels (`examples/panels/`); the page is `public/control.html` with `public/control/` |
+| `lib/doctorfw.js` | Board Doctor's firmware (`settings.doctor`): self-tests, pins, speed; the page is `public/diagnostic.html` with `public/diagnostic/` |
 | `lib/phonedevice.js` | Phone as a device: publishes for phones on a panel's broker; the phone app is `public/phone.html` with `public/phone/` |
 | `public/`           | Editor (`app.js`), panels (`panels.js`), serial and API helpers; `statusview.js` draws the Status display |
