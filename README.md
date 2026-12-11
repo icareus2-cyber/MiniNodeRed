@@ -617,6 +617,8 @@ A ready-made panel goes with example **#68**, *Freenove ESP32-S3 WROOM CAM · co
 2. Make a panel from the template.
 3. In ⚙ Panel settings, enter the board's Device ID and broker.
 
+Four ready-made **machine panels** can be tried at once, with no board and no broker: an *auto loader and unloader* (PCB line, **#70**), a *reflow oven* (**#71**), a *bottle filling line* (**#72**) and a *batch mixing tank* (**#73**). Choose one under **＋ New** and leave the broker blank: the machine is simulated on the Microflow server. The same machine runs on any WiFi board as the example with that number; then give the panel the board's broker and Device ID. Nothing real is switched: put your own inputs and outputs in place of the simulation.
+
 The Microflow server keeps one MQTT connection per open panel. Pages never publish: they only name the widget that was used, and the server builds the topic and payload from the saved panel. The broker password stays on the server. Each account sees only its own panels (an admin sees all), and guests have none.
 
 ### Phone as a device

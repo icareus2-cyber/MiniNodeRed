@@ -131,7 +131,7 @@ async function newPanel() {
     const device = field(form, "Device ID of the board (as in Microflow's Device panel)", "text", base.device);
     device.placeholder = "for example s3cam-1";
     device.pattern = "[A-Za-z0-9_-]{0,32}";
-    const url = field(form, "MQTT broker (the board's)", "text", base.broker.url);
+    const url = field(form, base.demo ? "MQTT broker (blank: simulated machine, no board needed)" : "MQTT broker (the board's)", "text", base.broker.url);
     url.placeholder = "mqtt://192.168.1.10:1883 or mqtts://<cluster>.hivemq.cloud:8883";
     const user = field(form, "Broker user (if any)", "text", base.broker.username);
     const pass = field(form, "Broker password (if any)", "password", "");
@@ -255,7 +255,7 @@ async function settings() {
     const pass = field(row, "Password", "password", "");
     pass.placeholder = p.broker.hasPassword ? "saved: leave blank to keep" : "";
     const clear = p.broker.hasPassword ? check(form, "Remove the saved password", false) : null;
-    form.append(el("p", "help", "The same broker as the board's (Device panel → MQTT). The password is kept on the Microflow server and never sent to this page."));
+    form.append(el("p", "help", "The same broker as the board's (Device panel → MQTT). " + (p.demo ? "Blank: the machine is simulated on the Microflow server. " : "") + "The password is kept on the Microflow server and never sent to this page."));
     form.append(el("h4", "", "Screen"));
     const size = el("div", "row");
     form.append(size);
@@ -523,7 +523,8 @@ function render() {
 }
 function widgetEl(w) {
   const t = W.TYPES[w.type];
-  const box = el("div", "widget w-" + w.type);
+  // (Not "w-…": those are the styles of the drawing inside, which would apply twice.)
+  const box = el("div", "widget t-" + w.type);
   box.dataset.id = w.id;
   Object.assign(box.style, { left: w.x + "px", top: w.y + "px", width: w.w + "px", height: w.h + "px" });
   if (w.id === state.selected) box.classList.add("selected");

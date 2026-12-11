@@ -1,0 +1,816 @@
+{
+  "title": "Auto loader and unloader (PCB line)",
+  "description": "Two magazines, conveyors and a process machine: start / stop / reset, speed, tower light, counters, cycle time, and a jam to practise with. Works at once: leave the broker blank and the machine is simulated. Program for a board: example #70.",
+  "product": 70,
+  "panel": {
+    "name": "Auto loader and unloader (PCB line)",
+    "description": "Two magazines, conveyors and a process machine: start / stop / reset, speed, tower light, counters, cycle time, and a jam to practise with. Works at once: leave the broker blank and the machine is simulated. Program for a board: example #70.",
+    "device": "loader-1",
+    "demo": "auto-loader-unloader",
+    "broker": {
+      "url": "",
+      "username": "",
+      "password": ""
+    },
+    "size": {
+      "w": 1280,
+      "h": 720
+    },
+    "background": {
+      "color": "#eef2ef",
+      "image": "",
+      "fit": "cover"
+    },
+    "widgets": [
+      {
+        "id": "text1",
+        "type": "text",
+        "x": 24,
+        "y": 14,
+        "w": 800,
+        "h": 40,
+        "label": "",
+        "props": {
+          "text": "Auto loader and unloader · PCB line",
+          "size": 26,
+          "color": "#17302a",
+          "bold": true,
+          "align": "left"
+        }
+      },
+      {
+        "id": "status1",
+        "type": "status",
+        "x": 1040,
+        "y": 18,
+        "w": 220,
+        "h": 44,
+        "label": "Machine",
+        "props": {},
+        "read": {
+          "device": "",
+          "topic": "",
+          "field": ""
+        }
+      },
+      {
+        "id": "frame1",
+        "type": "frame",
+        "x": 20,
+        "y": 72,
+        "w": 230,
+        "h": 330,
+        "label": "",
+        "props": {
+          "title": "LOADER",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "bar1",
+        "type": "bar",
+        "x": 36,
+        "y": 110,
+        "w": 84,
+        "h": 280,
+        "label": "Magazine",
+        "props": {
+          "min": 0,
+          "max": 20,
+          "unit": "pcs",
+          "decimals": 0,
+          "color": "#3c8dbc",
+          "orient": "v"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "in"
+        }
+      },
+      {
+        "id": "lamp1",
+        "type": "lamp",
+        "x": 128,
+        "y": 116,
+        "w": 112,
+        "h": 64,
+        "label": "Pusher",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "at.0"
+        }
+      },
+      {
+        "id": "value1",
+        "type": "value",
+        "x": 128,
+        "y": 192,
+        "w": 112,
+        "h": 80,
+        "label": "Boards left",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": 4,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "in"
+        }
+      },
+      {
+        "id": "button1",
+        "type": "button",
+        "x": 128,
+        "y": 322,
+        "w": 112,
+        "h": 66,
+        "label": "New magazine",
+        "props": {
+          "color": "#2f5d46"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "load",
+          "release": ""
+        }
+      },
+      {
+        "id": "frame2",
+        "type": "frame",
+        "x": 262,
+        "y": 72,
+        "w": 220,
+        "h": 330,
+        "label": "",
+        "props": {
+          "title": "CONVEYOR 1",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "motor1",
+        "type": "motor",
+        "x": 292,
+        "y": 108,
+        "w": 160,
+        "h": 104,
+        "label": "Motor",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "c1"
+        }
+      },
+      {
+        "id": "pipe1",
+        "type": "pipe",
+        "x": 252,
+        "y": 226,
+        "w": 240,
+        "h": 50,
+        "label": "",
+        "props": {
+          "shape": "h",
+          "color": "#8a979c",
+          "flowColor": "#2f9e5b",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "c1"
+        }
+      },
+      {
+        "id": "lamp2",
+        "type": "lamp",
+        "x": 302,
+        "y": 300,
+        "w": 140,
+        "h": 70,
+        "label": "PCB",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "on the belt",
+          "offText": "no board"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "at.1"
+        }
+      },
+      {
+        "id": "frame3",
+        "type": "frame",
+        "x": 494,
+        "y": 72,
+        "w": 292,
+        "h": 330,
+        "label": "",
+        "props": {
+          "title": "PROCESS MACHINE",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "lamp3",
+        "type": "lamp",
+        "x": 514,
+        "y": 112,
+        "w": 252,
+        "h": 64,
+        "label": "PCB in the machine",
+        "props": {
+          "onColor": "#e8590c",
+          "offColor": "#c8d0cb",
+          "onText": "working",
+          "offText": "empty"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "at.2"
+        }
+      },
+      {
+        "id": "bar2",
+        "type": "bar",
+        "x": 514,
+        "y": 192,
+        "w": 252,
+        "h": 84,
+        "label": "Progress",
+        "props": {
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "decimals": 0,
+          "color": "#e8590c",
+          "orient": "h"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "prog"
+        }
+      },
+      {
+        "id": "value2",
+        "type": "value",
+        "x": 514,
+        "y": 296,
+        "w": 120,
+        "h": 90,
+        "label": "Cycle",
+        "props": {
+          "unit": "s",
+          "decimals": 1,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "cycle"
+        }
+      },
+      {
+        "id": "value3",
+        "type": "value",
+        "x": 646,
+        "y": 296,
+        "w": 120,
+        "h": 90,
+        "label": "Boards / h",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "uph"
+        }
+      },
+      {
+        "id": "frame4",
+        "type": "frame",
+        "x": 798,
+        "y": 72,
+        "w": 220,
+        "h": 330,
+        "label": "",
+        "props": {
+          "title": "CONVEYOR 2",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "motor2",
+        "type": "motor",
+        "x": 828,
+        "y": 108,
+        "w": 160,
+        "h": 104,
+        "label": "Motor",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "c2"
+        }
+      },
+      {
+        "id": "pipe2",
+        "type": "pipe",
+        "x": 788,
+        "y": 226,
+        "w": 240,
+        "h": 50,
+        "label": "",
+        "props": {
+          "shape": "h",
+          "color": "#8a979c",
+          "flowColor": "#2f9e5b",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "c2"
+        }
+      },
+      {
+        "id": "lamp4",
+        "type": "lamp",
+        "x": 838,
+        "y": 300,
+        "w": 140,
+        "h": 70,
+        "label": "PCB",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "on the belt",
+          "offText": "no board"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "at.3"
+        }
+      },
+      {
+        "id": "frame5",
+        "type": "frame",
+        "x": 1030,
+        "y": 72,
+        "w": 230,
+        "h": 330,
+        "label": "",
+        "props": {
+          "title": "UNLOADER",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "bar3",
+        "type": "bar",
+        "x": 1046,
+        "y": 110,
+        "w": 84,
+        "h": 280,
+        "label": "Magazine",
+        "props": {
+          "min": 0,
+          "max": 20,
+          "unit": "pcs",
+          "decimals": 0,
+          "color": "#2f9e5b",
+          "orient": "v"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "out"
+        }
+      },
+      {
+        "id": "lamp5",
+        "type": "lamp",
+        "x": 1138,
+        "y": 116,
+        "w": 112,
+        "h": 64,
+        "label": "Pusher",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "at.4"
+        }
+      },
+      {
+        "id": "value4",
+        "type": "value",
+        "x": 1138,
+        "y": 192,
+        "w": 112,
+        "h": 80,
+        "label": "Boards in",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": 16
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "out"
+        }
+      },
+      {
+        "id": "button2",
+        "type": "button",
+        "x": 1138,
+        "y": 322,
+        "w": 112,
+        "h": 66,
+        "label": "Empty magazine",
+        "props": {
+          "color": "#2f5d46"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "unload",
+          "release": ""
+        }
+      },
+      {
+        "id": "frame6",
+        "type": "frame",
+        "x": 20,
+        "y": 416,
+        "w": 462,
+        "h": 266,
+        "label": "",
+        "props": {
+          "title": "CONTROLS",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "button3",
+        "type": "button",
+        "x": 40,
+        "y": 452,
+        "w": 130,
+        "h": 74,
+        "label": "START",
+        "props": {
+          "color": "#2f9e5b"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "start",
+          "release": ""
+        }
+      },
+      {
+        "id": "button4",
+        "type": "button",
+        "x": 186,
+        "y": 452,
+        "w": 130,
+        "h": 74,
+        "label": "STOP",
+        "props": {
+          "color": "#c0392b"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "stop",
+          "release": ""
+        }
+      },
+      {
+        "id": "button5",
+        "type": "button",
+        "x": 332,
+        "y": 452,
+        "w": 130,
+        "h": 74,
+        "label": "RESET",
+        "props": {
+          "color": "#2f6db5"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "reset",
+          "release": ""
+        }
+      },
+      {
+        "id": "slider1",
+        "type": "slider",
+        "x": 40,
+        "y": 544,
+        "w": 422,
+        "h": 78,
+        "label": "Speed",
+        "props": {
+          "min": 20,
+          "max": 200,
+          "unit": "%",
+          "decimals": 0,
+          "step": 10
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "speed"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "payload": "speed {value}"
+        }
+      },
+      {
+        "id": "button6",
+        "type": "button",
+        "x": 40,
+        "y": 632,
+        "w": 200,
+        "h": 40,
+        "label": "Test: make a jam",
+        "props": {
+          "color": "#93600b"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "jam",
+          "release": ""
+        }
+      },
+      {
+        "id": "button7",
+        "type": "button",
+        "x": 262,
+        "y": 632,
+        "w": 200,
+        "h": 40,
+        "label": "Clear the counter",
+        "props": {
+          "color": "#5d6b61"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "zero",
+          "release": ""
+        }
+      },
+      {
+        "id": "frame7",
+        "type": "frame",
+        "x": 494,
+        "y": 416,
+        "w": 160,
+        "h": 266,
+        "label": "",
+        "props": {
+          "title": "TOWER LIGHT",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "lamp6",
+        "type": "lamp",
+        "x": 510,
+        "y": 452,
+        "w": 128,
+        "h": 66,
+        "label": "Alarm",
+        "props": {
+          "onColor": "#e03131",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "red"
+        }
+      },
+      {
+        "id": "lamp7",
+        "type": "lamp",
+        "x": 510,
+        "y": 528,
+        "w": 128,
+        "h": 66,
+        "label": "Attention",
+        "props": {
+          "onColor": "#f2b705",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "yellow"
+        }
+      },
+      {
+        "id": "lamp8",
+        "type": "lamp",
+        "x": 510,
+        "y": 604,
+        "w": 128,
+        "h": 66,
+        "label": "Running",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "green"
+        }
+      },
+      {
+        "id": "frame8",
+        "type": "frame",
+        "x": 666,
+        "y": 416,
+        "w": 594,
+        "h": 266,
+        "label": "",
+        "props": {
+          "title": "PRODUCTION",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "value5",
+        "type": "value",
+        "x": 684,
+        "y": 452,
+        "w": 180,
+        "h": 80,
+        "label": "Machine",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "text"
+        }
+      },
+      {
+        "id": "value6",
+        "type": "value",
+        "x": 876,
+        "y": 452,
+        "w": 220,
+        "h": 80,
+        "label": "Alarm",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "alarm"
+        }
+      },
+      {
+        "id": "value7",
+        "type": "value",
+        "x": 1108,
+        "y": 452,
+        "w": 136,
+        "h": 80,
+        "label": "Total",
+        "props": {
+          "unit": "pcs",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "total"
+        }
+      },
+      {
+        "id": "chart1",
+        "type": "chart",
+        "x": 684,
+        "y": 546,
+        "w": 560,
+        "h": 126,
+        "label": "Boards per hour",
+        "props": {
+          "span": 300,
+          "min": 0,
+          "max": null,
+          "unit": "/h",
+          "color": "#2f6db5"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "uph"
+        }
+      },
+      {
+        "id": "text2",
+        "type": "text",
+        "x": 24,
+        "y": 690,
+        "w": 1232,
+        "h": 24,
+        "label": "",
+        "props": {
+          "text": "DEMO MACHINE, simulated: nothing real moves. On a real machine the emergency stop must be a hard-wired switch, never a button on a screen.",
+          "size": 13,
+          "color": "#5d6b61",
+          "bold": false,
+          "align": "left"
+        }
+      }
+    ]
+  }
+}

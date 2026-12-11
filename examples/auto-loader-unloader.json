@@ -1,0 +1,60 @@
+{
+  "description": "A PCB line: the loader pushes boards out of a magazine, a conveyor takes each one to the process machine and on to the unloader's magazine. Start, stop, reset, speed, magazine changes, a tower light, counters and a jam to practise with. Made for Microflow's 🎛 Control panels: there, ＋ New → “Auto loader and unloader (PCB line)”. With the panel's broker left blank the machine runs by itself on the Microflow server, with no board. To run it on a board instead, upload this flow (WiFi and an MQTT broker in the Device panel) and give the panel the same broker and Device ID. It publishes microflow/<device>/machine/state (JSON, retained) and takes commands on microflow/<device>/machine/cmd/set. Nothing is wired: the machine is simulated in the program, so it is safe to try. For a real machine, replace the simulation in the C/C++ node by your inputs and outputs (pin nodes).",
+  "flow": {
+    "name": "Auto loader and unloader (PCB line)",
+    "mqtt": true,
+    "nodes": [
+      {
+        "id": "cmd",
+        "type": "mqtt-in",
+        "label": "Panel commands",
+        "name": "CMD",
+        "x": 60,
+        "y": 140,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "microflow/{{device}}/machine/cmd/set"
+        }
+      },
+      {
+        "id": "machine",
+        "type": "arduino",
+        "label": "Machine",
+        "name": "MACHINE",
+        "x": 330,
+        "y": 140,
+        "config": {
+          "vars": "unsigned long mcTick = 0; // last step of the simulation\nunsigned long mcSent = 0; // last state sent\n// The line: loader → conveyor 1 → machine → conveyor 2 → unloader.\nconst int MC_CAP = 20; // boards in a full magazine\nconst float MC_TIME[] = {1.2, 2.5, 4.0, 2.5, 1.2}; // seconds at each station, at 100 % speed\nbool mcOcc[5] = {false, false, false, false, false}; // a board at the station?\nfloat mcProg[5] = {0, 0, 0, 0, 0}; // how far it is there (0 to 1)\nint mcMode = 0; // 0 stopped, 1 running, 2 alarm\nString mcAlarm = \"none\";\nbool mcJam = false;\nint mcIn = MC_CAP, mcOut = 0;\nlong mcTotal = 0;\nint mcSpeed = 100;\nfloat mcSince = 0, mcCycle = 0; // seconds since the last finished board, and the last cycle\nvoid mcStop(String why) {\n  mcMode = 2;\n  mcAlarm = why;\n}\n// One step of the simulation, dt seconds long.\nvoid mcStep(float dt) {\n  if (mcMode != 1) return;\n  if (mcJam) {\n    mcStop(\"JAM: conveyor 1\");\n    return;\n  }\n  mcSince += dt;\n  for (int k = 4; k >= 0; k--) {\n    if (!mcOcc[k]) continue;\n    if (mcProg[k] < 1) mcProg[k] += dt * mcSpeed / 100.0 / MC_TIME[k];\n    if (mcProg[k] < 1) continue;\n    mcProg[k] = 1;\n    if (k == 4) {\n      if (mcOut >= MC_CAP) {\n        mcStop(\"UNLOADER FULL\");\n        return;\n      }\n      mcOcc[4] = false;\n      mcOut++;\n      mcTotal++;\n      if (mcTotal > 1) mcCycle = mcSince;\n      mcSince = 0;\n    } else if (!mcOcc[k + 1]) {\n      mcOcc[k] = false;\n      mcOcc[k + 1] = true;\n      mcProg[k + 1] = 0;\n    }\n  }\n  if (!mcOcc[0]) {\n    if (mcIn > 0) {\n      mcIn--;\n      mcOcc[0] = true;\n      mcProg[0] = 0;\n    } else if (!mcOcc[1] && !mcOcc[2] && !mcOcc[3] && !mcOcc[4]) mcStop(\"LOADER EMPTY\");\n  }\n}\nString mcState() {\n  int at[5];\n  for (int k = 0; k < 5; k++) at[k] = mcOcc[k] ? 1 : 0;\n  bool go = mcMode == 1;\n  Json j;\n  j.add(\"run\", go ? 1 : 0).add(\"text\", go ? \"RUNNING\" : mcMode == 2 ? \"ALARM\" : \"STOPPED\").add(\"alarm\", mcAlarm);\n  j.add(\"at\", at).add(\"c1\", go && mcOcc[1] ? 1 : 0).add(\"c2\", go && mcOcc[3] ? 1 : 0);\n  j.add(\"prog\", (int)(mcOcc[2] ? mcProg[2] * 100 : 0)).add(\"in\", mcIn).add(\"out\", mcOut).add(\"total\", mcTotal);\n  j.add(\"speed\", mcSpeed).add(\"cycle\", mcCycle, 1).add(\"uph\", (int)(mcCycle > 0 ? 3600 / mcCycle : 0));\n  j.add(\"red\", mcMode == 2 ? 1 : 0).add(\"yellow\", mcMode != 2 && (mcIn < 4 || mcOut > MC_CAP - 4) ? 1 : 0).add(\"green\", go ? 1 : 0);\n  return j;\n}",
+          "setup": "",
+          "message": "// Commands from the control panel: microflow/<device>/machine/cmd/set\nString v = value;\nv.trim();\nv.toLowerCase();\nint sp = v.indexOf(' ');\nString what = sp < 0 ? v : v.substring(0, sp);\nfloat num = sp < 0 ? 0 : v.substring(sp + 1).toFloat();\nif (what == \"start\") {\n  if (mcMode == 0) mcMode = 1;\n} else if (what == \"stop\") {\n  if (mcMode == 1) mcMode = 0;\n} else if (what == \"reset\") {\n  mcJam = false;\n  if (mcMode == 2) mcMode = 0;\n  mcAlarm = \"none\";\n} else if (what == \"jam\") mcJam = true;\nelse if (what == \"load\") mcIn = MC_CAP;\nelse if (what == \"unload\") mcOut = 0;\nelse if (what == \"zero\") mcTotal = 0;\nelse if (what == \"speed\") mcSpeed = constrain((int)num, 20, 200);\nmcSent = millis();\nsend(mcState());",
+          "loop": "unsigned long now = millis();\nif (now - mcTick >= 100) {\n  float dt = min(0.5f, (now - mcTick) / 1000.0f);\n  mcTick = now;\n  mcStep(dt);\n}\n// The machine's state for the control panel, twice a second.\nif (now - mcSent >= 500) {\n  mcSent = now;\n  send(mcState());\n}",
+          "error": ""
+        }
+      },
+      {
+        "id": "state",
+        "type": "mqtt-out",
+        "label": "Machine state",
+        "name": "STATE",
+        "x": 600,
+        "y": 140,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "microflow/{{device}}/machine/state",
+          "retain": "yes"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "cmd",
+        "to": "machine"
+      },
+      {
+        "from": "machine",
+        "to": "state"
+      }
+    ]
+  },
+  "tests": []
+}

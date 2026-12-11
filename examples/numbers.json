@@ -67,5 +67,9 @@
   "products/esp8266-relay-8ch": 66,
   "products/freenove-s3cam-4in-4out": 67,
   "products/freenove-s3cam-control-panel": 68,
-  "products/esp32-ble-phone-4out": 69
+  "products/esp32-ble-phone-4out": 69,
+  "auto-loader-unloader": 70,
+  "reflow-oven": 71,
+  "bottle-filling-line": 72,
+  "batch-mixing-tank": 73
 }

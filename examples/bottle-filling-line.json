@@ -1,0 +1,60 @@
+{
+  "description": "A bottling machine: the belt brings a bottle, a valve fills it to the volume you set, the capper closes it and a check sorts out the bad ones. The supply tank refills by itself. Made for Microflow's 🎛 Control panels: there, ＋ New → “Bottle filling line”. With the panel's broker left blank the machine runs by itself on the Microflow server, with no board. To run it on a board instead, upload this flow (WiFi and an MQTT broker in the Device panel) and give the panel the same broker and Device ID. It publishes microflow/<device>/machine/state (JSON, retained) and takes commands on microflow/<device>/machine/cmd/set. Nothing is wired: the machine is simulated in the program, so it is safe to try. For a real machine, replace the simulation in the C/C++ node by your inputs and outputs (pin nodes).",
+  "flow": {
+    "name": "Bottle filling line",
+    "mqtt": true,
+    "nodes": [
+      {
+        "id": "cmd",
+        "type": "mqtt-in",
+        "label": "Panel commands",
+        "name": "CMD",
+        "x": 60,
+        "y": 140,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "microflow/{{device}}/machine/cmd/set"
+        }
+      },
+      {
+        "id": "machine",
+        "type": "arduino",
+        "label": "Machine",
+        "name": "MACHINE",
+        "x": 330,
+        "y": 140,
+        "config": {
+          "vars": "unsigned long mcTick = 0; // last step of the simulation\nunsigned long mcSent = 0; // last state sent\nint mcPhase = 0; // 0 belt moves, 1 filling, 2 capping\nbool mcOn = false, mcAuto = true, mcPump = false, mcLow = false;\nint mcMl = 500; // how much goes into a bottle\nfloat mcBottle = 0; // ml in the bottle now\nfloat mcTank = 80; // supply tank, %\nfloat mcTime = 0; // seconds left in this phase\nlong mcGood = 0, mcBad = 0;\nfloat mcSince = 0, mcCycle = 0;\nvoid mcStep(float dt) {\n  // The supply pump: on by itself below 25 % and off above 90 %.\n  if (mcAuto) {\n    if (mcTank < 25) mcPump = true;\n    if (mcTank > 90) mcPump = false;\n  }\n  if (mcTank >= 100) mcPump = false;\n  if (mcPump) mcTank = min(100.0f, mcTank + dt * 6);\n  mcLow = mcTank < 5;\n  if (!mcOn) return;\n  mcSince += dt;\n  if (mcPhase == 1) {\n    if (mcLow) return; // waits for the tank\n    float pour = min(dt * 250.0f, mcMl - mcBottle);\n    mcBottle += pour;\n    mcTank = max(0.0f, mcTank - pour * 0.01f);\n    if (mcBottle >= mcMl - 1) {\n      mcPhase = 2;\n      mcTime = 0.9;\n    }\n    return;\n  }\n  mcTime -= dt;\n  if (mcTime > 0) return;\n  if (mcPhase == 0) mcPhase = 1;\n  else {\n    if (random(100) < 4) mcBad++;\n    else mcGood++;\n    mcCycle = mcSince;\n    mcSince = 0;\n    mcBottle = 0;\n    mcPhase = 0;\n    mcTime = 1.4;\n  }\n}\nString mcState() {\n  Json j;\n  j.add(\"on\", mcOn ? 1 : 0).add(\"text\", !mcOn ? \"STOPPED\" : mcPhase == 0 ? \"BELT MOVES\" : mcPhase == 2 ? \"CAPPING\" : mcLow ? \"TANK EMPTY\" : \"FILLING\");\n  j.add(\"belt\", mcOn && mcPhase == 0 ? 1 : 0).add(\"fill\", mcOn && mcPhase == 1 && !mcLow ? 1 : 0).add(\"cap\", mcOn && mcPhase == 2 ? 1 : 0);\n  j.add(\"bottle\", (int)mcBottle).add(\"ml\", mcMl).add(\"tank\", mcTank, 1).add(\"pump\", mcPump ? 1 : 0).add(\"auto\", mcAuto ? 1 : 0).add(\"low\", mcLow ? 1 : 0);\n  j.add(\"good\", mcGood).add(\"bad\", mcBad).add(\"bpm\", mcCycle > 0 ? 60 / mcCycle : 0.0f, 1);\n  return j;\n}",
+          "setup": "",
+          "message": "// Commands from the control panel: microflow/<device>/machine/cmd/set\nString v = value;\nv.trim();\nv.toLowerCase();\nint sp = v.indexOf(' ');\nString what = sp < 0 ? v : v.substring(0, sp);\nfloat num = sp < 0 ? 0 : v.substring(sp + 1).toFloat();\nif (what == \"start\") mcOn = true;\nelse if (what == \"stop\") mcOn = false;\nelse if (what == \"ml\") {\n  mcMl = constrain((int)num, 100, 1000);\n} else if (what == \"auto\") mcAuto = num > 0;\nelse if (what == \"pump\") {\n  mcPump = num > 0;\n  mcAuto = false;\n} else if (what == \"zero\") {\n  mcGood = 0;\n  mcBad = 0;\n}\nmcSent = millis();\nsend(mcState());",
+          "loop": "unsigned long now = millis();\nif (now - mcTick >= 100) {\n  float dt = min(0.5f, (now - mcTick) / 1000.0f);\n  mcTick = now;\n  mcStep(dt);\n}\n// The machine's state for the control panel, twice a second.\nif (now - mcSent >= 500) {\n  mcSent = now;\n  send(mcState());\n}",
+          "error": ""
+        }
+      },
+      {
+        "id": "state",
+        "type": "mqtt-out",
+        "label": "Machine state",
+        "name": "STATE",
+        "x": 600,
+        "y": 140,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "microflow/{{device}}/machine/state",
+          "retain": "yes"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "cmd",
+        "to": "machine"
+      },
+      {
+        "from": "machine",
+        "to": "state"
+      }
+    ]
+  },
+  "tests": []
+}

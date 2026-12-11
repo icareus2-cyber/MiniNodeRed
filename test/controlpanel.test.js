@@ -229,6 +229,44 @@ test("ready-made panels load and match their example", () => {
   assert.match(JSON.stringify(product.flow), /cameraPublish\(\\"panel\/cam\\"\)/);
 });
 
+test("machine panels: tried without a board, their example runs simulated", async () => {
+  const list = cp.templates(path.join(__dirname, "..", "examples", "panels")).filter((t) => t.panel.demo);
+  assert.deepEqual(list.map((t) => t.product).sort(), [70, 71, 72, 73]);
+  assert.equal(cp.checkPanel({ ...panelOf([]), demo: "../server" }).demo, undefined);
+  const hub = new cp.PanelHub({ linger: 0 });
+  try {
+    await Promise.all(
+      list.map(async ({ name, panel, product }) => {
+        assert.equal(require("../examples/numbers.json")[name], product);
+        let got = null, n = 0;
+        const status = [];
+        const leave = hub.watch(name, panel, (e) => {
+          if (e.kind !== "value") return;
+          if (e.topic.endsWith("/status")) return status.push(e.payload);
+          // (a board's MQTT packet holds 512 bytes, topic included)
+          assert.ok(Buffer.byteLength(e.payload) < 420, name);
+          got = JSON.parse(e.payload);
+          n++;
+        });
+        await waitFor(() => got);
+        assert.equal(status.at(-1), "online");
+        // Every value the panel shows is in the machine's state.
+        for (const w of panel.widgets)
+          if (w.read?.field) assert.notEqual(W.pick(JSON.stringify(got), w.read.field), undefined, `${name} ${w.id}`);
+        const before = got.text;
+        const start = panel.widgets.find((w) => w.write?.press === "start");
+        await hub.send(name, panel, start.id, { down: true });
+        await waitFor(() => got.text !== before);
+        const was = n;
+        await waitFor(() => n > was + 1, 4000);
+        leave();
+      }),
+    );
+  } finally {
+    hub.stop();
+  }
+});
+
 test("API: save, list, read without the password, send, delete", async () => {
   const server = app.listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));

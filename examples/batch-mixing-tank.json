@@ -1,0 +1,60 @@
+{
+  "description": "A recipe machine: fill ingredient A, fill ingredient B, mix and heat to the set temperature, hold, then drain. Change the recipe, run one batch or one after another. Made for Microflow's 🎛 Control panels: there, ＋ New → “Batch mixing tank”. With the panel's broker left blank the machine runs by itself on the Microflow server, with no board. To run it on a board instead, upload this flow (WiFi and an MQTT broker in the Device panel) and give the panel the same broker and Device ID. It publishes microflow/<device>/machine/state (JSON, retained) and takes commands on microflow/<device>/machine/cmd/set. Nothing is wired: the machine is simulated in the program, so it is safe to try. For a real machine, replace the simulation in the C/C++ node by your inputs and outputs (pin nodes).",
+  "flow": {
+    "name": "Batch mixing tank",
+    "mqtt": true,
+    "nodes": [
+      {
+        "id": "cmd",
+        "type": "mqtt-in",
+        "label": "Panel commands",
+        "name": "CMD",
+        "x": 60,
+        "y": 140,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "microflow/{{device}}/machine/cmd/set"
+        }
+      },
+      {
+        "id": "machine",
+        "type": "arduino",
+        "label": "Machine",
+        "name": "MACHINE",
+        "x": 330,
+        "y": 140,
+        "config": {
+          "vars": "unsigned long mcTick = 0; // last step of the simulation\nunsigned long mcSent = 0; // last state sent\nint mcPhase = 0; // 0 idle, 1 fill A, 2 fill B, 3 heat and mix, 4 hold, 5 drain\nbool mcAgain = false, mcPaused = false;\nfloat mcLevel = 0, mcTemp = 20, mcHold = 0;\nint mcA = 40, mcB = 30, mcSet = 65; // the recipe: litres of A and B, and °C\nlong mcBatches = 0;\nvoid mcStep(float dt) {\n  mcTemp += (20 - mcTemp) * 0.01f * dt;\n  if (mcPhase == 0 || mcPaused) return;\n  if (mcPhase == 1 || mcPhase == 2) {\n    mcLevel += 8 * dt;\n    mcTemp += (20 - mcTemp) * 0.25f * dt;\n    if (mcPhase == 1 && mcLevel >= mcA) mcPhase = 2;\n    else if (mcPhase == 2 && mcLevel >= mcA + mcB) mcPhase = 3;\n  } else if (mcPhase == 3) {\n    mcTemp += 4 * dt;\n    if (mcTemp >= mcSet) {\n      mcPhase = 4;\n      mcHold = 8;\n    }\n  } else if (mcPhase == 4) {\n    if (mcTemp < mcSet) mcTemp += 2 * dt;\n    mcHold -= dt;\n    if (mcHold <= 0) mcPhase = 5;\n  } else {\n    mcLevel -= 10 * dt;\n    if (mcLevel <= 0) {\n      mcLevel = 0;\n      mcBatches++;\n      mcPhase = mcAgain ? 1 : 0;\n    }\n  }\n}\nString mcName() {\n  if (mcPaused && mcPhase) return \"PAUSED\";\n  if (mcPhase == 1) return \"FILL A\";\n  if (mcPhase == 2) return \"FILL B\";\n  if (mcPhase == 3) return \"MIX AND HEAT\";\n  if (mcPhase == 4) return \"HOLD\";\n  if (mcPhase == 5) return \"DRAIN\";\n  return \"IDLE\";\n}\nString mcState() {\n  bool go = mcPhase > 0 && !mcPaused;\n  Json j;\n  j.add(\"text\", mcName()).add(\"a\", go && mcPhase == 1 ? 1 : 0).add(\"b\", go && mcPhase == 2 ? 1 : 0).add(\"drain\", go && mcPhase == 5 ? 1 : 0);\n  j.add(\"mix\", go && mcPhase >= 2 && mcPhase <= 4 ? 1 : 0).add(\"heat\", go && mcPhase == 3 ? 1 : 0);\n  j.add(\"level\", (int)(mcLevel + 0.5)).add(\"temp\", mcTemp, 1).add(\"setA\", mcA).add(\"setB\", mcB).add(\"setT\", mcSet).add(\"again\", mcAgain ? 1 : 0);\n  j.add(\"batches\", mcBatches).add(\"left\", (int)(mcPhase == 4 ? mcHold + 1 : 0));\n  return j;\n}",
+          "setup": "",
+          "message": "// Commands from the control panel: microflow/<device>/machine/cmd/set\nString v = value;\nv.trim();\nv.toLowerCase();\nint sp = v.indexOf(' ');\nString what = sp < 0 ? v : v.substring(0, sp);\nfloat num = sp < 0 ? 0 : v.substring(sp + 1).toFloat();\nif (what == \"start\") {\n  mcPaused = false;\n  if (mcPhase == 0) mcPhase = 1;\n} else if (what == \"pause\") mcPaused = true;\nelse if (what == \"drain\") {\n  mcPaused = false;\n  mcAgain = false;\n  if (mcPhase > 0) mcPhase = 5;\n} else if (what == \"again\") mcAgain = num > 0;\nelse if (what == \"a\") mcA = constrain((int)num, 5, 50);\nelse if (what == \"b\") mcB = constrain((int)num, 5, 50);\nelse if (what == \"t\") mcSet = constrain((int)num, 30, 90);\nmcSent = millis();\nsend(mcState());",
+          "loop": "unsigned long now = millis();\nif (now - mcTick >= 100) {\n  float dt = min(0.5f, (now - mcTick) / 1000.0f);\n  mcTick = now;\n  mcStep(dt);\n}\n// The machine's state for the control panel, twice a second.\nif (now - mcSent >= 500) {\n  mcSent = now;\n  send(mcState());\n}",
+          "error": ""
+        }
+      },
+      {
+        "id": "state",
+        "type": "mqtt-out",
+        "label": "Machine state",
+        "name": "STATE",
+        "x": 600,
+        "y": 140,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "microflow/{{device}}/machine/state",
+          "retain": "yes"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "cmd",
+        "to": "machine"
+      },
+      {
+        "from": "machine",
+        "to": "state"
+      }
+    ]
+  },
+  "tests": []
+}

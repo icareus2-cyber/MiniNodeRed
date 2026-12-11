@@ -1,0 +1,816 @@
+{
+  "title": "Reflow oven (4 zones)",
+  "description": "Four heated zones with gauges, heaters and set temperatures, conveyor, cooling fan, ready lamp, board counter and a temperature trend. Works at once: leave the broker blank and the oven is simulated. Program for a board: example #71.",
+  "product": 71,
+  "panel": {
+    "name": "Reflow oven (4 zones)",
+    "description": "Four heated zones with gauges, heaters and set temperatures, conveyor, cooling fan, ready lamp, board counter and a temperature trend. Works at once: leave the broker blank and the oven is simulated. Program for a board: example #71.",
+    "device": "oven-1",
+    "demo": "reflow-oven",
+    "broker": {
+      "url": "",
+      "username": "",
+      "password": ""
+    },
+    "size": {
+      "w": 1280,
+      "h": 720
+    },
+    "background": {
+      "color": "#eef2ef",
+      "image": "",
+      "fit": "cover"
+    },
+    "widgets": [
+      {
+        "id": "text1",
+        "type": "text",
+        "x": 24,
+        "y": 14,
+        "w": 800,
+        "h": 40,
+        "label": "",
+        "props": {
+          "text": "Reflow oven · 4 zones",
+          "size": 26,
+          "color": "#17302a",
+          "bold": true,
+          "align": "left"
+        }
+      },
+      {
+        "id": "status1",
+        "type": "status",
+        "x": 1040,
+        "y": 18,
+        "w": 220,
+        "h": 44,
+        "label": "Machine",
+        "props": {},
+        "read": {
+          "device": "",
+          "topic": "",
+          "field": ""
+        }
+      },
+      {
+        "id": "frame1",
+        "type": "frame",
+        "x": 20,
+        "y": 72,
+        "w": 300,
+        "h": 336,
+        "label": "",
+        "props": {
+          "title": "PREHEAT 1",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "gauge1",
+        "type": "gauge",
+        "x": 34,
+        "y": 100,
+        "w": 170,
+        "h": 160,
+        "label": "",
+        "props": {
+          "min": 0,
+          "max": 300,
+          "unit": "°C",
+          "decimals": 0,
+          "color": "#e8590c",
+          "warn": 260,
+          "alarm": 280
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "t.0"
+        }
+      },
+      {
+        "id": "heater1",
+        "type": "heater",
+        "x": 208,
+        "y": 108,
+        "w": 100,
+        "h": 80,
+        "label": "Heater",
+        "props": {
+          "onColor": "#e8590c",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "heat.0"
+        }
+      },
+      {
+        "id": "value1",
+        "type": "value",
+        "x": 208,
+        "y": 194,
+        "w": 100,
+        "h": 66,
+        "label": "Target",
+        "props": {
+          "unit": "°C",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "set.0"
+        }
+      },
+      {
+        "id": "pipe1",
+        "type": "pipe",
+        "x": 14,
+        "y": 274,
+        "w": 312,
+        "h": 46,
+        "label": "",
+        "props": {
+          "shape": "h",
+          "color": "#8a979c",
+          "flowColor": "#7d8b82",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "belt"
+        }
+      },
+      {
+        "id": "lamp1",
+        "type": "lamp",
+        "x": 80,
+        "y": 330,
+        "w": 180,
+        "h": 64,
+        "label": "PCB",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "in this zone",
+          "offText": "no board"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "pcb.0"
+        }
+      },
+      {
+        "id": "frame2",
+        "type": "frame",
+        "x": 333,
+        "y": 72,
+        "w": 300,
+        "h": 336,
+        "label": "",
+        "props": {
+          "title": "PREHEAT 2",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "gauge2",
+        "type": "gauge",
+        "x": 347,
+        "y": 100,
+        "w": 170,
+        "h": 160,
+        "label": "",
+        "props": {
+          "min": 0,
+          "max": 300,
+          "unit": "°C",
+          "decimals": 0,
+          "color": "#e8590c",
+          "warn": 260,
+          "alarm": 280
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "t.1"
+        }
+      },
+      {
+        "id": "heater2",
+        "type": "heater",
+        "x": 521,
+        "y": 108,
+        "w": 100,
+        "h": 80,
+        "label": "Heater",
+        "props": {
+          "onColor": "#e8590c",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "heat.1"
+        }
+      },
+      {
+        "id": "value2",
+        "type": "value",
+        "x": 521,
+        "y": 194,
+        "w": 100,
+        "h": 66,
+        "label": "Target",
+        "props": {
+          "unit": "°C",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "set.1"
+        }
+      },
+      {
+        "id": "pipe2",
+        "type": "pipe",
+        "x": 327,
+        "y": 274,
+        "w": 312,
+        "h": 46,
+        "label": "",
+        "props": {
+          "shape": "h",
+          "color": "#8a979c",
+          "flowColor": "#7d8b82",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "belt"
+        }
+      },
+      {
+        "id": "lamp2",
+        "type": "lamp",
+        "x": 393,
+        "y": 330,
+        "w": 180,
+        "h": 64,
+        "label": "PCB",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "in this zone",
+          "offText": "no board"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "pcb.1"
+        }
+      },
+      {
+        "id": "frame3",
+        "type": "frame",
+        "x": 646,
+        "y": 72,
+        "w": 300,
+        "h": 336,
+        "label": "",
+        "props": {
+          "title": "SOAK",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "gauge3",
+        "type": "gauge",
+        "x": 660,
+        "y": 100,
+        "w": 170,
+        "h": 160,
+        "label": "",
+        "props": {
+          "min": 0,
+          "max": 300,
+          "unit": "°C",
+          "decimals": 0,
+          "color": "#e8590c",
+          "warn": 260,
+          "alarm": 280
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "t.2"
+        }
+      },
+      {
+        "id": "heater3",
+        "type": "heater",
+        "x": 834,
+        "y": 108,
+        "w": 100,
+        "h": 80,
+        "label": "Heater",
+        "props": {
+          "onColor": "#e8590c",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "heat.2"
+        }
+      },
+      {
+        "id": "value3",
+        "type": "value",
+        "x": 834,
+        "y": 194,
+        "w": 100,
+        "h": 66,
+        "label": "Target",
+        "props": {
+          "unit": "°C",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "set.2"
+        }
+      },
+      {
+        "id": "pipe3",
+        "type": "pipe",
+        "x": 640,
+        "y": 274,
+        "w": 312,
+        "h": 46,
+        "label": "",
+        "props": {
+          "shape": "h",
+          "color": "#8a979c",
+          "flowColor": "#7d8b82",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "belt"
+        }
+      },
+      {
+        "id": "lamp3",
+        "type": "lamp",
+        "x": 706,
+        "y": 330,
+        "w": 180,
+        "h": 64,
+        "label": "PCB",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "in this zone",
+          "offText": "no board"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "pcb.2"
+        }
+      },
+      {
+        "id": "frame4",
+        "type": "frame",
+        "x": 959,
+        "y": 72,
+        "w": 300,
+        "h": 336,
+        "label": "",
+        "props": {
+          "title": "REFLOW",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "gauge4",
+        "type": "gauge",
+        "x": 973,
+        "y": 100,
+        "w": 170,
+        "h": 160,
+        "label": "",
+        "props": {
+          "min": 0,
+          "max": 300,
+          "unit": "°C",
+          "decimals": 0,
+          "color": "#e8590c",
+          "warn": 260,
+          "alarm": 280
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "t.3"
+        }
+      },
+      {
+        "id": "heater4",
+        "type": "heater",
+        "x": 1147,
+        "y": 108,
+        "w": 100,
+        "h": 80,
+        "label": "Heater",
+        "props": {
+          "onColor": "#e8590c",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "heat.3"
+        }
+      },
+      {
+        "id": "value4",
+        "type": "value",
+        "x": 1147,
+        "y": 194,
+        "w": 100,
+        "h": 66,
+        "label": "Target",
+        "props": {
+          "unit": "°C",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "set.3"
+        }
+      },
+      {
+        "id": "pipe4",
+        "type": "pipe",
+        "x": 953,
+        "y": 274,
+        "w": 312,
+        "h": 46,
+        "label": "",
+        "props": {
+          "shape": "h",
+          "color": "#8a979c",
+          "flowColor": "#7d8b82",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "belt"
+        }
+      },
+      {
+        "id": "lamp4",
+        "type": "lamp",
+        "x": 1019,
+        "y": 330,
+        "w": 180,
+        "h": 64,
+        "label": "PCB",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "in this zone",
+          "offText": "no board"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "pcb.3"
+        }
+      },
+      {
+        "id": "frame5",
+        "type": "frame",
+        "x": 20,
+        "y": 422,
+        "w": 490,
+        "h": 260,
+        "label": "",
+        "props": {
+          "title": "CONTROLS",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "button1",
+        "type": "button",
+        "x": 40,
+        "y": 458,
+        "w": 140,
+        "h": 74,
+        "label": "HEAT ON",
+        "props": {
+          "color": "#e8590c"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "start",
+          "release": ""
+        }
+      },
+      {
+        "id": "button2",
+        "type": "button",
+        "x": 196,
+        "y": 458,
+        "w": 140,
+        "h": 74,
+        "label": "HEAT OFF",
+        "props": {
+          "color": "#c0392b"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "stop",
+          "release": ""
+        }
+      },
+      {
+        "id": "button3",
+        "type": "button",
+        "x": 352,
+        "y": 458,
+        "w": 140,
+        "h": 74,
+        "label": "Clear count",
+        "props": {
+          "color": "#5d6b61"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "zero",
+          "release": ""
+        }
+      },
+      {
+        "id": "switch1",
+        "type": "switch",
+        "x": 40,
+        "y": 556,
+        "w": 160,
+        "h": 84,
+        "label": "Conveyor",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "belt"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "on": "belt 1",
+          "off": "belt 0"
+        }
+      },
+      {
+        "id": "switch2",
+        "type": "switch",
+        "x": 206,
+        "y": 556,
+        "w": 160,
+        "h": 84,
+        "label": "Cooling fan",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "fan"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "on": "fan 1",
+          "off": "fan 0"
+        }
+      },
+      {
+        "id": "fan1",
+        "type": "fan",
+        "x": 380,
+        "y": 548,
+        "w": 110,
+        "h": 110,
+        "label": "",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "fan"
+        }
+      },
+      {
+        "id": "frame6",
+        "type": "frame",
+        "x": 522,
+        "y": 422,
+        "w": 300,
+        "h": 260,
+        "label": "",
+        "props": {
+          "title": "OVEN",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "value5",
+        "type": "value",
+        "x": 540,
+        "y": 458,
+        "w": 264,
+        "h": 64,
+        "label": "State",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "text"
+        }
+      },
+      {
+        "id": "lamp5",
+        "type": "lamp",
+        "x": 540,
+        "y": 532,
+        "w": 126,
+        "h": 60,
+        "label": "Ready",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "ready"
+        }
+      },
+      {
+        "id": "value6",
+        "type": "value",
+        "x": 678,
+        "y": 532,
+        "w": 126,
+        "h": 60,
+        "label": "Boards",
+        "props": {
+          "unit": "pcs",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "total"
+        }
+      },
+      {
+        "id": "setpoint1",
+        "type": "setpoint",
+        "x": 540,
+        "y": 600,
+        "w": 264,
+        "h": 78,
+        "label": "Peak temperature",
+        "props": {
+          "min": 180,
+          "max": 260,
+          "unit": "°C",
+          "decimals": 0,
+          "step": 5
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "peak"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "payload": "peak {value}"
+        }
+      },
+      {
+        "id": "frame7",
+        "type": "frame",
+        "x": 834,
+        "y": 422,
+        "w": 426,
+        "h": 260,
+        "label": "",
+        "props": {
+          "title": "TREND",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "chart1",
+        "type": "chart",
+        "x": 850,
+        "y": 454,
+        "w": 394,
+        "h": 216,
+        "label": "Reflow zone",
+        "props": {
+          "span": 120,
+          "min": 0,
+          "max": 300,
+          "unit": "°C",
+          "color": "#e8590c"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "t.3"
+        }
+      },
+      {
+        "id": "text2",
+        "type": "text",
+        "x": 24,
+        "y": 690,
+        "w": 1232,
+        "h": 24,
+        "label": "",
+        "props": {
+          "text": "DEMO MACHINE, simulated: nothing real moves. On a real machine the emergency stop must be a hard-wired switch, never a button on a screen.",
+          "size": 13,
+          "color": "#5d6b61",
+          "bold": false,
+          "align": "left"
+        }
+      }
+    ]
+  }
+}

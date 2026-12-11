@@ -1,0 +1,627 @@
+{
+  "title": "Bottle filling line",
+  "description": "Supply tank with its pump, filling valve, bottle, capper and belt: start / stop, volume per bottle, good and rejected bottles, bottles per minute. Works at once: leave the broker blank and the machine is simulated. Program for a board: example #72.",
+  "product": 72,
+  "panel": {
+    "name": "Bottle filling line",
+    "description": "Supply tank with its pump, filling valve, bottle, capper and belt: start / stop, volume per bottle, good and rejected bottles, bottles per minute. Works at once: leave the broker blank and the machine is simulated. Program for a board: example #72.",
+    "device": "filler-1",
+    "demo": "bottle-filling-line",
+    "broker": {
+      "url": "",
+      "username": "",
+      "password": ""
+    },
+    "size": {
+      "w": 1280,
+      "h": 720
+    },
+    "background": {
+      "color": "#eef2ef",
+      "image": "",
+      "fit": "cover"
+    },
+    "widgets": [
+      {
+        "id": "text1",
+        "type": "text",
+        "x": 24,
+        "y": 14,
+        "w": 800,
+        "h": 40,
+        "label": "",
+        "props": {
+          "text": "Bottle filling line",
+          "size": 26,
+          "color": "#17302a",
+          "bold": true,
+          "align": "left"
+        }
+      },
+      {
+        "id": "status1",
+        "type": "status",
+        "x": 1040,
+        "y": 18,
+        "w": 220,
+        "h": 44,
+        "label": "Machine",
+        "props": {},
+        "read": {
+          "device": "",
+          "topic": "",
+          "field": ""
+        }
+      },
+      {
+        "id": "frame1",
+        "type": "frame",
+        "x": 20,
+        "y": 72,
+        "w": 400,
+        "h": 600,
+        "label": "",
+        "props": {
+          "title": "SUPPLY",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "pump1",
+        "type": "pump",
+        "x": 40,
+        "y": 110,
+        "w": 120,
+        "h": 120,
+        "label": "Pump (click)",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "pump"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "on": "pump 1",
+          "off": "pump 0"
+        }
+      },
+      {
+        "id": "pipe1",
+        "type": "pipe",
+        "x": 150,
+        "y": 118,
+        "w": 170,
+        "h": 40,
+        "label": "",
+        "props": {
+          "shape": "h",
+          "color": "#8a979c",
+          "flowColor": "#3c8dbc",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "pump"
+        }
+      },
+      {
+        "id": "pipe2",
+        "type": "pipe",
+        "x": 280,
+        "y": 146,
+        "w": 50,
+        "h": 62,
+        "label": "",
+        "props": {
+          "shape": "v",
+          "color": "#8a979c",
+          "flowColor": "#3c8dbc",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "pump"
+        }
+      },
+      {
+        "id": "tank1",
+        "type": "tank",
+        "x": 195,
+        "y": 180,
+        "w": 220,
+        "h": 220,
+        "label": "Supply tank",
+        "props": {
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "decimals": 0,
+          "color": "#3c8dbc",
+          "low": 10,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "tank"
+        }
+      },
+      {
+        "id": "switch1",
+        "type": "switch",
+        "x": 36,
+        "y": 262,
+        "w": 160,
+        "h": 84,
+        "label": "Auto refill",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "auto"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "on": "auto 1",
+          "off": "auto 0"
+        }
+      },
+      {
+        "id": "lamp1",
+        "type": "lamp",
+        "x": 36,
+        "y": 412,
+        "w": 190,
+        "h": 64,
+        "label": "Tank empty",
+        "props": {
+          "onColor": "#e03131",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "low"
+        }
+      },
+      {
+        "id": "chart1",
+        "type": "chart",
+        "x": 40,
+        "y": 510,
+        "w": 360,
+        "h": 146,
+        "label": "Tank level",
+        "props": {
+          "span": 180,
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "color": "#2f6db5"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "tank"
+        }
+      },
+      {
+        "id": "frame2",
+        "type": "frame",
+        "x": 432,
+        "y": 72,
+        "w": 480,
+        "h": 600,
+        "label": "",
+        "props": {
+          "title": "FILLING",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "pipe3",
+        "type": "pipe",
+        "x": 384,
+        "y": 208,
+        "w": 172,
+        "h": 44,
+        "label": "",
+        "props": {
+          "shape": "h",
+          "color": "#8a979c",
+          "flowColor": "#3c8dbc",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "fill"
+        }
+      },
+      {
+        "id": "valve1",
+        "type": "valve",
+        "x": 540,
+        "y": 178,
+        "w": 130,
+        "h": 104,
+        "label": "Valve",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#c0392b"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "fill"
+        }
+      },
+      {
+        "id": "pipe4",
+        "type": "pipe",
+        "x": 580,
+        "y": 276,
+        "w": 50,
+        "h": 70,
+        "label": "",
+        "props": {
+          "shape": "v",
+          "color": "#8a979c",
+          "flowColor": "#3c8dbc",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "fill"
+        }
+      },
+      {
+        "id": "tank2",
+        "type": "tank",
+        "x": 490,
+        "y": 322,
+        "w": 230,
+        "h": 230,
+        "label": "Bottle",
+        "props": {
+          "min": 0,
+          "max": 1000,
+          "unit": "ml",
+          "decimals": 0,
+          "color": "#5aa9d6",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "bottle"
+        }
+      },
+      {
+        "id": "motor1",
+        "type": "motor",
+        "x": 720,
+        "y": 110,
+        "w": 160,
+        "h": 104,
+        "label": "Capper",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "cap"
+        }
+      },
+      {
+        "id": "lamp2",
+        "type": "lamp",
+        "x": 720,
+        "y": 236,
+        "w": 170,
+        "h": 64,
+        "label": "Capping",
+        "props": {
+          "onColor": "#2f6db5",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "cap"
+        }
+      },
+      {
+        "id": "motor2",
+        "type": "motor",
+        "x": 720,
+        "y": 340,
+        "w": 160,
+        "h": 104,
+        "label": "Belt motor",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "belt"
+        }
+      },
+      {
+        "id": "lamp3",
+        "type": "lamp",
+        "x": 720,
+        "y": 466,
+        "w": 170,
+        "h": 64,
+        "label": "Belt moves",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "belt"
+        }
+      },
+      {
+        "id": "pipe5",
+        "type": "pipe",
+        "x": 444,
+        "y": 570,
+        "w": 456,
+        "h": 60,
+        "label": "",
+        "props": {
+          "shape": "h",
+          "color": "#8a979c",
+          "flowColor": "#7d8b82",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "belt"
+        }
+      },
+      {
+        "id": "frame3",
+        "type": "frame",
+        "x": 924,
+        "y": 72,
+        "w": 336,
+        "h": 300,
+        "label": "",
+        "props": {
+          "title": "CONTROLS",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "button1",
+        "type": "button",
+        "x": 944,
+        "y": 108,
+        "w": 140,
+        "h": 74,
+        "label": "START",
+        "props": {
+          "color": "#2f9e5b"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "start",
+          "release": ""
+        }
+      },
+      {
+        "id": "button2",
+        "type": "button",
+        "x": 1100,
+        "y": 108,
+        "w": 140,
+        "h": 74,
+        "label": "STOP",
+        "props": {
+          "color": "#c0392b"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "stop",
+          "release": ""
+        }
+      },
+      {
+        "id": "setpoint1",
+        "type": "setpoint",
+        "x": 944,
+        "y": 198,
+        "w": 296,
+        "h": 78,
+        "label": "Volume per bottle",
+        "props": {
+          "min": 100,
+          "max": 1000,
+          "unit": "ml",
+          "decimals": 0,
+          "step": 50
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "ml"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "payload": "ml {value}"
+        }
+      },
+      {
+        "id": "button3",
+        "type": "button",
+        "x": 944,
+        "y": 296,
+        "w": 296,
+        "h": 56,
+        "label": "Clear the counters",
+        "props": {
+          "color": "#5d6b61"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "zero",
+          "release": ""
+        }
+      },
+      {
+        "id": "frame4",
+        "type": "frame",
+        "x": 924,
+        "y": 386,
+        "w": 336,
+        "h": 286,
+        "label": "",
+        "props": {
+          "title": "PRODUCTION",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "value1",
+        "type": "value",
+        "x": 944,
+        "y": 420,
+        "w": 296,
+        "h": 72,
+        "label": "Machine",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "text"
+        }
+      },
+      {
+        "id": "value2",
+        "type": "value",
+        "x": 944,
+        "y": 502,
+        "w": 140,
+        "h": 72,
+        "label": "Good",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "good"
+        }
+      },
+      {
+        "id": "value3",
+        "type": "value",
+        "x": 1100,
+        "y": 502,
+        "w": 140,
+        "h": 72,
+        "label": "Rejected",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#c0392b",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "bad"
+        }
+      },
+      {
+        "id": "value4",
+        "type": "value",
+        "x": 944,
+        "y": 584,
+        "w": 296,
+        "h": 72,
+        "label": "Bottles per minute",
+        "props": {
+          "unit": "",
+          "decimals": 1,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "bpm"
+        }
+      },
+      {
+        "id": "text2",
+        "type": "text",
+        "x": 24,
+        "y": 690,
+        "w": 1232,
+        "h": 24,
+        "label": "",
+        "props": {
+          "text": "DEMO MACHINE, simulated: nothing real moves. On a real machine the emergency stop must be a hard-wired switch, never a button on a screen.",
+          "size": 13,
+          "color": "#5d6b61",
+          "bold": false,
+          "align": "left"
+        }
+      }
+    ]
+  }
+}

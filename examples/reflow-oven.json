@@ -1,0 +1,60 @@
+{
+  "description": "A reflow oven for PCBs: four heated zones with their own set temperature, a conveyor that takes boards in once all zones are ready, a cooling fan and a board counter. The temperatures change faster than in a real oven. Made for Microflow's 🎛 Control panels: there, ＋ New → “Reflow oven (4 zones)”. With the panel's broker left blank the machine runs by itself on the Microflow server, with no board. To run it on a board instead, upload this flow (WiFi and an MQTT broker in the Device panel) and give the panel the same broker and Device ID. It publishes microflow/<device>/machine/state (JSON, retained) and takes commands on microflow/<device>/machine/cmd/set. Nothing is wired: the machine is simulated in the program, so it is safe to try. For a real machine, replace the simulation in the C/C++ node by your inputs and outputs (pin nodes).",
+  "flow": {
+    "name": "Reflow oven (4 zones)",
+    "mqtt": true,
+    "nodes": [
+      {
+        "id": "cmd",
+        "type": "mqtt-in",
+        "label": "Panel commands",
+        "name": "CMD",
+        "x": 60,
+        "y": 140,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "microflow/{{device}}/machine/cmd/set"
+        }
+      },
+      {
+        "id": "machine",
+        "type": "arduino",
+        "label": "Machine",
+        "name": "MACHINE",
+        "x": 330,
+        "y": 140,
+        "config": {
+          "vars": "unsigned long mcTick = 0; // last step of the simulation\nunsigned long mcSent = 0; // last state sent\n// Four zones; each zone's target is a part of the peak temperature.\nconst float MC_PART[] = {0.6, 0.72, 0.82, 1.0};\nfloat mcTemp[4] = {25, 25, 25, 25};\nint mcHeat[4] = {0, 0, 0, 0};\nfloat mcPcb[4] = {-1, -1, -1, -1}; // boards in the oven: zone position 0 to 4, or -1\nbool mcOn = false, mcBelt = true, mcFan = false, mcReady = false;\nint mcPeak = 245;\nlong mcTotal = 0;\nfloat mcNext = 0; // seconds until the next board\nvoid mcStep(float dt) {\n  mcReady = mcOn;\n  for (int z = 0; z < 4; z++) {\n    float target = mcPeak * MC_PART[z];\n    if (!mcOn || mcTemp[z] > target + 1) mcHeat[z] = 0;\n    else if (mcTemp[z] < target - 1) mcHeat[z] = 1;\n    float loss = (mcTemp[z] - 25) * (mcFan ? 0.09 : 0.03);\n    mcTemp[z] += dt * ((mcHeat[z] ? 28.0 : 0.0) - loss);\n    if (mcTemp[z] < target - 6 || mcTemp[z] > target + 6) mcReady = false;\n  }\n  if (!mcBelt) return;\n  for (int k = 0; k < 4; k++) {\n    if (mcPcb[k] < 0) continue;\n    mcPcb[k] += dt / 4.0; // four seconds in each zone\n    if (mcPcb[k] >= 4) {\n      mcPcb[k] = -1;\n      mcTotal++;\n    }\n  }\n  // A new board every six seconds, but only into a ready oven.\n  mcNext -= dt;\n  if (mcReady && mcNext <= 0) {\n    for (int k = 0; k < 4; k++)\n      if (mcPcb[k] < 0) {\n        mcPcb[k] = 0;\n        mcNext = 6;\n        break;\n      }\n  }\n}\nString mcState() {\n  int t[4];\n  int inZone[4];\n  int target[4];\n  for (int z = 0; z < 4; z++) {\n    t[z] = (int)(mcTemp[z] + 0.5);\n    target[z] = (int)(mcPeak * MC_PART[z] + 0.5);\n    inZone[z] = 0;\n  }\n  for (int k = 0; k < 4; k++)\n    if (mcPcb[k] >= 0 && mcPcb[k] < 4) inZone[(int)mcPcb[k]] = 1;\n  Json j;\n  j.add(\"on\", mcOn ? 1 : 0).add(\"text\", !mcOn ? \"OFF\" : mcReady ? \"READY\" : \"HEATING\").add(\"t\", t).add(\"set\", target).add(\"heat\", mcHeat);\n  j.add(\"pcb\", inZone).add(\"belt\", mcBelt ? 1 : 0).add(\"fan\", mcFan ? 1 : 0).add(\"ready\", mcReady ? 1 : 0).add(\"peak\", mcPeak).add(\"total\", mcTotal);\n  return j;\n}",
+          "setup": "",
+          "message": "// Commands from the control panel: microflow/<device>/machine/cmd/set\nString v = value;\nv.trim();\nv.toLowerCase();\nint sp = v.indexOf(' ');\nString what = sp < 0 ? v : v.substring(0, sp);\nfloat num = sp < 0 ? 0 : v.substring(sp + 1).toFloat();\nif (what == \"start\") mcOn = true;\nelse if (what == \"stop\") mcOn = false;\nelse if (what == \"belt\") mcBelt = num > 0;\nelse if (what == \"fan\") mcFan = num > 0;\nelse if (what == \"peak\") mcPeak = constrain((int)num, 180, 260);\nelse if (what == \"zero\") mcTotal = 0;\nmcSent = millis();\nsend(mcState());",
+          "loop": "unsigned long now = millis();\nif (now - mcTick >= 100) {\n  float dt = min(0.5f, (now - mcTick) / 1000.0f);\n  mcTick = now;\n  mcStep(dt);\n}\n// The machine's state for the control panel, twice a second.\nif (now - mcSent >= 500) {\n  mcSent = now;\n  send(mcState());\n}",
+          "error": ""
+        }
+      },
+      {
+        "id": "state",
+        "type": "mqtt-out",
+        "label": "Machine state",
+        "name": "STATE",
+        "x": 600,
+        "y": 140,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "microflow/{{device}}/machine/state",
+          "retain": "yes"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "cmd",
+        "to": "machine"
+      },
+      {
+        "from": "machine",
+        "to": "state"
+      }
+    ]
+  },
+  "tests": []
+}

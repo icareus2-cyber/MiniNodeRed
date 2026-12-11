@@ -1,0 +1,610 @@
+{
+  "title": "Batch mixing tank",
+  "description": "Two ingredients, a mixer, a heater and a drain: start / pause / drain, the recipe (litres and temperature), the step it is in, and the temperature trend. Works at once: leave the broker blank and the machine is simulated. Program for a board: example #73.",
+  "product": 73,
+  "panel": {
+    "name": "Batch mixing tank",
+    "description": "Two ingredients, a mixer, a heater and a drain: start / pause / drain, the recipe (litres and temperature), the step it is in, and the temperature trend. Works at once: leave the broker blank and the machine is simulated. Program for a board: example #73.",
+    "device": "mixer-1",
+    "demo": "batch-mixing-tank",
+    "broker": {
+      "url": "",
+      "username": "",
+      "password": ""
+    },
+    "size": {
+      "w": 1280,
+      "h": 720
+    },
+    "background": {
+      "color": "#eef2ef",
+      "image": "",
+      "fit": "cover"
+    },
+    "widgets": [
+      {
+        "id": "text1",
+        "type": "text",
+        "x": 24,
+        "y": 14,
+        "w": 800,
+        "h": 40,
+        "label": "",
+        "props": {
+          "text": "Batch mixing tank",
+          "size": 26,
+          "color": "#17302a",
+          "bold": true,
+          "align": "left"
+        }
+      },
+      {
+        "id": "status1",
+        "type": "status",
+        "x": 1040,
+        "y": 18,
+        "w": 220,
+        "h": 44,
+        "label": "Machine",
+        "props": {},
+        "read": {
+          "device": "",
+          "topic": "",
+          "field": ""
+        }
+      },
+      {
+        "id": "frame1",
+        "type": "frame",
+        "x": 20,
+        "y": 72,
+        "w": 610,
+        "h": 600,
+        "label": "",
+        "props": {
+          "title": "PROCESS",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "pipe1",
+        "type": "pipe",
+        "x": 150,
+        "y": 172,
+        "w": 142,
+        "h": 40,
+        "label": "",
+        "props": {
+          "shape": "h",
+          "color": "#8a979c",
+          "flowColor": "#3c8dbc",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "a"
+        }
+      },
+      {
+        "id": "pipe2",
+        "type": "pipe",
+        "x": 250,
+        "y": 188,
+        "w": 50,
+        "h": 82,
+        "label": "",
+        "props": {
+          "shape": "v",
+          "color": "#8a979c",
+          "flowColor": "#3c8dbc",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "a"
+        }
+      },
+      {
+        "id": "pipe3",
+        "type": "pipe",
+        "x": 358,
+        "y": 172,
+        "w": 142,
+        "h": 40,
+        "label": "",
+        "props": {
+          "shape": "h",
+          "color": "#8a979c",
+          "flowColor": "#e6a700",
+          "reverse": true
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "b"
+        }
+      },
+      {
+        "id": "pipe4",
+        "type": "pipe",
+        "x": 350,
+        "y": 188,
+        "w": 50,
+        "h": 82,
+        "label": "",
+        "props": {
+          "shape": "v",
+          "color": "#8a979c",
+          "flowColor": "#e6a700",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "b"
+        }
+      },
+      {
+        "id": "valve1",
+        "type": "valve",
+        "x": 40,
+        "y": 140,
+        "w": 130,
+        "h": 104,
+        "label": "Ingredient A",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#c0392b"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "a"
+        }
+      },
+      {
+        "id": "valve2",
+        "type": "valve",
+        "x": 480,
+        "y": 140,
+        "w": 130,
+        "h": 104,
+        "label": "Ingredient B",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#c0392b"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "b"
+        }
+      },
+      {
+        "id": "motor1",
+        "type": "motor",
+        "x": 255,
+        "y": 78,
+        "w": 140,
+        "h": 100,
+        "label": "Mixer",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "mix"
+        }
+      },
+      {
+        "id": "pipe5",
+        "type": "pipe",
+        "x": 300,
+        "y": 445,
+        "w": 50,
+        "h": 130,
+        "label": "",
+        "props": {
+          "shape": "v",
+          "color": "#8a979c",
+          "flowColor": "#8a63d2",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "drain"
+        }
+      },
+      {
+        "id": "tank1",
+        "type": "tank",
+        "x": 205,
+        "y": 238,
+        "w": 240,
+        "h": 240,
+        "label": "",
+        "props": {
+          "min": 0,
+          "max": 100,
+          "unit": "L",
+          "decimals": 0,
+          "color": "#8a63d2",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "level"
+        }
+      },
+      {
+        "id": "heater1",
+        "type": "heater",
+        "x": 40,
+        "y": 360,
+        "w": 150,
+        "h": 104,
+        "label": "Heater",
+        "props": {
+          "onColor": "#e8590c",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "heat"
+        }
+      },
+      {
+        "id": "gauge1",
+        "type": "gauge",
+        "x": 456,
+        "y": 320,
+        "w": 160,
+        "h": 160,
+        "label": "",
+        "props": {
+          "min": 0,
+          "max": 100,
+          "unit": "°C",
+          "decimals": 0,
+          "color": "#e8590c",
+          "warn": null,
+          "alarm": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "temp"
+        }
+      },
+      {
+        "id": "valve3",
+        "type": "valve",
+        "x": 260,
+        "y": 566,
+        "w": 130,
+        "h": 100,
+        "label": "Drain",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#c0392b"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "drain"
+        }
+      },
+      {
+        "id": "frame2",
+        "type": "frame",
+        "x": 642,
+        "y": 72,
+        "w": 300,
+        "h": 300,
+        "label": "",
+        "props": {
+          "title": "CONTROLS",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "button1",
+        "type": "button",
+        "x": 660,
+        "y": 108,
+        "w": 126,
+        "h": 70,
+        "label": "START",
+        "props": {
+          "color": "#2f9e5b"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "start",
+          "release": ""
+        }
+      },
+      {
+        "id": "button2",
+        "type": "button",
+        "x": 798,
+        "y": 108,
+        "w": 126,
+        "h": 70,
+        "label": "PAUSE",
+        "props": {
+          "color": "#93600b"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "pause",
+          "release": ""
+        }
+      },
+      {
+        "id": "button3",
+        "type": "button",
+        "x": 660,
+        "y": 190,
+        "w": 264,
+        "h": 60,
+        "label": "Drain now (ends the batch)",
+        "props": {
+          "color": "#c0392b"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "drain",
+          "release": ""
+        }
+      },
+      {
+        "id": "switch1",
+        "type": "switch",
+        "x": 660,
+        "y": 266,
+        "w": 264,
+        "h": 84,
+        "label": "Batch after batch",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "again"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "on": "again 1",
+          "off": "again 0"
+        }
+      },
+      {
+        "id": "frame3",
+        "type": "frame",
+        "x": 954,
+        "y": 72,
+        "w": 306,
+        "h": 300,
+        "label": "",
+        "props": {
+          "title": "RECIPE",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "setpoint1",
+        "type": "setpoint",
+        "x": 972,
+        "y": 104,
+        "w": 270,
+        "h": 78,
+        "label": "Ingredient A",
+        "props": {
+          "min": 5,
+          "max": 50,
+          "unit": "L",
+          "decimals": 0,
+          "step": 5
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "setA"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "payload": "a {value}"
+        }
+      },
+      {
+        "id": "setpoint2",
+        "type": "setpoint",
+        "x": 972,
+        "y": 192,
+        "w": 270,
+        "h": 78,
+        "label": "Ingredient B",
+        "props": {
+          "min": 5,
+          "max": 50,
+          "unit": "L",
+          "decimals": 0,
+          "step": 5
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "setB"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "payload": "b {value}"
+        }
+      },
+      {
+        "id": "setpoint3",
+        "type": "setpoint",
+        "x": 972,
+        "y": 280,
+        "w": 270,
+        "h": 78,
+        "label": "Temperature",
+        "props": {
+          "min": 30,
+          "max": 90,
+          "unit": "°C",
+          "decimals": 0,
+          "step": 5
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "setT"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "payload": "t {value}"
+        }
+      },
+      {
+        "id": "frame4",
+        "type": "frame",
+        "x": 642,
+        "y": 386,
+        "w": 618,
+        "h": 286,
+        "label": "",
+        "props": {
+          "title": "BATCH",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "value1",
+        "type": "value",
+        "x": 660,
+        "y": 420,
+        "w": 220,
+        "h": 72,
+        "label": "Step",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "text"
+        }
+      },
+      {
+        "id": "value2",
+        "type": "value",
+        "x": 892,
+        "y": 420,
+        "w": 170,
+        "h": 72,
+        "label": "Hold, left",
+        "props": {
+          "unit": "s",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "left"
+        }
+      },
+      {
+        "id": "value3",
+        "type": "value",
+        "x": 1074,
+        "y": 420,
+        "w": 170,
+        "h": 72,
+        "label": "Batches done",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "batches"
+        }
+      },
+      {
+        "id": "chart1",
+        "type": "chart",
+        "x": 660,
+        "y": 504,
+        "w": 584,
+        "h": 154,
+        "label": "Temperature",
+        "props": {
+          "span": 180,
+          "min": 0,
+          "max": 100,
+          "unit": "°C",
+          "color": "#e8590c"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "temp"
+        }
+      },
+      {
+        "id": "text2",
+        "type": "text",
+        "x": 24,
+        "y": 690,
+        "w": 1232,
+        "h": 24,
+        "label": "",
+        "props": {
+          "text": "DEMO MACHINE, simulated: nothing real moves. On a real machine the emergency stop must be a hard-wired switch, never a button on a screen.",
+          "size": 13,
+          "color": "#5d6b61",
+          "bold": false,
+          "align": "left"
+        }
+      }
+    ]
+  }
+}
