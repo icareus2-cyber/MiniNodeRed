@@ -7,6 +7,29 @@
     "description": "Supply tank with its pump, filling valve, bottle, capper and belt: start / stop, volume per bottle, good and rejected bottles, bottles per minute. Works at once: leave the broker blank and the machine is simulated. Program for a board: example #72.",
     "device": "filler-1",
     "demo": "bottle-filling-line",
+    "io": {
+      "board": "esp32s3-n16r8",
+      "active": "high",
+      "pins": {
+        "pump.out": 1,
+        "pump.loop": 2,
+        "pump.limit": 4,
+        "valve.out": 5,
+        "valve.loop": 6,
+        "valve.limit": 7,
+        "capper.out": 8,
+        "capper.loop": 9,
+        "capper.limit": 10,
+        "belt.out": 11,
+        "belt.loop": 12,
+        "belt.limit": 13,
+        "start.button": 14,
+        "stop.button": 15,
+        "reset.button": 16,
+        "run.lamp": 17,
+        "low.lamp": 18
+      }
+    },
     "broker": {
       "url": "",
       "username": "",
@@ -27,7 +50,7 @@
         "type": "text",
         "x": 24,
         "y": 14,
-        "w": 800,
+        "w": 500,
         "h": 40,
         "label": "",
         "props": {
@@ -36,6 +59,45 @@
           "color": "#17302a",
           "bold": true,
           "align": "left"
+        }
+      },
+      {
+        "id": "value1",
+        "type": "value",
+        "x": 540,
+        "y": 6,
+        "w": 370,
+        "h": 60,
+        "label": "Alarm",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "alarm"
+        }
+      },
+      {
+        "id": "button1",
+        "type": "button",
+        "x": 922,
+        "y": 12,
+        "w": 106,
+        "h": 50,
+        "label": "RESET",
+        "props": {
+          "color": "#2f6db5"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "reset",
+          "release": ""
         }
       },
       {
@@ -428,7 +490,7 @@
         }
       },
       {
-        "id": "button1",
+        "id": "button2",
         "type": "button",
         "x": 944,
         "y": 108,
@@ -446,7 +508,7 @@
         }
       },
       {
-        "id": "button2",
+        "id": "button3",
         "type": "button",
         "x": 1100,
         "y": 108,
@@ -490,7 +552,7 @@
         }
       },
       {
-        "id": "button3",
+        "id": "button4",
         "type": "button",
         "x": 944,
         "y": 296,
@@ -523,7 +585,7 @@
         }
       },
       {
-        "id": "value1",
+        "id": "value2",
         "type": "value",
         "x": 944,
         "y": 420,
@@ -544,7 +606,7 @@
         }
       },
       {
-        "id": "value2",
+        "id": "value3",
         "type": "value",
         "x": 944,
         "y": 502,
@@ -565,7 +627,7 @@
         }
       },
       {
-        "id": "value3",
+        "id": "value4",
         "type": "value",
         "x": 1100,
         "y": 502,
@@ -586,7 +648,7 @@
         }
       },
       {
-        "id": "value4",
+        "id": "value5",
         "type": "value",
         "x": 944,
         "y": 584,
@@ -615,7 +677,7 @@
         "h": 24,
         "label": "",
         "props": {
-          "text": "DEMO MACHINE, simulated: nothing real moves. On a real machine the emergency stop must be a hard-wired switch, never a button on a screen.",
+          "text": "Without a broker this is a DEMO: nothing real moves. On a real machine the emergency stop must be a hard-wired switch, never a button on a screen.",
           "size": 13,
           "color": "#5d6b61",
           "bold": false,

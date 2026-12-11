@@ -328,6 +328,138 @@ body.run .stage-wrap {
   place-items: start center;
   overflow: hidden;
 }
+/* The machine's I/O pins (machine.js), on the right. */
+body.run.machine:not(.full) .inspector {
+  display: block;
+}
+.io-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.io-tabs button {
+  flex: 1;
+}
+[aria-pressed="true"]#ioPins,
+.io-tabs [aria-pressed="true"] {
+  background: #dcebe1;
+  font-weight: 600;
+}
+.io-sum {
+  font-size: 12px;
+  margin: 0 0 6px;
+}
+.io-sum.warn,
+.io-warn {
+  color: #93600b;
+}
+.io-warn {
+  font-size: 12px;
+  margin: 2px 0 0;
+}
+.io-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.io-chip {
+  min-width: 25px;
+  padding: 1px 4px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  text-align: center;
+  font: 12px ui-monospace, Consolas, monospace;
+}
+.io-chip.good {
+  background: #d7f0df;
+  color: #17643a;
+  border-color: #8fcfa6;
+}
+.io-chip.used {
+  background: #225e3c;
+  color: #fff;
+}
+.io-chip.input {
+  background: #dfeaf7;
+  color: #1f4f86;
+  border-color: #a9c6e6;
+}
+.io-chip.careful {
+  background: #fdf0d2;
+  color: #7a5200;
+  border-color: #e7c877;
+}
+.io-chip.no {
+  background: #f3f0ef;
+  color: #a39a97;
+  text-decoration: line-through;
+}
+.io-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 6px 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+.io-key .io-chip {
+  display: inline-block;
+  min-width: 12px;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  margin-right: 4px;
+  vertical-align: -2px;
+}
+.io-why {
+  font-size: 12px;
+  color: var(--muted);
+}
+.io-card {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+  padding: 8px 10px;
+  margin-bottom: 8px;
+}
+.io-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.io-top b {
+  flex: 1;
+}
+.io-light {
+  font: 11px system-ui, sans-serif;
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: #eef1ef;
+  color: #77837b;
+}
+.io-light.lit {
+  background: #2f9e5b;
+  color: #fff;
+}
+.inspector label.io-pin {
+  display: grid;
+  grid-template-columns: 1fr 112px;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  color: var(--ink);
+}
+.io-pin select.none {
+  border-color: #e7c877;
+  background: #fdf6e4;
+}
+a.button.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: 8px;
+  padding: 6px 11px;
+  text-decoration: none;
+}
 body.full .bar {
   display: none;
 }

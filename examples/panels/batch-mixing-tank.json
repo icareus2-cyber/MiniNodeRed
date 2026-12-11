@@ -7,6 +7,31 @@
     "description": "Two ingredients, a mixer, a heater and a drain: start / pause / drain, the recipe (litres and temperature), the step it is in, and the temperature trend. Works at once: leave the broker blank and the machine is simulated. Program for a board: example #73.",
     "device": "mixer-1",
     "demo": "batch-mixing-tank",
+    "io": {
+      "board": "esp32s3-n16r8",
+      "active": "high",
+      "pins": {
+        "a.out": 1,
+        "a.loop": 2,
+        "a.limit": 4,
+        "b.out": 5,
+        "b.loop": 6,
+        "b.limit": 7,
+        "mixer.out": 8,
+        "mixer.loop": 9,
+        "mixer.limit": 10,
+        "heater.out": 11,
+        "heater.loop": 12,
+        "heater.limit": 13,
+        "drain.out": 14,
+        "drain.loop": 15,
+        "drain.limit": 16,
+        "start.button": 17,
+        "stop.button": 18,
+        "reset.button": 21,
+        "run.lamp": 38
+      }
+    },
     "broker": {
       "url": "",
       "username": "",
@@ -27,7 +52,7 @@
         "type": "text",
         "x": 24,
         "y": 14,
-        "w": 800,
+        "w": 500,
         "h": 40,
         "label": "",
         "props": {
@@ -36,6 +61,45 @@
           "color": "#17302a",
           "bold": true,
           "align": "left"
+        }
+      },
+      {
+        "id": "value1",
+        "type": "value",
+        "x": 540,
+        "y": 6,
+        "w": 370,
+        "h": 60,
+        "label": "Alarm",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "alarm"
+        }
+      },
+      {
+        "id": "button1",
+        "type": "button",
+        "x": 922,
+        "y": 12,
+        "w": 106,
+        "h": 50,
+        "label": "RESET",
+        "props": {
+          "color": "#2f6db5"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "reset",
+          "release": ""
         }
       },
       {
@@ -320,7 +384,7 @@
         }
       },
       {
-        "id": "button1",
+        "id": "button2",
         "type": "button",
         "x": 660,
         "y": 108,
@@ -338,7 +402,7 @@
         }
       },
       {
-        "id": "button2",
+        "id": "button3",
         "type": "button",
         "x": 798,
         "y": 108,
@@ -356,7 +420,7 @@
         }
       },
       {
-        "id": "button3",
+        "id": "button4",
         "type": "button",
         "x": 660,
         "y": 190,
@@ -506,7 +570,7 @@
         }
       },
       {
-        "id": "value1",
+        "id": "value2",
         "type": "value",
         "x": 660,
         "y": 420,
@@ -527,7 +591,7 @@
         }
       },
       {
-        "id": "value2",
+        "id": "value3",
         "type": "value",
         "x": 892,
         "y": 420,
@@ -548,7 +612,7 @@
         }
       },
       {
-        "id": "value3",
+        "id": "value4",
         "type": "value",
         "x": 1074,
         "y": 420,
@@ -598,7 +662,7 @@
         "h": 24,
         "label": "",
         "props": {
-          "text": "DEMO MACHINE, simulated: nothing real moves. On a real machine the emergency stop must be a hard-wired switch, never a button on a screen.",
+          "text": "Without a broker this is a DEMO: nothing real moves. On a real machine the emergency stop must be a hard-wired switch, never a button on a screen.",
           "size": 13,
           "color": "#5d6b61",
           "bold": false,

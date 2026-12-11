@@ -2,7 +2,7 @@
 // them live. Widgets (widgets.js) draw themselves; this file places them, edits them,
 // saves panels (/api/control-panels) and follows the board values the server streams
 // (/api/control-panels/<id>/live). Using a widget posts /send: the server publishes.
-/* global Widgets, api */
+/* global Widgets, Machine, api */
 const $ = (id) => document.getElementById(id);
 const W = Widgets;
 const SNAP = 10;
@@ -500,6 +500,7 @@ function render() {
   if (!p) {
     $("empty").replaceChildren(emptyCard());
     $("inspector").replaceChildren();
+    Machine.frame();
     document.title = "Microflow · Control panel";
     return;
   }
@@ -518,8 +519,8 @@ function render() {
   }
   for (const w of p.widgets) parts.push(widgetEl(w));
   stage.replaceChildren(...parts);
+  inspector(); // (first: it may take some of the stage's width)
   fit();
-  inspector();
 }
 function widgetEl(w) {
   const t = W.TYPES[w.type];
@@ -540,6 +541,7 @@ function widgetEl(w) {
 }
 // Redraws the widgets that read a topic (not a slider being dragged or a field being typed in).
 function refresh(topic) {
+  Machine.live(topic);
   if (!state.panel) return;
   // A board value arrived: toggles waiting for it are done.
   for (const w of state.panel.widgets)
@@ -857,6 +859,11 @@ function liveText(w) {
 function inspector() {
   const box = $("inspector");
   const p = state.panel;
+  // A widget just chosen: its properties, not the machine's I/O pins (machine.js).
+  if (state.selected && state.selected !== inspector.last) Machine.tab = "props";
+  inspector.last = state.selected;
+  Machine.frame();
+  if (Machine.shown()) return Machine.draw(box);
   if (!p || state.mode !== "edit") return box.replaceChildren();
   const w = p.widgets.find((x) => x.id === state.selected);
   if (!w) {
@@ -1013,6 +1020,8 @@ async function start() {
   $("newPanel").onclick = attempt(newPanel);
   $("savePanel").onclick = attempt(save);
   $("settings").onclick = attempt(settings);
+  $("pinDiagram").onclick = attempt(() => Machine.diagram());
+  $("ioPins").onclick = () => Machine.toggle();
   $("morePanel").onclick = attempt(more);
   $("modeEdit").onclick = () => setMode("edit");
   $("modeRun").onclick = () => setMode("run");

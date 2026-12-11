@@ -1,5 +1,5 @@
 {
-  "description": "A bottling machine: the belt brings a bottle, a valve fills it to the volume you set, the capper closes it and a check sorts out the bad ones. The supply tank refills by itself. Made for Microflow's 🎛 Control panels: there, ＋ New → “Bottle filling line”. With the panel's broker left blank the machine runs by itself on the Microflow server, with no board. To run it on a board instead, upload this flow (WiFi and an MQTT broker in the Device panel) and give the panel the same broker and Device ID. It publishes microflow/<device>/machine/state (JSON, retained) and takes commands on microflow/<device>/machine/cmd/set. Nothing is wired: the machine is simulated in the program, so it is safe to try. For a real machine, replace the simulation in the C/C++ node by your inputs and outputs (pin nodes).",
+  "description": "A bottling machine: the belt brings a bottle, a valve fills it to the volume you set, the capper closes it and a check sorts out the bad ones. The supply tank refills by itself. Made for Microflow's 🎛 Control panels: there, ＋ New → “Bottle filling line”. With the panel's broker left blank the machine runs by itself on the Microflow server, with no board. To run it on a board instead, upload this flow (WiFi and an MQTT broker in the Device panel) and give the panel the same broker and Device ID. It publishes microflow/<device>/machine/state (JSON, retained) and takes commands on microflow/<device>/machine/cmd/set. Every device has an output, a loopback input (a contact to GND that closes when it really is on) and a condition input (a contact to GND that closes at its limit position); buttons and lamps have a pin too. The pins here are for an ESP32-S3 development kit: choose the board and the pins on the right of the control panel (I/O pins) and make the program there. A device whose loopback does not answer within 1 second, or that does not reach its limit in time, stops the machine with an alarm until RESET. Temperatures, levels and progress on the panel are calculated, not measured. With nothing wired the first start ends in that alarm. Not an emergency stop: that must be a hard-wired switch that cuts the power.",
   "flow": {
     "name": "Bottle filling line",
     "mqtt": true,
@@ -24,11 +24,11 @@
         "x": 330,
         "y": 140,
         "config": {
-          "vars": "unsigned long mcTick = 0; // last step of the simulation\nunsigned long mcSent = 0; // last state sent\nint mcPhase = 0; // 0 belt moves, 1 filling, 2 capping\nbool mcOn = false, mcAuto = true, mcPump = false, mcLow = false;\nint mcMl = 500; // how much goes into a bottle\nfloat mcBottle = 0; // ml in the bottle now\nfloat mcTank = 80; // supply tank, %\nfloat mcTime = 0; // seconds left in this phase\nlong mcGood = 0, mcBad = 0;\nfloat mcSince = 0, mcCycle = 0;\nvoid mcStep(float dt) {\n  // The supply pump: on by itself below 25 % and off above 90 %.\n  if (mcAuto) {\n    if (mcTank < 25) mcPump = true;\n    if (mcTank > 90) mcPump = false;\n  }\n  if (mcTank >= 100) mcPump = false;\n  if (mcPump) mcTank = min(100.0f, mcTank + dt * 6);\n  mcLow = mcTank < 5;\n  if (!mcOn) return;\n  mcSince += dt;\n  if (mcPhase == 1) {\n    if (mcLow) return; // waits for the tank\n    float pour = min(dt * 250.0f, mcMl - mcBottle);\n    mcBottle += pour;\n    mcTank = max(0.0f, mcTank - pour * 0.01f);\n    if (mcBottle >= mcMl - 1) {\n      mcPhase = 2;\n      mcTime = 0.9;\n    }\n    return;\n  }\n  mcTime -= dt;\n  if (mcTime > 0) return;\n  if (mcPhase == 0) mcPhase = 1;\n  else {\n    if (random(100) < 4) mcBad++;\n    else mcGood++;\n    mcCycle = mcSince;\n    mcSince = 0;\n    mcBottle = 0;\n    mcPhase = 0;\n    mcTime = 1.4;\n  }\n}\nString mcState() {\n  Json j;\n  j.add(\"on\", mcOn ? 1 : 0).add(\"text\", !mcOn ? \"STOPPED\" : mcPhase == 0 ? \"BELT MOVES\" : mcPhase == 2 ? \"CAPPING\" : mcLow ? \"TANK EMPTY\" : \"FILLING\");\n  j.add(\"belt\", mcOn && mcPhase == 0 ? 1 : 0).add(\"fill\", mcOn && mcPhase == 1 && !mcLow ? 1 : 0).add(\"cap\", mcOn && mcPhase == 2 ? 1 : 0);\n  j.add(\"bottle\", (int)mcBottle).add(\"ml\", mcMl).add(\"tank\", mcTank, 1).add(\"pump\", mcPump ? 1 : 0).add(\"auto\", mcAuto ? 1 : 0).add(\"low\", mcLow ? 1 : 0);\n  j.add(\"good\", mcGood).add(\"bad\", mcBad).add(\"bpm\", mcCycle > 0 ? 60 / mcCycle : 0.0f, 1);\n  return j;\n}",
+          "vars": "unsigned long mcTick = 0; // last step of the simulation\nunsigned long mcSent = 0; // last state sent\n// ── The devices: an output, a loopback and a condition (limit) input each ──\nconst int DV_N = 4;\nconst String DV_NAME[] = {\"Supply pump\", \"Filling valve\", \"Capper\", \"Bottle belt\"};\nconst float DV_MAX[] = {60, 30, 15, 15}; // longest time to the limit, seconds (0 = any)\nconst bool DV_HOME[] = {false, false, true, true}; // the limit must open between two moves\n// [I/O pins, made by the control panel]\nconst bool DV_LOOP[] = {true, true, true, true}; // has a loopback pin\nconst bool DV_LIMIT[] = {true, true, true, true}; // has a condition pin\n// [end of I/O pins]\nbool dvWant[] = {false, false, false, false}; // switched on by the program\nbool dvLoopIn[] = {false, false, false, false}; // loopback contact closed: it really is on\nbool dvLimIn[] = {false, false, false, false}; // condition contact closed: at its limit\nbool dvOpen[] = {true, true, true, true};\nbool dvSim[] = {false, false, false, false}; // the limit, where it is simulated (no pin)\nfloat dvOn[] = {0, 0, 0, 0}; // seconds it has been on\nfloat dvBad[] = {0, 0, 0, 0}; // seconds output and loopback differ\nint dvShown[] = {-1, -1, -1, -1, -1, -1}; // what the output pins show\nint dvKey[] = {0, 0, 0, 0}; // level of each button\nString dvFault = \"none\";\nString dvSent = \"\";\nunsigned long dvSentAt = 0;\n// On, and its loopback says so.\nbool dvOk(int k) {\n  if (!dvWant[k] || dvFault != \"none\") return false;\n  return DV_LOOP[k] ? dvLoopIn[k] : dvOn[k] >= 0.2;\n}\n// Has it reached its limit? sim: what the simulation says, for a device without a pin.\nbool dvLimit(int k, bool sim) {\n  dvSim[k] = sim;\n  if (!dvOk(k)) return false;\n  if (!DV_LIMIT[k]) return sim;\n  return dvLimIn[k] && (dvOpen[k] || !DV_HOME[k]);\n}\n// May it start (back from its limit)?\nbool dvFree(int k) {\n  return !DV_LIMIT[k] || !DV_HOME[k] || !dvLimIn[k];\n}\n// A button to GND: pressed = it was open (1) and is now closed (0).\nbool dvPressed(int k, int level) {\n  bool down = level == 0 && dvKey[k] == 1;\n  dvKey[k] = level;\n  return down;\n}\n// ── The machine ──\nint mcPhase = 0; // 0 belt moves, 1 filling, 2 capping\nbool mcOn = false, mcAuto = true, mcPump = false, mcLow = false;\nint mcMl = 500; // how much goes into a bottle\nfloat mcBottle = 0; // ml in the bottle now\nfloat mcTank = 80; // supply tank, %\nfloat mcTime = 0; // seconds left in this phase\nlong mcGood = 0, mcBad = 0;\nfloat mcSince = 0, mcCycle = 0;\nvoid mcStep(float dt) {\n  // The supply pump: on by itself below 25 % and off above 90 %.\n  if (mcAuto && mcOn) {\n    if (mcTank < 25) mcPump = true;\n    if (mcTank > 90) mcPump = false;\n  }\n  if (mcPump && dvLimit(0, mcTank >= 100)) {\n    mcPump = false;\n    mcTank = 100;\n  }\n  if (mcPump && dvOk(0)) mcTank = min(100.0f, mcTank + dt * 6);\n  mcLow = mcTank < 5;\n  if (!mcOn) return;\n  mcSince += dt;\n  if (mcPhase == 1) {\n    if (mcLow) return; // waits for the tank\n    float pour = dvOk(1) ? min(dt * 250.0f, mcMl - mcBottle) : 0.0f;\n    mcBottle += pour;\n    mcTank = max(0.0f, mcTank - pour * 0.01f);\n    if (dvLimit(1, mcBottle >= mcMl - 1)) {\n      mcPhase = 2;\n      mcTime = 0.9;\n    }\n    return;\n  }\n  int k = mcPhase == 0 ? 3 : 2; // the belt or the capper\n  if (!dvOk(k)) return;\n  mcTime -= dt;\n  if (!dvLimit(k, mcTime <= 0)) return;\n  if (mcPhase == 0) mcPhase = 1;\n  else {\n    if (random(100) < 4) mcBad++;\n    else mcGood++;\n    mcCycle = mcSince;\n    mcSince = 0;\n    mcBottle = 0;\n    mcPhase = 0;\n    mcTime = 1.4;\n  }\n}\nvoid mcWants() {\n  dvWant[0] = mcPump;\n  dvWant[1] = mcOn && mcPhase == 1 && !mcLow;\n  dvWant[2] = mcOn && mcPhase == 2;\n  dvWant[3] = mcOn && mcPhase == 0;\n}\nvoid mcHalt() {\n  mcOn = false;\n  mcPump = false;\n}\nbool mcLamp(int i) { return i == 0 ? mcOn : mcLow; }\nString mcState() {\n  Json j;\n  j.add(\"alarm\", dvFault).add(\"on\", mcOn ? 1 : 0).add(\"text\", dvFault != \"none\" ? \"ALARM\" : !mcOn ? \"STOPPED\" : mcPhase == 0 ? \"BELT MOVES\" : mcPhase == 2 ? \"CAPPING\" : mcLow ? \"TANK EMPTY\" : \"FILLING\");\n  j.add(\"belt\", mcOn && mcPhase == 0 ? 1 : 0).add(\"fill\", mcOn && mcPhase == 1 && !mcLow ? 1 : 0).add(\"cap\", mcOn && mcPhase == 2 ? 1 : 0);\n  j.add(\"bottle\", (int)mcBottle).add(\"ml\", mcMl).add(\"tank\", mcTank, 1).add(\"pump\", mcPump ? 1 : 0).add(\"auto\", mcAuto ? 1 : 0).add(\"low\", mcLow ? 1 : 0);\n  j.add(\"good\", mcGood).add(\"bad\", mcBad).add(\"bpm\", mcCycle > 0 ? 60 / mcCycle : 0.0f, 1);\n  return j;\n}\nvoid mcDo(String what, float num) {\n  if (what == \"start\") mcOn = true;\n  else if (what == \"stop\") {\n    mcOn = false;\n    mcPump = false;\n  } else if (what == \"ml\") {\n    mcMl = constrain((int)num, 100, 1000);\n  } else if (what == \"auto\") mcAuto = num > 0;\n  else if (what == \"pump\") {\n    mcPump = num > 0;\n    mcAuto = false;\n  } else if (what == \"zero\") {\n    mcGood = 0;\n    mcBad = 0;\n  }\n}\n// Checks every device: loopback and time to the limit. A fault switches all of them off.\nvoid dvStep(float dt) {\n  for (int k = 0; k < DV_N; k++) {\n    if (dvFault != \"none\") dvWant[k] = false;\n    if (!dvLimIn[k]) dvOpen[k] = true;\n    else if (!dvWant[k]) dvOpen[k] = false;\n    if (dvWant[k]) dvOn[k] += dt;\n    else dvOn[k] = 0;\n    if (DV_LOOP[k] && dvLoopIn[k] != dvWant[k]) dvBad[k] += dt;\n    else dvBad[k] = 0;\n    if (dvFault != \"none\") continue;\n    if (dvBad[k] > 1) dvFault = String(dvWant[k] ? \"NO LOOPBACK: \" : \"STILL ON: \") + DV_NAME[k];\n    else if (dvWant[k] && DV_LIMIT[k] && DV_MAX[k] > 0 && dvOn[k] > DV_MAX[k]) dvFault = String(\"NOT AT LIMIT: \") + DV_NAME[k];\n  }\n  if (dvFault == \"none\") return;\n  mcHalt();\n  for (int k = 0; k < DV_N; k++) dvWant[k] = false;\n}\n// For the control panel's I/O list: one digit for each device (on, loopback, limit).\nString dvState() {\n  String on = \"\", loopback = \"\", limit = \"\";\n  for (int k = 0; k < DV_N; k++) {\n    on += dvWant[k] ? \"1\" : \"0\";\n    loopback += (DV_LOOP[k] ? dvLoopIn[k] : dvOn[k] >= 0.2) ? \"1\" : \"0\";\n    limit += (DV_LIMIT[k] ? dvLimIn[k] : dvSim[k]) ? \"1\" : \"0\";\n  }\n  Json j;\n  j.add(\"on\", on).add(\"loop\", loopback).add(\"limit\", limit);\n  return j;\n}\nvoid mcCommand(String what, float num) {\n  mcSent = 0; // the new state goes out at once\n  if (what == \"reset\") dvFault = \"none\";\n  if (dvFault != \"none\") return; // first RESET\n  mcDo(what, num);\n}",
           "setup": "",
-          "message": "// Commands from the control panel: microflow/<device>/machine/cmd/set\nString v = value;\nv.trim();\nv.toLowerCase();\nint sp = v.indexOf(' ');\nString what = sp < 0 ? v : v.substring(0, sp);\nfloat num = sp < 0 ? 0 : v.substring(sp + 1).toFloat();\nif (what == \"start\") mcOn = true;\nelse if (what == \"stop\") mcOn = false;\nelse if (what == \"ml\") {\n  mcMl = constrain((int)num, 100, 1000);\n} else if (what == \"auto\") mcAuto = num > 0;\nelse if (what == \"pump\") {\n  mcPump = num > 0;\n  mcAuto = false;\n} else if (what == \"zero\") {\n  mcGood = 0;\n  mcBad = 0;\n}\nmcSent = millis();\nsend(mcState());",
-          "loop": "unsigned long now = millis();\nif (now - mcTick >= 100) {\n  float dt = min(0.5f, (now - mcTick) / 1000.0f);\n  mcTick = now;\n  mcStep(dt);\n}\n// The machine's state for the control panel, twice a second.\nif (now - mcSent >= 500) {\n  mcSent = now;\n  send(mcState());\n}",
-          "error": ""
+          "message": "if (from == \"CMD\") {\n  // A command from the control panel: microflow/<device>/machine/cmd/set\n  String v = value;\n  v.trim();\n  v.toLowerCase();\n  int sp = v.indexOf(' ');\n  mcCommand(sp < 0 ? v : v.substring(0, sp), sp < 0 ? 0 : v.substring(sp + 1).toFloat());\n}\n// [I/O pins, made by the control panel]\nelse if (from == \"D1LOOP\") dvLoopIn[0] = value.toInt() == 0;\nelse if (from == \"D1LIMIT\") dvLimIn[0] = value.toInt() == 0;\nelse if (from == \"D2LOOP\") dvLoopIn[1] = value.toInt() == 0;\nelse if (from == \"D2LIMIT\") dvLimIn[1] = value.toInt() == 0;\nelse if (from == \"D3LOOP\") dvLoopIn[2] = value.toInt() == 0;\nelse if (from == \"D3LIMIT\") dvLimIn[2] = value.toInt() == 0;\nelse if (from == \"D4LOOP\") dvLoopIn[3] = value.toInt() == 0;\nelse if (from == \"D4LIMIT\") dvLimIn[3] = value.toInt() == 0;\nelse if (from == \"KEY1\") {\n  if (dvPressed(0, value.toInt())) mcCommand(\"start\", 0);\n}\nelse if (from == \"KEY2\") {\n  if (dvPressed(1, value.toInt())) mcCommand(\"stop\", 0);\n}\nelse if (from == \"KEY3\") {\n  if (dvPressed(2, value.toInt())) mcCommand(\"reset\", 0);\n}\n// [end of I/O pins]",
+          "loop": "unsigned long now = millis();\nif (now - mcTick >= 100) {\n  float dt = min(0.5f, (now - mcTick) / 1000.0f);\n  mcTick = now;\n  mcStep(dt);\n  mcWants();\n  dvStep(dt);\n}\n// The machine's state for the control panel, twice a second.\nif (now - mcSent >= 500) {\n  mcSent = now;\n  STATE = mcState();\n}\nString io = dvState();\nif (io != dvSent || now - dvSentAt >= 5000) {\n  dvSent = io;\n  dvSentAt = now;\n  DEVIO = io;\n}\n// [I/O pins, made by the control panel]\nif (dvShown[0] != (dvWant[0] ? 1 : 0)) {\n  dvShown[0] = dvWant[0] ? 1 : 0;\n  D1OUT = dvShown[0];\n}\nif (dvShown[1] != (dvWant[1] ? 1 : 0)) {\n  dvShown[1] = dvWant[1] ? 1 : 0;\n  D2OUT = dvShown[1];\n}\nif (dvShown[2] != (dvWant[2] ? 1 : 0)) {\n  dvShown[2] = dvWant[2] ? 1 : 0;\n  D3OUT = dvShown[2];\n}\nif (dvShown[3] != (dvWant[3] ? 1 : 0)) {\n  dvShown[3] = dvWant[3] ? 1 : 0;\n  D4OUT = dvShown[3];\n}\nif (dvShown[4] != (mcLamp(0) ? 1 : 0)) {\n  dvShown[4] = mcLamp(0) ? 1 : 0;\n  LAMP1 = dvShown[4];\n}\nif (dvShown[5] != (mcLamp(1) ? 1 : 0)) {\n  dvShown[5] = mcLamp(1) ? 1 : 0;\n  LAMP2 = dvShown[5];\n}\n// [end of I/O pins]",
+          "error": "// No network or broker: nobody can stop the machine from the panel, so it stops itself.\nif (errorText == \"WiFiLost\" || errorText == \"MqttLost\") dvFault = \"CONNECTION LOST\";"
         }
       },
       {
@@ -43,6 +43,285 @@
           "topic": "microflow/{{device}}/machine/state",
           "retain": "yes"
         }
+      },
+      {
+        "id": "devio",
+        "type": "mqtt-out",
+        "label": "Device inputs and outputs",
+        "name": "DEVIO",
+        "x": 600,
+        "y": 30,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "microflow/{{device}}/machine/io",
+          "retain": "yes"
+        }
+      },
+      {
+        "id": "d1out",
+        "type": "pin-out",
+        "label": "Supply pump (GPIO 1)",
+        "name": "D1OUT",
+        "x": 600,
+        "y": 260,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 1,
+          "mode": "level",
+          "part": "d1out"
+        }
+      },
+      {
+        "id": "d1loop",
+        "type": "pin-in",
+        "label": "Supply pump: loopback (GPIO 2)",
+        "name": "D1LOOP",
+        "x": 60,
+        "y": 260,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 2,
+          "mode": "change",
+          "startup": "level",
+          "part": "d1loop"
+        }
+      },
+      {
+        "id": "d1limit",
+        "type": "pin-in",
+        "label": "Supply pump: condition (GPIO 4)",
+        "name": "D1LIMIT",
+        "x": 60,
+        "y": 370,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 4,
+          "mode": "change",
+          "startup": "level",
+          "part": "d1limit"
+        }
+      },
+      {
+        "id": "d2out",
+        "type": "pin-out",
+        "label": "Filling valve (GPIO 5)",
+        "name": "D2OUT",
+        "x": 600,
+        "y": 370,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 5,
+          "mode": "level",
+          "part": "d2out"
+        }
+      },
+      {
+        "id": "d2loop",
+        "type": "pin-in",
+        "label": "Filling valve: loopback (GPIO 6)",
+        "name": "D2LOOP",
+        "x": 60,
+        "y": 480,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 6,
+          "mode": "change",
+          "startup": "level",
+          "part": "d2loop"
+        }
+      },
+      {
+        "id": "d2limit",
+        "type": "pin-in",
+        "label": "Filling valve: condition (GPIO 7)",
+        "name": "D2LIMIT",
+        "x": 60,
+        "y": 590,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 7,
+          "mode": "change",
+          "startup": "level",
+          "part": "d2limit"
+        }
+      },
+      {
+        "id": "d3out",
+        "type": "pin-out",
+        "label": "Capper (GPIO 8)",
+        "name": "D3OUT",
+        "x": 600,
+        "y": 480,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 8,
+          "mode": "level",
+          "part": "d3out"
+        }
+      },
+      {
+        "id": "d3loop",
+        "type": "pin-in",
+        "label": "Capper: loopback (GPIO 9)",
+        "name": "D3LOOP",
+        "x": 60,
+        "y": 700,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 9,
+          "mode": "change",
+          "startup": "level",
+          "part": "d3loop"
+        }
+      },
+      {
+        "id": "d3limit",
+        "type": "pin-in",
+        "label": "Capper: condition (GPIO 10)",
+        "name": "D3LIMIT",
+        "x": 60,
+        "y": 810,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 10,
+          "mode": "change",
+          "startup": "level",
+          "part": "d3limit"
+        }
+      },
+      {
+        "id": "d4out",
+        "type": "pin-out",
+        "label": "Bottle belt (GPIO 11)",
+        "name": "D4OUT",
+        "x": 600,
+        "y": 590,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 11,
+          "mode": "level",
+          "part": "d4out"
+        }
+      },
+      {
+        "id": "d4loop",
+        "type": "pin-in",
+        "label": "Bottle belt: loopback (GPIO 12)",
+        "name": "D4LOOP",
+        "x": 60,
+        "y": 920,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 12,
+          "mode": "change",
+          "startup": "level",
+          "part": "d4loop"
+        }
+      },
+      {
+        "id": "d4limit",
+        "type": "pin-in",
+        "label": "Bottle belt: condition (GPIO 13)",
+        "name": "D4LIMIT",
+        "x": 60,
+        "y": 1030,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 13,
+          "mode": "change",
+          "startup": "level",
+          "part": "d4limit"
+        }
+      },
+      {
+        "id": "key1",
+        "type": "pin-in",
+        "label": "START button (GPIO 14)",
+        "name": "KEY1",
+        "x": 60,
+        "y": 1140,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 14,
+          "mode": "change",
+          "startup": "level",
+          "part": "key1"
+        }
+      },
+      {
+        "id": "key2",
+        "type": "pin-in",
+        "label": "STOP button (GPIO 15)",
+        "name": "KEY2",
+        "x": 60,
+        "y": 1250,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 15,
+          "mode": "change",
+          "startup": "level",
+          "part": "key2"
+        }
+      },
+      {
+        "id": "key3",
+        "type": "pin-in",
+        "label": "RESET button (GPIO 16)",
+        "name": "KEY3",
+        "x": 60,
+        "y": 1360,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 16,
+          "mode": "change",
+          "startup": "level",
+          "part": "key3"
+        }
+      },
+      {
+        "id": "lamp1",
+        "type": "pin-out",
+        "label": "Running lamp (GPIO 17)",
+        "name": "LAMP1",
+        "x": 600,
+        "y": 700,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 17,
+          "mode": "level",
+          "part": "lamp1"
+        }
+      },
+      {
+        "id": "lamp2",
+        "type": "pin-out",
+        "label": "Tank empty lamp (GPIO 18)",
+        "name": "LAMP2",
+        "x": 600,
+        "y": 810,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 18,
+          "mode": "level",
+          "part": "lamp2"
+        }
       }
     ],
     "edges": [
@@ -53,8 +332,281 @@
       {
         "from": "machine",
         "to": "state"
+      },
+      {
+        "from": "machine",
+        "to": "devio"
+      },
+      {
+        "from": "machine",
+        "to": "d1out"
+      },
+      {
+        "from": "d1loop",
+        "to": "machine"
+      },
+      {
+        "from": "d1limit",
+        "to": "machine"
+      },
+      {
+        "from": "machine",
+        "to": "d2out"
+      },
+      {
+        "from": "d2loop",
+        "to": "machine"
+      },
+      {
+        "from": "d2limit",
+        "to": "machine"
+      },
+      {
+        "from": "machine",
+        "to": "d3out"
+      },
+      {
+        "from": "d3loop",
+        "to": "machine"
+      },
+      {
+        "from": "d3limit",
+        "to": "machine"
+      },
+      {
+        "from": "machine",
+        "to": "d4out"
+      },
+      {
+        "from": "d4loop",
+        "to": "machine"
+      },
+      {
+        "from": "d4limit",
+        "to": "machine"
+      },
+      {
+        "from": "key1",
+        "to": "machine"
+      },
+      {
+        "from": "key2",
+        "to": "machine"
+      },
+      {
+        "from": "key3",
+        "to": "machine"
+      },
+      {
+        "from": "machine",
+        "to": "lamp1"
+      },
+      {
+        "from": "machine",
+        "to": "lamp2"
       }
-    ]
+    ],
+    "parts": [
+      {
+        "id": "d1out",
+        "name": "Supply pump",
+        "type": "gpio-out",
+        "pins": {
+          "pin": 1
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "d1loop",
+        "name": "Supply pump: loopback",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 2
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "d1limit",
+        "name": "Supply pump: condition",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 4
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "d2out",
+        "name": "Filling valve",
+        "type": "gpio-out",
+        "pins": {
+          "pin": 5
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "d2loop",
+        "name": "Filling valve: loopback",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 6
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "d2limit",
+        "name": "Filling valve: condition",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 7
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "d3out",
+        "name": "Capper",
+        "type": "gpio-out",
+        "pins": {
+          "pin": 8
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "d3loop",
+        "name": "Capper: loopback",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 9
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "d3limit",
+        "name": "Capper: condition",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 10
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "d4out",
+        "name": "Bottle belt",
+        "type": "gpio-out",
+        "pins": {
+          "pin": 11
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "d4loop",
+        "name": "Bottle belt: loopback",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 12
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "d4limit",
+        "name": "Bottle belt: condition",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 13
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "key1",
+        "name": "START button",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 14
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "key2",
+        "name": "STOP button",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 15
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "key3",
+        "name": "RESET button",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 16
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "lamp1",
+        "name": "Running lamp",
+        "type": "gpio-out",
+        "pins": {
+          "pin": 17
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "lamp2",
+        "name": "Tank empty lamp",
+        "type": "gpio-out",
+        "pins": {
+          "pin": 18
+        },
+        "config": {
+          "active": "high"
+        }
+      }
+    ],
+    "board": "esp32s3-n16r8"
   },
   "tests": []
 }

@@ -66,10 +66,10 @@ test("defaults fill missing fields, code may be emptied, old pins are dropped", 
   assert.throws(
     () =>
       validate({
-        nodes: [arduino("a", { loop: "x".repeat(4001) })],
+        nodes: [arduino("a", { loop: "x".repeat(10001) })],
         edges: [],
       }),
-    /limited to 4000/,
+    /limited to 10000/,
   );
 });
 test("hardware access is refused, with the node to use instead", () => {

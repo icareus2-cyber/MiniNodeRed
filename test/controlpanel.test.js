@@ -8,6 +8,7 @@ const mqtt = require("mqtt");
 const { Aedes } = require("aedes");
 process.env.DB_PATH = ":memory:";
 const { app, db, stop, store } = require("../server");
+const machineIo = require("../lib/machineio");
 const cp = require("../lib/controlpanel");
 const W = require("../public/control/widgets");
 const { openStore } = require("../lib/store");
@@ -238,13 +239,14 @@ test("machine panels: tried without a board, their example runs simulated", asyn
     await Promise.all(
       list.map(async ({ name, panel, product }) => {
         assert.equal(require("../examples/numbers.json")[name], product);
-        let got = null, n = 0;
+        let got = null, io = null, n = 0;
         const status = [];
         const leave = hub.watch(name, panel, (e) => {
           if (e.kind !== "value") return;
           if (e.topic.endsWith("/status")) return status.push(e.payload);
           // (a board's MQTT packet holds 512 bytes, topic included)
           assert.ok(Buffer.byteLength(e.payload) < 420, name);
+          if (e.topic.endsWith("/machine/io")) return (io = JSON.parse(e.payload));
           got = JSON.parse(e.payload);
           n++;
         });
@@ -257,6 +259,8 @@ test("machine panels: tried without a board, their example runs simulated", asyn
         const start = panel.widgets.find((w) => w.write?.press === "start");
         await hub.send(name, panel, start.id, { down: true });
         await waitFor(() => got.text !== before);
+        await waitFor(() => io?.on.includes("1")); // a device is on (the I/O list)
+        assert.equal(io.on.length, machineIo.MACHINES[name].devices.length);
         const was = n;
         await waitFor(() => n > was + 1, 4000);
         leave();
@@ -264,6 +268,68 @@ test("machine panels: tried without a board, their example runs simulated", asyn
     );
   } finally {
     hub.stop();
+  }
+});
+
+test("machine panels: I/O pins are checked, and every board gets a program", () => {
+  const { validate, analyze } = require("../lib/flow");
+  for (const name of Object.keys(machineIo.MACHINES)) {
+    const { flow } = require(`../examples/${name}.json`);
+    // The example has the default pins: ESP32-S3 development kit, every component wired.
+    const io = machineIo.defaultIo(name);
+    assert.equal(io.board, "esp32s3-n16r8");
+    assert.equal(flow.board, "esp32s3-n16r8");
+    assert.ok(Object.values(io.pins).every(Number.isInteger), name);
+    assert.deepEqual(machineIo.applyIo(name, flow, io), flow);
+    assert.deepEqual(cp.checkPanel({ ...panelOf([]), demo: name }).io, io);
+    for (const b of machineIo.boards()) {
+      const out = machineIo.checkIo(name, machineIo.defaultIo(name, b.id));
+      assert.deepEqual(analyze(validate(machineIo.applyIo(name, flow, out)), b.id).errors, [], `${name} ${b.id}`);
+    }
+  }
+  const io = (pins, board) => machineIo.checkIo("bottle-filling-line", { board, pins });
+  assert.throws(() => io({ "pump.out": 4, "pump.loop": 4 }), /used twice/);
+  assert.throws(() => io({ "pump.out": 35 }), /PSRAM/);
+  assert.throws(() => io({ "pump.out": 34 }, "esp32"), /input only/);
+  assert.throws(() => io({}, "nope"), /cannot run/);
+  assert.equal(io({ "pump.loop": 34 }, "esp32").pins["pump.loop"], 34);
+  assert.equal(cp.checkPanel(panelOf([])).io, undefined);
+});
+
+test("machine program: the limit ends a move, a missing loopback stops everything", async () => {
+  const { createBus } = require("../lib/localbus");
+  const { FlowRuntime } = require("../lib/runtime");
+  const bus = createBus(), pins = {}, machine = {};
+  const rt = new FlowRuntime((kind, text, data) => kind === "gpio" && (pins[data.pin] = Number(data.value)), { connect: bus.connect });
+  const client = bus.connect("mqtt://x");
+  client.on("connect", () => client.subscribe(["microflow/dev1/machine/state"]));
+  client.on("message", (t, buf) => Object.assign(machine, JSON.parse(buf)));
+  try {
+    rt.start({ flow: require("../examples/auto-loader-unloader.json").flow, mode: "host", deviceId: "dev1", broker: { url: "mqtt://simulated" } });
+    const { pins: p } = machineIo.defaultIo("auto-loader-unloader");
+    const input = (node, closed) => rt.run(node, closed ? "0" : "1");
+    await waitFor(() => machine.text === "STOPPED");
+    input("key1", false);
+    input("key1", true);
+    await waitFor(() => pins[p["loader.out"]] === 1);
+    input("d1loop", true);
+    await waitFor(() => machine.text === "RUNNING");
+    input("d1limit", true); // the pusher reached the end
+    await waitFor(() => pins[p["loader.out"]] === 0 && pins[p["belt1.out"]] === 1);
+    input("d1loop", false);
+    // Conveyor 1 is switched on but never confirms it.
+    await waitFor(() => machine.alarm === "NO LOOPBACK: Conveyor 1", 4000);
+    await waitFor(() => machine.text === "ALARM" && pins[p["belt1.out"]] === 0 && pins[p["red.lamp"]] === 1);
+    input("key1", false);
+    input("key1", true);
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(machine.text, "ALARM"); // only RESET ends it
+    input("key3", false);
+    input("key3", true);
+    await waitFor(() => machine.text === "STOPPED" && machine.alarm === "none");
+  } finally {
+    rt.stop();
+    client.end(true);
   }
 });
 

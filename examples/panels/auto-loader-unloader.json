@@ -7,6 +7,33 @@
     "description": "Two magazines, conveyors and a process machine: start / stop / reset, speed, tower light, counters, cycle time, and a jam to practise with. Works at once: leave the broker blank and the machine is simulated. Program for a board: example #70.",
     "device": "loader-1",
     "demo": "auto-loader-unloader",
+    "io": {
+      "board": "esp32s3-n16r8",
+      "active": "high",
+      "pins": {
+        "loader.out": 1,
+        "loader.loop": 2,
+        "loader.limit": 4,
+        "belt1.out": 5,
+        "belt1.loop": 6,
+        "belt1.limit": 7,
+        "machine.out": 8,
+        "machine.loop": 9,
+        "machine.limit": 10,
+        "belt2.out": 11,
+        "belt2.loop": 12,
+        "belt2.limit": 13,
+        "unloader.out": 14,
+        "unloader.loop": 15,
+        "unloader.limit": 16,
+        "start.button": 17,
+        "stop.button": 18,
+        "reset.button": 21,
+        "red.lamp": 38,
+        "yellow.lamp": 39,
+        "green.lamp": 40
+      }
+    },
     "broker": {
       "url": "",
       "username": "",
@@ -804,7 +831,7 @@
         "h": 24,
         "label": "",
         "props": {
-          "text": "DEMO MACHINE, simulated: nothing real moves. On a real machine the emergency stop must be a hard-wired switch, never a button on a screen.",
+          "text": "Without a broker this is a DEMO: nothing real moves. On a real machine the emergency stop must be a hard-wired switch, never a button on a screen.",
           "size": 13,
           "color": "#5d6b61",
           "bold": false,

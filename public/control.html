@@ -24,6 +24,8 @@
       <span id="dirty" class="dirty" hidden>unsaved</span>
       <span class="grow"></span>
       <span id="link" class="link-state" title="The panel's connection to its MQTT broker">no panel</span>
+      <button id="ioPins" hidden title="The board and the pins of the machine, on the right">🔌 I/O pins</button>
+      <button id="pinDiagram" hidden title="A drawing of the board with every connection, to wire the machine or print">🗺 Pin diagram</button>
       <button id="settings" title="Panel settings: name, Device ID, broker, size, background">⚙ Panel settings</button>
       <button id="fullscreen" title="Full screen (Esc to leave)">⛶</button>
       <button id="morePanel" title="More: duplicate, export, import, delete">⋯</button>
@@ -34,13 +36,17 @@
         <div id="stage" class="stage"></div>
         <div id="empty" class="empty" hidden></div>
       </section>
-      <aside id="inspector" class="inspector" aria-label="Properties"></aside>
+      <aside class="inspector" aria-label="Properties">
+        <div id="ioTabs" class="io-tabs"></div>
+        <div id="inspector"></div>
+      </aside>
     </main>
     <div id="toast" class="toast" role="status" hidden></div>
     <dialog id="dialog"><form method="dialog" id="dialogForm"></form></dialog>
     <input id="fileInput" type="file" hidden />
     <script src="/api.js"></script>
     <script src="/control/widgets.js"></script>
+    <script src="/control/machine.js"></script>
     <script src="/control/control.js"></script>
   </body>
 </html>

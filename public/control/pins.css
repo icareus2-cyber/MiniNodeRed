@@ -1,0 +1,212 @@
+/* The pin diagram of a machine panel (pins.js). */
+:root {
+  --ink: #17302a;
+  --muted: #5d6a60;
+  --line: #ccd6cf;
+  --out: #d9480f;
+  --loop: #1864ab;
+  --limit: #7b2fbf;
+  --button: #0b7285;
+  --lamp: #a36a00;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ink);
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  background: #e7ece8;
+}
+button,
+.button {
+  font: inherit;
+  color: inherit;
+  text-decoration: none;
+  border: 1px solid var(--line);
+  background: #fff;
+  border-radius: 8px;
+  padding: 6px 11px;
+  cursor: pointer;
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  background: #fbfcfb;
+  border-bottom: 1px solid var(--line);
+}
+.title {
+  flex: 1;
+  min-width: 200px;
+}
+h1 {
+  font-size: 18px;
+  margin: 0;
+}
+#sub,
+.help {
+  color: var(--muted);
+  font-size: 13px;
+}
+.live {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: #eef1ef;
+  color: var(--muted);
+}
+.live.ok {
+  background: #d7f0df;
+  color: #17643a;
+}
+main {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 14px;
+}
+section {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px 18px;
+  margin-bottom: 14px;
+  overflow-x: auto;
+}
+h2 {
+  font-size: 15px;
+  margin: 0 0 8px;
+}
+svg {
+  display: block;
+  width: 100%;
+  min-width: 860px;
+  height: auto;
+  font-family: inherit;
+}
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-size: 13px;
+}
+.key i {
+  display: inline-block;
+  width: 22px;
+  height: 4px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: 3px;
+  background: var(--c);
+}
+.warn {
+  color: #93600b;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 640px;
+}
+th,
+td {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid #e6ece8;
+}
+th {
+  font-size: 12px;
+  color: var(--muted);
+}
+td b {
+  font-family: ui-monospace, Consolas, monospace;
+}
+.none {
+  color: #93600b;
+}
+/* Drawing: --c is the colour of the connection. */
+.out {
+  --c: var(--out);
+}
+.loop {
+  --c: var(--loop);
+}
+.limit {
+  --c: var(--limit);
+}
+.button-in {
+  --c: var(--button);
+}
+.lamp {
+  --c: var(--lamp);
+}
+.gnd {
+  --c: #343a40;
+}
+.wire {
+  stroke: var(--c);
+  stroke-width: 2.5;
+  fill: none;
+}
+.box {
+  fill: #fff;
+  stroke: var(--c);
+  stroke-width: 1.5;
+}
+.tag {
+  fill: var(--c);
+}
+.tagtext {
+  fill: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.dot {
+  fill: #dfe5e1;
+  stroke: #9aa79f;
+}
+.lit .dot {
+  fill: #2fbf5b;
+  stroke: #17643a;
+}
+.lit .box {
+  fill: #e8f8ee;
+}
+.lit .wire {
+  stroke-width: 5;
+}
+@page {
+  size: A4;
+  margin: 10mm;
+}
+@media print {
+  body {
+    background: #fff;
+  }
+  .bar .button,
+  #print,
+  .live {
+    display: none;
+  }
+  main {
+    padding: 0;
+  }
+  section {
+    border: 0;
+    padding: 4px 0;
+    overflow: visible;
+    break-inside: avoid;
+  }
+  svg,
+  table {
+    min-width: 0;
+  }
+  * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}

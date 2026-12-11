@@ -371,6 +371,7 @@ app.get("/api/events", (req, res) => {
 // none (lib/auth.js answers them 403). A page watches a panel over Server-Sent Events
 // and uses its widgets through /send: the server publishes what the saved panel says.
 const panelHub = new controlPanel.PanelHub();
+const machineIo = require("./lib/machineio");
 const PANEL_TEMPLATES = path.join(__dirname, "examples", "panels");
 const panelOrThrow = (req) => found(store.getPanel(req.params.id, req.user), "Control panel");
 app.get("/api/control-panels", (req, res) => res.json(store.listPanels(req.user)));
@@ -379,6 +380,16 @@ app.get(
   route(() =>
     controlPanel.templates(PANEL_TEMPLATES).map((t) => ({ ...t, panel: controlPanel.publicPanel(t.panel) })),
   ),
+);
+// A machine panel's devices, the boards it can run on, and a board's pins.
+app.get(
+  "/api/control-panels/machine/:machine",
+  route((req) => {
+    const m = found(Object.hasOwn(machineIo.MACHINES, req.params.machine) && machineIo.MACHINES[req.params.machine], "Machine");
+    const boards = machineIo.boards();
+    const board = boards.some((b) => b.id === req.query.board) ? req.query.board : machineIo.DEFAULT_BOARD;
+    return { ...m, roles: machineIo.ROLES, boards, board, pins: machineIo.boardPins(board), defaults: machineIo.defaultPins(req.params.machine, board) };
+  }),
 );
 app.get("/api/control-panels/:id", route((req) => controlPanel.publicPanel(panelOrThrow(req))));
 app.post(
@@ -400,6 +411,14 @@ app.delete(
     panelHub.changed(req.params.id, null);
     phoneHub.changed(req.params.id, null);
     return { ok };
+  }),
+);
+// The program for the panel's board, with its I/O pins, saved as a new flow.
+app.post(
+  "/api/control-panels/:id/program",
+  route((req) => {
+    const saved = store.saveFlow(upgradeForSave(controlPanel.machineProgram(panelOrThrow(req))), req.user);
+    return { id: saved.id };
   }),
 );
 app.get("/api/control-panels/:id/live", (req, res, next) => {

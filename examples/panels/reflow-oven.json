@@ -7,6 +7,34 @@
     "description": "Four heated zones with gauges, heaters and set temperatures, conveyor, cooling fan, ready lamp, board counter and a temperature trend. Works at once: leave the broker blank and the oven is simulated. Program for a board: example #71.",
     "device": "oven-1",
     "demo": "reflow-oven",
+    "io": {
+      "board": "esp32s3-n16r8",
+      "active": "high",
+      "pins": {
+        "heat1.out": 1,
+        "heat1.loop": 2,
+        "heat1.limit": 4,
+        "heat2.out": 5,
+        "heat2.loop": 6,
+        "heat2.limit": 7,
+        "heat3.out": 8,
+        "heat3.loop": 9,
+        "heat3.limit": 10,
+        "heat4.out": 11,
+        "heat4.loop": 12,
+        "heat4.limit": 13,
+        "belt.out": 14,
+        "belt.loop": 15,
+        "belt.limit": 16,
+        "fan.out": 17,
+        "fan.loop": 18,
+        "fan.limit": 21,
+        "start.button": 38,
+        "stop.button": 39,
+        "reset.button": 40,
+        "ready.lamp": 41
+      }
+    },
     "broker": {
       "url": "",
       "username": "",
@@ -27,7 +55,7 @@
         "type": "text",
         "x": 24,
         "y": 14,
-        "w": 800,
+        "w": 500,
         "h": 40,
         "label": "",
         "props": {
@@ -36,6 +64,45 @@
           "color": "#17302a",
           "bold": true,
           "align": "left"
+        }
+      },
+      {
+        "id": "value1",
+        "type": "value",
+        "x": 540,
+        "y": 6,
+        "w": 370,
+        "h": 60,
+        "label": "Alarm",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "alarm"
+        }
+      },
+      {
+        "id": "button1",
+        "type": "button",
+        "x": 922,
+        "y": 12,
+        "w": 106,
+        "h": 50,
+        "label": "RESET",
+        "props": {
+          "color": "#2f6db5"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "reset",
+          "release": ""
         }
       },
       {
@@ -110,7 +177,7 @@
         }
       },
       {
-        "id": "value1",
+        "id": "value2",
         "type": "value",
         "x": 208,
         "y": 194,
@@ -227,7 +294,7 @@
         }
       },
       {
-        "id": "value2",
+        "id": "value3",
         "type": "value",
         "x": 521,
         "y": 194,
@@ -344,7 +411,7 @@
         }
       },
       {
-        "id": "value3",
+        "id": "value4",
         "type": "value",
         "x": 834,
         "y": 194,
@@ -461,7 +528,7 @@
         }
       },
       {
-        "id": "value4",
+        "id": "value5",
         "type": "value",
         "x": 1147,
         "y": 194,
@@ -537,7 +604,7 @@
         }
       },
       {
-        "id": "button1",
+        "id": "button2",
         "type": "button",
         "x": 40,
         "y": 458,
@@ -555,7 +622,7 @@
         }
       },
       {
-        "id": "button2",
+        "id": "button3",
         "type": "button",
         "x": 196,
         "y": 458,
@@ -573,7 +640,7 @@
         }
       },
       {
-        "id": "button3",
+        "id": "button4",
         "type": "button",
         "x": 352,
         "y": 458,
@@ -672,7 +739,7 @@
         }
       },
       {
-        "id": "value5",
+        "id": "value6",
         "type": "value",
         "x": 540,
         "y": 458,
@@ -713,7 +780,7 @@
         }
       },
       {
-        "id": "value6",
+        "id": "value7",
         "type": "value",
         "x": 678,
         "y": 532,
@@ -804,7 +871,7 @@
         "h": 24,
         "label": "",
         "props": {
-          "text": "DEMO MACHINE, simulated: nothing real moves. On a real machine the emergency stop must be a hard-wired switch, never a button on a screen.",
+          "text": "Without a broker this is a DEMO: nothing real moves. On a real machine the emergency stop must be a hard-wired switch, never a button on a screen.",
           "size": 13,
           "color": "#5d6b61",
           "bold": false,
