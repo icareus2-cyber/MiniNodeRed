@@ -559,8 +559,8 @@ const readExample = (name) => {
   if (!fs.existsSync(file)) throw notFound("Example");
   return JSON.parse(fs.readFileSync(file, "utf8"));
 };
-// One board in two memory sizes (freenove-s3cam and freenove-s3cam-n16r8).
-const sameBoard = (a, b) => a.replace(/-n16r8$/, "") === b.replace(/-n16r8$/, "");
+// One board in several memory sizes (freenove-s3cam and freenove-s3cam-n16r8).
+const sameBoard = (a, b) => (boards[a]?.variantOf || a) === (boards[b]?.variantOf || b);
 function exampleProblem(flow, board) {
   if (!boards[board]) return null;
   // Several chips: each chip has its board; listed for those boards.

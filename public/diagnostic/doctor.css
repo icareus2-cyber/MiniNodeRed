@@ -36,7 +36,7 @@ html { scroll-padding-top: calc(var(--top, 0px) + 8px); scrollbar-gutter: stable
 .bar { display: flex; align-items: center; gap: 12px; padding: 9px 16px; background: #fbfcfb; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .brand { display: flex; align-items: center; gap: 9px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 17px; }
 .brand b { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 7px; background: #193d32; color: #c3e7aa; }
-.link { padding: 4px 11px; border-radius: 99px; background: #e3e8e4; color: var(--muted); font-size: 13.5px; }
+.link { max-width: 60vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 11px; border-radius: 99px; background: #e3e8e4; color: var(--muted); font-size: 13.5px; }
 .link.on { background: #dcf1e2; color: var(--pass); font-weight: 600; }
 .connect { display: flex; flex-wrap: wrap; gap: 8px 22px; padding: 10px 16px; background: #fbfcfb; border-bottom: 1px solid var(--line); }
 .way { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
@@ -74,6 +74,7 @@ main { max-width: 1180px; margin: 0 auto; padding: 16px; }
 .card label > input, .card label > select { display: block; width: 100%; margin-top: 3px; }
 .card .inline label { flex: 1; min-width: 90px; }
 .form { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+@media (min-width: 560px) { .form .two { grid-column: span 2; } }
 .form .wide { grid-column: 1 / -1; margin: 0; }
 .why { color: var(--warn) !important; min-height: 1.4em; margin: 4px 0 0; }
 .broker-line { justify-content: space-between; flex-wrap: nowrap; font-size: 14px; margin: 0 0 8px; }
@@ -95,7 +96,18 @@ main { max-width: 1180px; margin: 0 auto; padding: 16px; }
 .tip .button:hover { border-color: #8a6a1f; }
 .check { display: inline-flex; gap: 6px; align-items: center; }
 .pinwrap { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
-.pinwrap .card { position: sticky; top: calc(var(--top, 0px) + 12px); }
+.pinside { position: sticky; top: calc(var(--top, 0px) + 8px); }
+.pinwrap .row { margin: 0 0 4px; }
+.pinwrap > div:first-child > .row button { padding: 5px 9px; font-size: 14px; }
+.pinside .card .row { margin: 5px 0; }
+/* The whole board fits the screen below the top bar. */
+@media screen and (min-width: 861px) {
+  body[data-tab="pins"] main { padding-block: 6px; }
+  body[data-tab="pins"] #board svg { max-height: max(330px, calc(100vh - var(--top, 130px) - var(--tools, 38px) - 22px)); }
+  .pinside { max-height: calc(100vh - var(--top, 130px) - 12px); overflow-y: auto; }
+  .pinside .card { padding: 10px 14px; }
+  .pinside .card p { margin-bottom: 4px; }
+}
 #board svg { display: block; width: 100%; max-height: 78vh; margin: 0 auto; }
 svg .pcb { fill: #1f4f3a; stroke: #143628; stroke-width: 2; }
 svg .shield { fill: #b9bec0; stroke: #8d9396; }
@@ -112,6 +124,7 @@ svg .onpcb { fill: #d7e7dc; font-size: 10px; }
 .pin.low .dot { fill: #34423b; }
 .pin.high .dot { fill: #35c55b; }
 .pin.out .dot { stroke: #e48a2c; stroke-width: 4; }
+.pin.chg .hit { fill: #ffd84d99; }
 .pin.strap .lab { fill: #93600b; }
 .pin.no { cursor: default; }
 .pin.no .dot { fill: #7e8a84; stroke: #66736b; }
@@ -123,6 +136,7 @@ svg .onpcb { fill: #d7e7dc; font-size: 10px; }
 .legend .high { background: #35c55b; }
 .legend .low { background: #34423b; }
 .legend .out { border: 3.5px solid #e48a2c; }
+.legend .chg { background: #ffd84d; }
 .legend .strap { background: #e6c98d; }
 .legend .no { background: #7e8a84; }
 .big-level { font: 700 26px ui-monospace, Consolas, monospace; }

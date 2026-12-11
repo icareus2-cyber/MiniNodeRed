@@ -13,7 +13,7 @@ const form = { board: "esp32s3", ssid: "net", password: "pw", brokerUrl: "mqtt:/
 const make = (f = form, opts) => build(validate(core.flow(f.board)), core.settings(f, opts));
 
 test("the Doctor's flow is valid and needs no pins", () => {
-  for (const board of ["esp32s3", "freenove-s3cam", "freenove-s3cam-n16r8"])
+  for (const board of ["esp32s3", "freenove-s3cam", "freenove-s3cam-n16r8", "esp32s3-eth"])
     assert.deepEqual(analyze(validate(core.flow(board)), board).errors, []);
 });
 test("one program takes updates over USB, WiFi and MQTT", () => {
@@ -43,6 +43,7 @@ test("every listed test and speed test is in the firmware", () => {
   const { source } = make();
   for (const t of core.TESTS) assert.match(source, new RegExp(`\\{ "${t.id}", "[^"]+", mfDr\\w+ \\}`));
   for (const s of core.SPEEDS) assert.match(source, new RegExp(`id == "${s.id}"`));
+  assert.match(source, /v == "flash"/);
   assert.doesNotMatch(source, /undefined|\[object/);
 });
 test("USB, serial, flash and boot pins are left alone", () => {
@@ -52,6 +53,8 @@ test("USB, serial, flash and boot pins are left alone", () => {
     for (const p of [0, 3, 45, 46]) assert.ok(all.includes(p) && !safe.includes(p), `${board} GPIO ${p}`);
     for (const p of [1, 4, 21, 48]) assert.ok(safe.includes(p), `${board} GPIO ${p}`);
   }
+  // The ESP32-S3-ETH's own Ethernet chip (9-14) and card (4-7).
+  for (const p of [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]) assert.ok(!doctorfw.pins("esp32s3-eth", { psram: "auto" }).all.includes(p), `GPIO ${p}`);
   assert.ok(doctorfw.pins("esp32s3", { psram: "none" }).safe.includes(35));
 });
 test("the PSRAM choice sets the board option; other boards are refused", () => {
@@ -90,6 +93,20 @@ test("what stops an update is said before it starts", () => {
   assert.match(core.updateProblem("mqtt", { ssid: "n", brokerUrl: "mqtt://localhost" }), /Broker URL/);
   assert.equal(core.updateProblem("mqtt", { ssid: "n", brokerUrl: "mqtt://b.c", targetId: "x" }), "");
   assert.match(core.updateProblem("mqtt", { brokerUrl: "mqtt://b.c" }), /WiFi/);
+});
+test("flows with one name: the newest in the list, the older with their dates", () => {
+  const at = (m) => new Date(2026, 11, 1, 10, m).toISOString();
+  const { newest, older } = core.programs([
+    { id: "a", name: "Blink", updated: at(1), mine: true },
+    { id: "b", name: "blink ", updated: at(9), mine: true },
+    { id: "c", name: "Fan", updated: at(5), mine: true },
+    { id: "d", name: "Blink", updated: at(1), mine: true },
+    { id: "e", name: "Blink", updated: at(2), mine: false, owner: "Ann" },
+  ]);
+  assert.deepEqual(newest.map((x) => [x.id, x.label]), [["b", "blink"], ["c", "Fan"], ["e", "Blink (Ann)"]]);
+  assert.deepEqual(older.map((x) => x.id).sort(), ["a", "d"]);
+  assert.match(older[0].label, /^Blink · saved .*2026/);
+  assert.notEqual(older[0].label, older[1].label);
 });
 test("the page is reached from the editor", () => {
   assert.match(read("server.js"), /app\.get\(\["\/diagnostic", "\/doctor"\]/);

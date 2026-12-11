@@ -102,7 +102,7 @@ test("a different chip stops the upload and names the boards that fit", async ()
   await assert.rejects(
     check("esp32s3", "Chip type:  ESP32-C3 (QFN32) (revision v0.4)"),
     (e) => {
-      assert.match(e.message, /The board on COM5 is an ESP32-C3, but the Device panel is set to ESP32-S3 · Dev Module \(ESP32-S3\)/);
+      assert.match(e.message, /The board on COM5 is an ESP32-C3, but the Device panel is set to ESP32-S3 · Dev Module \(other, no PSRAM\) \(ESP32-S3\)/);
       assert.match(e.message, /ESP32-C3 · SuperMini/);
       assert.match(e.message, /Nothing was compiled or uploaded/);
       assert.equal(e.chip, "ESP32-C3");

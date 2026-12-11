@@ -118,6 +118,31 @@ const DoctorCore = (() => {
     if (net.st === 4) return `WiFi ${net.ssid}: the router refused (check the password)`;
     return net.ssid ? `WiFi ${net.ssid}: not connected (check the name and password)` : "WiFi not connected";
   }
+  // The saved flows for the Program menu, newest first. Several can have one name: the
+  // newest stays in the list, the others go to "older" with their dates.
+  function programs(flows) {
+    const when = (f) => (Number.isNaN(Date.parse(f.updated)) && !Number(f.updated) ? 0 : new Date(f.updated).getTime());
+    const list = [...flows].sort((a, b) => when(b) - when(a));
+    const name = (f) => (String(f.name || "").trim() || "Unnamed flow") + (f.mine === false && f.owner ? ` (${f.owner})` : "");
+    const newest = [];
+    const older = [];
+    const seen = new Set();
+    const labels = new Set();
+    for (const f of list) {
+      const key = name(f).toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        newest.push({ id: f.id, label: name(f) });
+        continue;
+      }
+      const date = when(f) ? new Date(when(f)).toLocaleString([], { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "no date";
+      let label = `${name(f)} · saved ${date}`;
+      for (let k = 2, base = label; labels.has(label); k++) label = `${base} (${k})`; // saved in the same minute
+      labels.add(label);
+      older.push({ id: f.id, label });
+    }
+    return { newest, older };
+  }
   // Collects text from a link and gives whole lines, without the terminal's "» ".
   function lineReader(onLine) {
     let rest = "";
@@ -159,6 +184,6 @@ const DoctorCore = (() => {
       ? { ...n, state: "warn", text: `PASS with ${n.warn} warning${n.warn > 1 ? "s" : ""}` }
       : { ...n, state: "pass", text: "PASS: every automatic test passed" };
   }
-  return { TESTS, SPEEDS, DEVICE_ID, BLE_NAME, RESULT, flow, brokerHost, brokerKind, settings, updateProblem, wifiText, lineReader, parse, answers, verdict };
+  return { TESTS, SPEEDS, DEVICE_ID, BLE_NAME, RESULT, flow, brokerHost, brokerKind, settings, updateProblem, wifiText, programs, lineReader, parse, answers, verdict };
 })();
 if (typeof module !== "undefined") module.exports = DoctorCore;

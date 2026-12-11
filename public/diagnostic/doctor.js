@@ -81,8 +81,22 @@ function chooseBroker(kind) {
 }
 let saved = {}; // the editor's broker host and port, which this page has no fields for
 const broker = () => ({ url: $("f-brokerUrl").value.trim(), username: $("f-username").value, password: $("f-mqttPassword").value });
+// The top bar while there is no link: why the last try failed, or the board that waits.
+const USB_KEY = "microflow.doctorUsb"; // the port this tab opened: found again after a refresh
+let whyNot = "";
+function drawUnlinked() {
+  if (Links.state.link) return;
+  const port = ports.find((p) => p.vendorId && p.path === $("port").value);
+  $("link").textContent = whyNot ? "not connected: " + whyNot : port ? `board found on ${port.path} · press Connect` : "not connected · no board on USB";
+  $("link").title = whyNot;
+}
 Links.state.onChange = (link, info) => {
-  $("link").textContent = link ? `connected · ${link.name}` : "not connected";
+  whyNot = "";
+  if (link) {
+    $("link").textContent = `connected · ${link.name}`;
+    $("link").title = "";
+    if (link.kind === "usb") sessionStorage.setItem(USB_KEY, link.name.slice(4));
+  } else drawUnlinked();
   $("link").classList.toggle("on", !!link);
   $("disconnect").hidden = !link;
   $("connect").hidden = !!link;
@@ -90,10 +104,18 @@ Links.state.onChange = (link, info) => {
     // Another board: its results start from nothing.
     if (found.info && found.info.mac !== info.mac) Object.assign(found, { auto: {}, hand: {}, speed: {} });
     found.info = info;
+    const type = knownBoard().board || info.board;
+    if (!boardPicked && boards.some((b) => b.id === type)) {
+      $("f-board").value = type;
+      saveForm();
+    }
     found.via = link.name;
     pinSets = null;
   }
   levels = null;
+  volts = new Map();
+  changed = new Map();
+  modes = new Map();
   drawAll();
 };
 async function readNet() {
@@ -107,9 +129,11 @@ async function readNet() {
 // A board that just started needs some seconds to join the WiFi.
 async function waitIp(ms = 30000) {
   const link = Links.state.link;
-  for (const end = Date.now() + ms; found.net?.ssid && !found.net.ip && Links.state.link === link && link && Date.now() < end; ) {
+  let end = Date.now() + ms;
+  while (found.net?.ssid && !found.net.ip && Links.state.link === link && link && Date.now() < end) {
     await sleep(2000);
-    if (Links.idle() && Links.state.link === link) await readNet();
+    if (running) end += 2000; // not during the tests (it would slow the speed test): later
+    else if (Links.state.link === link) await readNet();
   }
   drawTests();
   drawReport();
@@ -126,17 +150,23 @@ const connecting = (button, make) =>
   (button.onclick = attempt(async () => {
     if (uploading) throw Error("An update is running.");
     button.disabled = true;
+    whyNot = "";
     $("link").textContent = "connecting…";
     try {
       await Links.open(make);
       await afterConnect();
+    } catch (e) {
+      if (!Links.state.link && e.name !== "NotFoundError") whyNot = e.detail || e.message;
+      throw e;
     } finally {
       button.disabled = false;
-      if (!Links.state.link) $("link").textContent = "not connected";
+      drawUnlinked();
     }
   }));
 connecting($("goUsb"), () => {
-  if (!$("port").value) throw Error("No USB port: plug the board in and press ↻.");
+  const port = ports.find((p) => p.path === $("port").value);
+  // COM1 and the like are the PC's own ports: no board there.
+  if (!port?.vendorId) throw Error("No board found on USB. Plug it in with a data cable; its port then appears here.");
   return Links.usb($("port").value);
 });
 connecting($("goMqtt"), () => {
@@ -146,6 +176,7 @@ connecting($("goMqtt"), () => {
 connecting($("goBle"), () => Links.ble());
 $("disconnect").onclick = attempt(async () => {
   if ([...modes.values()].some((m) => m !== ".")) await ask("doctor free").catch(() => {});
+  sessionStorage.removeItem(USB_KEY);
   await Links.close();
 });
 async function loadPorts() {
@@ -156,10 +187,33 @@ async function loadPorts() {
     if (ports.some((p) => p.path === was)) $(id).value = was;
     else $(id).value = (ports.find((p) => p.vendorId) || ports[0])?.path || "";
   }
+  drawUnlinked();
   drawUpdate();
 }
 $("ports").onclick = attempt(loadPorts);
-$("port").onchange = () => (($("f-serialPort").value = $("port").value), drawUpdate());
+// Each board has its own port: the list follows boards being plugged in and out.
+let looking = false;
+setInterval(async () => {
+  if (looking || uploading || Links.state.link || document.hidden || $("goUsb").disabled) return;
+  looking = true;
+  try {
+    const list = await api("serial/ports");
+    if (uploading || Links.state.link || $("goUsb").disabled) return;
+    const key = (l) => l.map((p) => p.path).sort().join();
+    if (key(list) === key(ports)) return;
+    const added = list.find((p) => p.vendorId && !ports.some((q) => q.path === p.path));
+    whyNot = "";
+    await loadPorts();
+    if (added && ports.some((p) => p.path === added.path)) $("port").value = $("f-serialPort").value = added.path;
+    drawUnlinked();
+    drawUpdate();
+  } catch {
+    // the server is restarting: look again later
+  } finally {
+    looking = false;
+  }
+}, 2000);
+$("port").onchange = () => (($("f-serialPort").value = $("port").value), (whyNot = ""), drawUnlinked(), drawUpdate());
 
 // ── Auto test ──
 let running = false;
@@ -253,8 +307,8 @@ function menuCard(id, name, text, build) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function drawMenu() {
-  const all = pinSets?.all || [];
-  const safe = pinSets?.safe || [];
+  const all = ownPins(pinSets?.all);
+  const safe = safePins();
   const spec = boards.find((b) => b.id === $("f-board").value);
   $("menu").replaceChildren(
     menuCard("button", "BOOT button", "Press the BOOT button within 10 seconds.", (row, run) =>
@@ -297,6 +351,8 @@ function drawMenu() {
     menuCard("drive", "All pins, full test", "Every free pin is driven high and low, and short circuits are looked for.", (row, run) =>
       row.append(
         run("Start", async (say) => {
+          if (blockedPins().length) throw Error(`GPIO ${blockedPins().join(", ")} is blocked on this board, and this test drives every pin.`);
+          if (wrongBoard()) throw Error(wrongBoard()); // it would drive pins this board uses itself
           if (!(await confirmBox("All pins, full test", "Unplug EVERYTHING from the board's pins first (wires, sensors, relays, camera). Only the USB cable may stay.\n\nThe test drives the pins and could damage connected parts.", "Nothing is connected"))) return;
           const x = await ask("doctor drive yes", 15000);
           say(x.r, x.d);
@@ -323,6 +379,12 @@ function drawMenu() {
 // ── Pins ──
 let chosen = null;
 let levels = null; // Map pin → "0" | "1"
+let volts = new Map(); // pin → volts, where the chip can measure them
+let changed = new Map(); // pin → when its level or voltage last changed
+let boardDown = false; // the mouse is down on the picture: redrawing would lose the click
+$("board").addEventListener("pointerdown", () => (boardDown = true));
+for (const e of ["pointerup", "pointercancel"]) window.addEventListener(e, () => setTimeout(() => (boardDown = false)));
+const CHANGE_MS = 1500;
 let modes = new Map(); // pin → mode letter
 const SVG = "http://www.w3.org/2000/svg";
 function svg(tag, attrs, text) {
@@ -336,16 +398,16 @@ function drawBoard() {
   const spec = boards.find((b) => b.id === $("f-board").value);
   if (!spec?.look) return;
   const { left, right, name, module } = spec.look;
-  const step = 25;
+  const step = 22;
   const n = Math.max(left.length, right.length);
-  const h = n * step + 120;
+  const h = n * step + 40;
   const root = svg("svg", { viewBox: `0 0 460 ${h}`, role: "group", "aria-label": `Pins of the ${name}` });
   root.append(
     svg("rect", { x: 130, y: 10, width: 200, height: h - 26, rx: 8, class: "pcb" }),
     svg("rect", { x: 170, y: 14, width: 120, height: 26, class: "ant" }),
     svg("rect", { x: 170, y: 40, width: 120, height: 118, rx: 3, class: "shield" }),
     svg("text", { x: 230, y: 96, class: "mid name" }, spec.look.chip),
-    svg("text", { x: 230, y: 114, class: "mid" }, module),
+    svg("text", { x: 230, y: 114, class: "mid" }, module.split(/ \u00b7 /)[0]),
     svg("text", { x: 230, y: 205, class: "mid onpcb" }, name),
   );
   const sockets = spec.look.ports || [{ label: "USB" }];
@@ -356,27 +418,27 @@ function drawBoard() {
   const side = (list, isLeft) =>
     list.forEach((label, i) => {
       const gpio = gpioOf(label);
-      const y = 66 + i * step;
+      const y = 34 + i * step;
       const can = gpio !== null && (pinSets ? pinSets.all.includes(gpio) : true);
       const strap = gpio !== null && spec.strapping?.[gpio] !== undefined;
       const x = isLeft ? 130 : 330;
       const lv = can ? levels?.get(gpio) : undefined;
       const mode = modes.get(gpio) || ".";
-      const g = svg("g", { class: ["pin", can ? "" : "no", strap ? "strap" : "", lv === "1" ? "high" : lv === "0" ? "low" : "", /[hlbP]/.test(mode) ? "out" : "", gpio !== null && gpio === chosen ? "sel" : ""].filter(Boolean).join(" ") });
+      const g = svg("g", { class: ["pin", can ? "" : "no", strap ? "strap" : "", lv === "1" ? "high" : lv === "0" ? "low" : "", /[hlbP]/.test(mode) ? "out" : "", gpio !== null && gpio === chosen ? "sel" : "", can && Date.now() - (changed.get(gpio) || 0) < CHANGE_MS ? "chg" : ""].filter(Boolean).join(" ") });
       const printed = label.split(":")[0];
       const text = gpio === null ? label : printed === String(gpio) ? "GPIO " + gpio : `${printed} (GPIO ${gpio})`;
       const d = isLeft ? -1 : 1;
-      g.append(svg("rect", { x: isLeft ? 2 : 322, y: y - 12, width: 136, height: 24, rx: 5, class: "hit" }), svg("circle", { cx: x, cy: y, r: 7.5, class: "dot" }));
+      g.append(svg("rect", { x: isLeft ? 2 : 322, y: y - 11, width: 136, height: 22, rx: 5, class: "hit" }), svg("circle", { cx: x, cy: y, r: 7.5, class: "dot" }));
       const t = svg("text", { x: x + d * 14, y: y + 4, class: "lab", "text-anchor": isLeft ? "end" : "start" }, text);
       if (lv !== undefined) {
-        const s = svg("tspan", { class: "lv" }, lv === "1" ? " H" : " L");
+        const s = svg("tspan", { class: "lv" }, (lv === "1" ? " H" : " L") + (volts.has(gpio) ? ` ${volts.get(gpio).toFixed(1)} V` : ""));
         t.append(s);
       }
       g.append(t);
       if (can) {
         g.setAttribute("tabindex", "0");
         g.setAttribute("role", "button");
-        g.setAttribute("aria-label", `${text}${lv === undefined ? "" : lv === "1" ? ", high" : ", low"}`);
+        g.setAttribute("aria-label", `${text}${lv === undefined ? "" : lv === "1" ? ", high" : ", low"}${volts.has(gpio) ? `, ${volts.get(gpio).toFixed(1)} volts` : ""}`);
         const pick = () => {
           chosen = gpio;
           drawBoard();
@@ -429,7 +491,7 @@ function drawPin() {
   const lv = levels?.get(chosen);
   card.replaceChildren(
     el("h3", { textContent: "GPIO " + chosen }),
-    el("p", {}, el("span", { className: "big-level", textContent: lv === undefined ? "–" : lv === "1" ? "HIGH" : "LOW" }), " " + (MODE[modes.get(chosen) || "."] || "")),
+    el("p", {}, el("span", { className: "big-level", textContent: lv === undefined ? "–" : lv === "1" ? "HIGH" : "LOW" }), (volts.has(chosen) ? ` ${volts.get(chosen).toFixed(2)} V` : "") + " " + (MODE[modes.get(chosen) || "."] || "")),
     el("p", { className: "out", textContent: pinNote, role: "status" }),
     ...(why ? [el("p", { className: "why", textContent: `Boot pin: ${why}` })] : []),
     ...(note ? [el("p", { textContent: `On this board: ${note}` })] : []),
@@ -439,32 +501,244 @@ function drawPin() {
     el("b", { textContent: "Input" }),
     el("div", { className: "row" }, b("Pull-up", "pullup"), b("Pull-down", "pulldown"), ...(spec.adc.includes(chosen) ? [b("Analog (mV)", "adc")] : [])),
     el("div", { className: "row" }, b("Set free", "free")),
-    el("p", { textContent: "Before driving a pin, be sure that nothing connected to it is an output too." }),
+    el("p", { textContent: "Never connect more than 3.3 V to a pin. Before driving a pin, be sure that nothing connected to it is an output too." }),
   );
 }
 async function readPins() {
   if (!pinSets) pinSets = await ask("doctor pins");
-  const x = await ask("doctor read");
-  levels = new Map(pinSets.all.map((p, i) => [p, x.lv[i]]));
+  const x = await ask("doctor read volts"); // (an older program on the board sends no voltages)
+  const lv = new Map(pinSets.all.map((p, i) => [p, x.lv[i]]));
+  const mv = new Map((x.mv || "").split(",").filter(Boolean).map((s) => [Number(s.split(":")[0]), Number(s.split(":")[1]) / 1000]));
+  for (const [p, v] of lv) if (levels && (levels.get(p) !== v || Math.abs((mv.get(p) ?? 0) - (volts.get(p) ?? mv.get(p) ?? 0)) >= 0.2)) changed.set(p, Date.now());
+  levels = lv;
+  volts = mv;
   modes = new Map(pinSets.all.map((p, i) => [p, x.md[i]]));
-  drawBoard();
+  drawAllButtons();
+  if (!boardDown) drawBoard();
 }
+// The pins the chosen board has on its headers. A program made for another board may
+// know more: pins that this board uses itself (Ethernet chip, SD card).
+const specNow = () => boards.find((b) => b.id === $("f-board").value);
+function ownPins(list) {
+  const look = specNow()?.look;
+  if (!look) return list || [];
+  const has = new Set([...look.left, ...look.right].map(gpioOf));
+  return (list || []).filter((p) => has.has(p));
+}
+// What this browser knows of each board (by its MAC address): the type chosen for it by
+// hand, and the pins that made it restart or disconnect ("Find problem pin").
+let known = {};
+try {
+  known = JSON.parse(localStorage.getItem("microflow.doctorBoards") || "{}");
+} catch {}
+const knownBoard = () => known[found.info?.mac] || {};
+function remember(values) {
+  if (!found.info?.mac) return;
+  known[found.info.mac] = { ...knownBoard(), ...values };
+  try {
+    localStorage.setItem("microflow.doctorBoards", JSON.stringify(known));
+  } catch {}
+}
+const blockedPins = () => knownBoard().blocked || [];
+const safePins = () => ownPins(pinSets?.safe).filter((p) => !blockedPins().includes(p));
+const kinOf = (id) => boards.find((b) => b.id === id)?.variantOf || id;
+function wrongBoard() {
+  if (!Links.state.link || !found.info) return "";
+  const other = found.info.board && kinOf(found.info.board) !== kinOf($("f-board").value);
+  return other || (pinSets && ownPins(pinSets.safe).length < pinSets.safe.length) ? `The program on this board was made for another board type, not ${specNow()?.look?.name || "the chosen one"}. Upload Board Doctor again by USB (Update program).` : "";
+}
+// All on / All off / All inputs: every pin but the boot pins, one after another.
+let allBusy = false;
+function drawAllButtons() {
+  const warn = wrongBoard();
+  if ($("boardWarn").textContent !== warn) $("boardWarn").textContent = warn;
+  $("boardWarn").hidden = !warn;
+  const bad = Links.state.link ? blockedPins() : [];
+  $("blocked").hidden = !bad.length;
+  $("blockedText").textContent = `Blocked, it cut the connection: GPIO ${bad.join(", ")}.`;
+  $("findPin").classList.toggle("primary", finding);
+  for (const id of ["allOn", "allOff", "flashAll", "findPin", "allUp", "allIn", "freeAll"]) $(id).disabled = !Links.state.link || allBusy;
+  // Green: every pin is set that way now (as the board itself reports).
+  for (const [id, mode] of [["allOn", "h"], ["allOff", "l"], ["allUp", "u"], ["allIn", "d"]]) {
+    const on = !!Links.state.link && safePins().length > 0 && safePins().every((p) => modes.get(p) === mode);
+    $(id).classList.toggle("primary", on);
+    $(id).setAttribute("aria-pressed", String(on));
+  }
+  $("flashAll").classList.toggle("primary", flashing);
+}
+async function setAll(mode) {
+  if (!Links.state.link) throw Error("Connect the board first.");
+  await readPins();
+  const pins = safePins();
+  // Asked again unless every pin is already driven by these buttons.
+  const pull = mode.startsWith("pull");
+  if (!pull && pins.some((p) => !/[hl]/.test(modes.get(p))) && !(await confirmBox(mode === "high" ? "All pins on" : "All pins off", `This drives ${pins.length} pins ${mode === "high" ? "HIGH (3.3 V)" : "LOW (0 V)"}. The boot pins are left out.\n\nUnplug the camera, sensors and other parts first: they could be damaged, and relays or motors could start.`, "Drive the pins"))) return;
+  const link = Links.state.link;
+  const held = [];
+  allBusy = true;
+  drawAllButtons();
+  try {
+    for (const [k, p] of pins.entries()) {
+      if (!link || Links.state.link !== link) throw Error(LOST);
+      $("allNote").textContent = `${k + 1} of ${pins.length}…`;
+      const x = await ask(`doctor pin ${p} ${mode}`);
+      if (x.v !== (mode === "high" || mode === "pullup" ? 1 : 0)) held.push(p);
+    }
+    if (pull) $("allNote").textContent = `${pins.length} inputs. ` + (mode === "pullup" ? "Join a pin to GND: it goes LOW." : "Join a pin to 3V3: it goes HIGH.") + (held.length ? ` Already ${mode === "pullup" ? "LOW" : "HIGH"}: GPIO ${held.join(", ")}` : "");
+    else $("allNote").textContent = `${pins.length} pins ${mode === "high" ? "on" : "off"}` + (held.length ? `, but GPIO ${held.join(", ")} did not follow: something holds ${held.length > 1 ? "them" : "it"}` : "");
+  } catch (e) {
+    $("allNote").textContent = "";
+    throw Links.state.link === link ? e : Error(LOST);
+  } finally {
+    allBusy = false;
+    drawAllButtons();
+  }
+  pinNote = "";
+  await readPins();
+  drawPin();
+}
+// Flash all: every pin on and off for some seconds. The board ends it by itself; a board
+// with an older program gets each pin set, and set free at the end.
+const FLASH_S = 5;
+const LOST = "The connection was lost: driving the pins made the board stop or restart. Connect again and press Find problem pin.";
+let finding = false;
+// One pin at a time: high, low, free. The pin at which the board restarts or stops
+// answering is blocked on this board from then on.
+async function findPin() {
+  if (!Links.state.link) throw Error("Connect the board first.");
+  if (wrongBoard()) throw Error(wrongBoard());
+  if (!pinSets) await readPins();
+  const pins = safePins();
+  if (!(await confirmBox("Find the problem pin", `Each of the ${pins.length} pins goes HIGH, then LOW, one after another. The pin that makes the board restart or disconnect is named and blocked.\n\nUnplug the camera, sensors and other parts first: they could be damaged, and relays or motors could start.`, "Start"))) return;
+  const link = Links.state.link;
+  const uptime = async () => (await ask("doctor info")).up;
+  let bad = null;
+  allBusy = finding = true;
+  drawAllButtons();
+  try {
+    await ask("doctor free");
+    let up = await uptime();
+    for (const [k, p] of pins.entries()) {
+      $("allNote").textContent = `Testing GPIO ${p} (${k + 1} of ${pins.length})…`;
+      let gone = false;
+      let error = null;
+      try {
+        await ask(`doctor pin ${p} high`);
+        await sleep(300);
+        await ask(`doctor pin ${p} low`);
+        await sleep(200);
+        await ask(`doctor pin ${p} free`);
+        const now = await uptime();
+        gone = now < up; // it restarted
+        up = now;
+      } catch (e) {
+        error = e;
+      }
+      // One lost answer is not a lost board: ask once more.
+      if (error && Links.state.link === link)
+        try {
+          const now = await uptime();
+          gone = now < up;
+          up = now;
+          await ask(`doctor pin ${p} free`);
+        } catch {
+          gone = true;
+        }
+      if (gone || Links.state.link !== link) {
+        bad = p;
+        break;
+      }
+      await readPins().catch(() => {});
+    }
+  } finally {
+    if (bad !== null) remember({ blocked: [...new Set([...blockedPins(), bad])].sort((a, b) => a - b) });
+    allBusy = finding = false;
+    $("allNote").textContent =
+      bad === null ? `No single pin cuts the connection (${pins.length} tested). All of them together may need more power: try another USB port or a powered hub.` : `GPIO ${bad} cut the connection. It is blocked now.${Links.state.link === link ? "" : " Connect again."} Press Find problem pin again to test the rest.`;
+    drawAllButtons();
+  }
+}
+$("findPin").onclick = attempt(findPin);
+$("unblock").onclick = attempt(async () => {
+  if (!(await confirmBox("Allow the pins again", `GPIO ${blockedPins().join(", ")} cut the connection to this board. Drive them again?`, "Allow"))) return;
+  remember({ blocked: [] });
+  drawAllButtons();
+});
+let flashing = false;
+async function flashAll() {
+  if (!Links.state.link) throw Error("Connect the board first.");
+  if (wrongBoard()) throw Error(wrongBoard()); // it would drive pins this board uses itself
+  if (!pinSets) await readPins();
+  const pins = safePins();
+  if (!(await confirmBox("Flash all pins", `All ${pins.length} pins go HIGH and LOW for ${FLASH_S} seconds, then stop. The boot pins are left out.\n\nUnplug the camera, sensors and other parts first: they could be damaged, and relays or motors could start.`, "Flash the pins"))) return;
+  const link = Links.state.link;
+  let old = false;
+  allBusy = flashing = true;
+  drawAllButtons();
+  try {
+    $("allNote").textContent = "Flashing…";
+    try {
+      if (blockedPins().length) throw Error("unknown doctor command"); // the board's own flash drives them too
+      await ask("doctor flash " + FLASH_S);
+    } catch (e) {
+      if (!/unknown doctor command/.test(e.message)) throw e;
+      old = true;
+      for (const p of pins) await ask(`doctor pin ${p} blink`);
+    }
+    for (const end = Date.now() + FLASH_S * 1000; Date.now() < end && Links.state.link === link; ) {
+      $("allNote").textContent = `Flashing… ${Math.ceil((end - Date.now()) / 1000)} s`;
+      await readPins();
+      await sleep(120);
+    }
+  } catch (e) {
+    throw Links.state.link === link ? e : Error(LOST);
+  } finally {
+    if (old && Links.state.link === link) await ask("doctor free").catch(() => {});
+    allBusy = flashing = false;
+    $("allNote").textContent = "";
+    drawAllButtons();
+  }
+  if (Links.state.link !== link) throw Error(LOST);
+  if (!old) await sleep(300);
+  await readPins();
+  $("allNote").textContent = `${pins.length} pins flashed for ${FLASH_S} seconds.`;
+  pinNote = "";
+  drawPin();
+}
+$("flashAll").onclick = attempt(flashAll);
+$("allOn").onclick = attempt(() => setAll("high"));
+$("allUp").onclick = attempt(() => setAll("pullup"));
+$("allIn").onclick = attempt(() => setAll("pulldown"));
+$("allOff").onclick = attempt(() => setAll("low"));
 $("freeAll").onclick = attempt(async () => {
+  $("allNote").textContent = "";
   await ask("doctor free");
   pinNote = "";
   await readPins();
   drawPin();
 });
+// Is the picture live? Said beside the Live levels box.
+function liveNote(text, on) {
+  if ($("liveNote").textContent !== text) $("liveNote").textContent = text;
+  $("liveNote").classList.toggle("on", !!on);
+}
 (async function liveLoop() {
   for (;;) {
-    await sleep(Links.state.link?.kind === "mqtt" ? 4000 : 1000);
-    if (tab !== "pins" || document.hidden || !$("live").checked || !Links.state.link || !Links.idle() || $("dialog").open) continue;
-    const before = JSON.stringify([levels?.get(chosen), modes.get(chosen)]);
+    await sleep(Links.state.link?.kind === "mqtt" ? 3000 : 300);
+    if (tab !== "pins") continue;
+    if (!Links.state.link) liveNote("board not connected");
+    else if (!$("live").checked) liveNote("stopped");
+    if (document.hidden || !$("live").checked || !Links.state.link || !Links.idle() || allBusy || $("dialog").open) continue;
+    const state = () => JSON.stringify([levels?.get(chosen), modes.get(chosen), volts.get(chosen)?.toFixed(2)]);
+    const before = state();
     try {
       await readPins();
+      liveNote("live", true);
       // (Not while the PWM slider is being moved.)
-      if (before !== JSON.stringify([levels?.get(chosen), modes.get(chosen)]) && !$("pinCard").contains(document.activeElement)) drawPin();
-    } catch {}
+      if (before !== state() && !$("pinCard").contains(document.activeElement)) drawPin();
+    } catch (e) {
+      if (Links.state.link) liveNote("no answer: " + e.message);
+    }
   }
 })();
 
@@ -567,7 +841,10 @@ $("tab-update").addEventListener("input", (e) => {
   saveForm();
   drawUpdate();
 });
+let boardPicked = false; // chosen by hand: a connection does not change it
 $("f-board").addEventListener("change", () => {
+  boardPicked = true;
+  if (Links.state.link) remember({ board: $("f-board").value });
   chosen = null;
   drawAll();
 });
@@ -577,7 +854,15 @@ $("detect").onclick = attempt(async () => {
   try {
     const x = await api("chip/info", { path: $("f-serialPort").value });
     if (!/S3/i.test(x.chip || "")) throw Error(`This is an ${x.chip || "unknown chip"}: Board Doctor is for the ESP32-S3.`);
-    if ($("f-board").value === "esp32s3") $("f-psram").value = !x.psramMB ? "none" : x.psramMB >= 8 ? "opi" : "enabled";
+    // A Dev Module: the version for this memory; other memory, the plain one.
+    const sel = specNow();
+    if (sel && (sel.variantOf || sel.id) === "esp32s3") {
+      const fit = boards.find((b) => b.variantOf === "esp32s3" && b.flashMB === x.flashMB && x.psramMB >= 8);
+      $("f-board").value = fit?.id || "esp32s3";
+      $("f-psram").value = fit ? "auto" : !x.psramMB ? "none" : x.psramMB >= 8 ? "opi" : "enabled";
+      chosen = null;
+      drawAll();
+    }
     saveForm();
     toast(`${x.chip}: ${x.flashMB || "?"} MB flash, ${x.psramMB ? x.psramMB + " MB PSRAM" : "no PSRAM"}.`);
   } finally {
@@ -612,6 +897,8 @@ for (const button of document.querySelectorAll("[data-up]"))
     const label = $("f-board").selectedOptions[0].textContent;
     if (!(await confirmBox("Replace the program?", `“${name}” replaces the program on the board at ${where} (${METHODS[method]}).\nBoard type: ${label}.${id && flow.board && flow.board !== f.board ? `\n\nCareful: this flow was made for another board type (${flow.board}).` : ""}`, "Replace it"))) return;
     if (method === "usb" && !f.ssid.trim() && !(await confirmBox("No WiFi name", "The WiFi name is empty, so the board will have no WiFi and no IP address. Cancel, and enter the WiFi name and password above.", "Upload without WiFi"))) return $("f-ssid").focus();
+    const was = knownBoard().board;
+    if (method === "usb" && was && kinOf(was) !== kinOf(f.board) && !(await confirmBox("Another board type?", `The last board connected (${found.info.mac}) is a ${boards.find((b) => b.id === was)?.label || was}, as you chose for it, but this upload is for ${label}.\n\nThe wrong type drives the wrong pins.`, "Upload anyway"))) return;
     const settings = Core.settings(f, { doctor: !id });
     const port = ports.find((p) => p.path === f.serialPort);
     if (method !== "usb" && /^303a$/i.test(port?.vendorId || "")) settings.usbCdc = true;
@@ -642,6 +929,8 @@ for (const button of document.querySelectorAll("[data-up]"))
           await waitIp();
           upText("Done. Board Doctor is on the board" + (found.net ? ": " + Core.wifiText(found.net) : "") + ".");
         } catch (e) {
+          whyNot = e.detail || e.message;
+          drawUnlinked();
           upText(`Done: Board Doctor is on the board. To go on, press Connect. (${e.detail || e.message})`);
         }
       } else if (method === "usb" && settings.network) {
@@ -697,6 +986,7 @@ function drawAll() {
   drawMenu();
   drawBoard();
   drawPin();
+  drawAllButtons();
   drawSpeed();
   drawUpdate();
   drawReport();
@@ -704,11 +994,13 @@ function drawAll() {
 // ── Start ──
 // The top bar stays in view; what sticks below it needs its height (doctor.css).
 new ResizeObserver(() => document.documentElement.style.setProperty("--top", $("top").offsetHeight + "px")).observe($("top"));
+new ResizeObserver(() => document.documentElement.style.setProperty("--tools", $("pinTools").offsetHeight + "px")).observe($("pinTools"));
 window.addEventListener("beforeunload", (e) => uploading && e.preventDefault());
 attempt(async () => {
   const catalog = await api("catalog");
   boards = catalog.boards.filter((b) => b.family === "esp32" && /:esp32s3\b/.test(b.fqbn) && b.look);
-  boards.sort((a, b) => (b.id === "esp32s3") - (a.id === "esp32s3"));
+  const dev = (b) => (b.variantOf || b.id) === "esp32s3"; // the Dev Modules first
+  boards.sort((a, b) => dev(b) - dev(a));
   $("f-board").replaceChildren(...boards.map((b) => el("option", { value: b.id, textContent: b.label })));
   let own = {};
   try {
@@ -731,8 +1023,19 @@ attempt(async () => {
   const [wifi, list] = await Promise.all([api("settings"), api("flows")]);
   $("f-ssid").value = wifi.ssid || "";
   $("f-password").value = wifi.password || "";
-  $("program").append(...list.map((x) => el("option", { value: x.id, textContent: x.name })));
+  const { newest, older } = Core.programs(list);
+  const option = (x) => el("option", { value: x.id, textContent: x.label });
+  $("program").append(...newest.map(option));
+  if (older.length) $("program").append(el("optgroup", { label: "Older copies (same names)" }, ...older.map(option)));
   await loadPorts();
   if (own.serialPort && ports.some((p) => p.path === own.serialPort)) $("f-serialPort").value = $("port").value = own.serialPort;
+  drawUnlinked();
   drawUpdate();
+  // After a page refresh the server still has this tab's port open: take it up again.
+  const mine = sessionStorage.getItem(USB_KEY);
+  const now = mine && (await api("serial/status").catch(() => null));
+  if (now?.connected && now.path === mine && ports.some((p) => p.path === mine)) {
+    $("port").value = mine;
+    $("goUsb").click();
+  }
 })();

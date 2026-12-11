@@ -93,7 +93,8 @@ class SerialTarget {
     // the port does not reset the board; TinyUSB ports need DTR on.
     const native = this.kind === "native-usb";
     await new Promise((r) => (port.set ? port.set(native ? { dtr: true, rts: false } : { dtr: false, rts: false }, () => r()) : r()));
-    port.on("data", (d) => this.feed(d.toString("utf8")));
+    const decoder = new (require("node:string_decoder").StringDecoder)("utf8"); // a character may arrive in two parts
+    port.on("data", (d) => this.feed(decoder.write(d)));
     // Node 26 on Windows: an idle event loop leaves serial data waiting until the next
     // event. A timer keeps it awake while the port is open.
     this.awake = setInterval(() => {}, 20);

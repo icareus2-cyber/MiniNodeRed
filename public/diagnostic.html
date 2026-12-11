@@ -61,11 +61,10 @@
       <section id="tab-pins" role="tabpanel" hidden>
         <div class="pinwrap">
           <div>
-            <div class="row"><label class="check"><input type="checkbox" id="live" checked /> Live levels</label><button id="freeAll">Set all pins free</button></div>
+            <div class="row" id="pinTools"><label class="check"><input type="checkbox" id="live" checked /> Live levels</label><span class="link" id="liveNote" role="status"></span><button id="allOn" title="Drives every free pin high (3.3 V), except the boot pins">All on</button><button id="allOff" title="Drives every free pin low (0 V), except the boot pins">All off</button><button id="flashAll" title="All free pins flash on and off for 5 seconds, then stop by themselves">Flash all 5 s</button><button id="findPin" title="Drives one pin at a time, to find the pin that makes the board restart or disconnect">Find problem pin</button><button id="allUp" title="Every free pin becomes an input, held HIGH by the chip's weak pull-up resistor: a pin goes LOW when it is joined to GND">All inputs, pull-up ↑</button><button id="allIn" title="Every free pin becomes an input, held LOW by the chip's weak pull-down resistor: a pin goes HIGH when it is joined to 3V3">All inputs, pull-down ↓</button><button id="freeAll">Set all pins free</button><span class="hint" id="allNote" role="status"></span><span class="why" id="blocked" hidden><span id="blockedText"></span> <button id="unblock">Allow again</button></span><span class="why" id="boardWarn" role="alert" hidden></span></div>
             <div id="board"></div>
-            <div class="legend"><span><i class="high"></i>high (3.3 V)</span><span><i class="low"></i>low (0 V)</span><span><i class="out"></i>driven by you</span><span><i class="strap"></i>boot pin: careful</span><span><i class="no"></i>not for testing</span></div>
           </div>
-          <div class="card" id="pinCard"></div>
+          <div class="pinside"><div class="card" id="pinCard"></div><div class="legend"><span><i class="high"></i>high (3.3 V)</span><span><i class="low"></i>low (0 V)</span><span><i class="out"></i>driven by you</span><span><i class="chg"></i>just changed</span><span><i class="strap"></i>boot pin: careful</span><span><i class="no"></i>not for testing</span></div></div>
         </div>
       </section>
       <section id="tab-speed" role="tabpanel" hidden>
@@ -76,7 +75,7 @@
       <section id="tab-update" role="tabpanel" hidden>
         <p class="lead">Three ways to put a program on the board. A new board needs USB the first time; after that WiFi and MQTT work too.</p>
         <div class="card form" id="form">
-          <label>Program<select id="program"></select></label>
+          <label class="two">Program<select id="program"></select></label>
           <label>Board<select id="f-board"></select></label>
           <label>PSRAM<select id="f-psram"><option value="auto">As the board setting</option><option value="none">None</option><option value="opi">Octal (8 MB or more)</option><option value="enabled">Quad (2 MB)</option></select></label>
           <label>Device ID<input id="f-deviceId" maxlength="32" /></label>
