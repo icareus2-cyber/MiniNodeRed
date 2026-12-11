@@ -60,6 +60,7 @@ const Machine = {
   names(info) {
     const m = new Map();
     for (const d of info.devices) for (const r of info.roles) m.set(`${d.key}.${r.role}`, `${d.label}: ${r.label}`);
+    for (const s of info.sensors || []) m.set(s.key + ".sensor", s.label);
     for (const b of info.buttons) m.set(b.key + ".button", b.label);
     for (const l of info.lamps) m.set(l.key + ".lamp", l.label);
     return m;
@@ -154,6 +155,7 @@ const Machine = {
       parent.append(row);
     };
     box.append(el("h4", "", "Devices"));
+    if (info.note) box.append(el("p", "help", info.note));
     info.devices.forEach((d, i) => {
       const card = el("div", "io-card");
       const top = el("div", "io-top");
@@ -176,6 +178,7 @@ const Machine = {
       for (const x of list) pinSelect(card, `${x.key}.${role}`, x.label, dir);
       box.append(card);
     };
+    if (info.sensors) group("Sensors", info.sensors, "sensor", "in");
     group("Buttons on the machine", info.buttons, "button", "in");
     group("Lamps on the machine", info.lamps, "lamp", "out");
 

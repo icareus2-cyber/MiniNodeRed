@@ -356,10 +356,10 @@
       {
         "id": "m_pump",
         "type": "pump",
-        "x": 470,
-        "y": 300,
-        "w": 120,
-        "h": 120,
+        "x": 480,
+        "y": 312,
+        "w": 100,
+        "h": 100,
         "label": "Pump · Out 2",
         "props": {
           "onColor": "#2f9e5b",
@@ -380,9 +380,9 @@
       {
         "id": "m_pipe1",
         "type": "pipe",
-        "x": 588,
-        "y": 318,
-        "w": 112,
+        "x": 570,
+        "y": 320,
+        "w": 172,
         "h": 30,
         "label": "",
         "props": {
@@ -398,32 +398,12 @@
         }
       },
       {
-        "id": "m_pipe2",
-        "type": "pipe",
-        "x": 700,
-        "y": 318,
-        "w": 40,
-        "h": 120,
-        "label": "",
-        "props": {
-          "shape": "sw",
-          "color": "#8a979c",
-          "flowColor": "#3c8dbc",
-          "reverse": false
-        },
-        "read": {
-          "device": "",
-          "topic": "panel/io",
-          "field": "out.1"
-        }
-      },
-      {
         "id": "m_tank",
         "type": "tank",
-        "x": 750,
+        "x": 720,
         "y": 300,
-        "w": 90,
-        "h": 150,
+        "w": 120,
+        "h": 120,
         "label": "Tank",
         "props": {
           "min": 0,

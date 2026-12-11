@@ -413,6 +413,36 @@ app.delete(
     return { ok };
   }),
 );
+// The operator app: the panel as a Windows program (lib/panelapp.js). Made first, then
+// fetched by a one-time address, so that no password is in an address.
+const panelApp = require("./lib/panelapp");
+const panelApps = new Map(); // ticket → { user, base, end, file, until }
+app.post(
+  "/api/control-panels/:id/app",
+  route(async (req) => {
+    const panel = panelOrThrow(req);
+    const payload = panelApp.payloadFor(panel, req.body);
+    const base = await panelApp.base(path.join(BUILDS, "panel-app"));
+    for (const [k, v] of panelApps) if (v.until < Date.now()) panelApps.delete(k);
+    const ticket = require("node:crypto").randomBytes(18).toString("hex");
+    const file = panelApp.fileName(panel.name);
+    panelApps.set(ticket, { user: req.user?.id, base, end: panelApp.trailer(payload), file, until: Date.now() + 10 * 60_000 });
+    return { url: "/api/control-panels/app/" + ticket, file };
+  }),
+);
+app.get("/api/control-panels/app/:ticket", (req, res, next) => {
+  const t = panelApps.get(req.params.ticket);
+  const size = t && t.user === req.user?.id && t.until > Date.now() && require("node:fs").statSync(t.base, { throwIfNoEntry: false })?.size;
+  if (!size) return res.status(404).type("text").send("This download has ended. Make the program again.");
+  panelApps.delete(req.params.ticket);
+  res.set({ "Content-Type": "application/octet-stream", "Content-Length": String(size + t.end.length), "Cache-Control": "no-store" });
+  res.attachment(t.file);
+  const from = require("node:fs").createReadStream(t.base);
+  from.on("error", next);
+  from.on("end", () => res.end(t.end));
+  res.on("close", () => from.destroy());
+  from.pipe(res, { end: false });
+});
 // The program for the panel's board, with its I/O pins, saved as a new flow.
 app.post(
   "/api/control-panels/:id/program",

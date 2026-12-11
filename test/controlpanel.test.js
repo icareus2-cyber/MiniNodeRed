@@ -232,7 +232,7 @@ test("ready-made panels load and match their example", () => {
 
 test("machine panels: tried without a board, their example runs simulated", async () => {
   const list = cp.templates(path.join(__dirname, "..", "examples", "panels")).filter((t) => t.panel.demo);
-  assert.deepEqual(list.map((t) => t.product).sort(), [70, 71, 72, 73]);
+  assert.deepEqual(list.map((t) => t.product).sort(), [70, 71, 72, 73, 74]);
   assert.equal(cp.checkPanel({ ...panelOf([]), demo: "../server" }).demo, undefined);
   const hub = new cp.PanelHub({ linger: 0 });
   try {
@@ -327,6 +327,68 @@ test("machine program: the limit ends a move, a missing loopback stops everythin
     input("key3", false);
     input("key3", true);
     await waitFor(() => machine.text === "STOPPED" && machine.alarm === "none");
+  } finally {
+    rt.stop();
+    client.end(true);
+  }
+});
+
+test("lifting platform: the empty sensor sends it back to the start, UP and DOWN by hand", async () => {
+  const { createBus } = require("../lib/localbus");
+  const { FlowRuntime } = require("../lib/runtime");
+  const bus = createBus(), pins = {}, machine = {};
+  const { pins: p } = machineIo.defaultIo("lifting-platform");
+  const up = p["up.out"], down = p["down.out"];
+  const rt = new FlowRuntime((kind, text, data) => {
+    if (kind !== "gpio") return;
+    pins[data.pin] = Number(data.value);
+    assert.ok(!(pins[up] && pins[down]), "UP and DOWN on together");
+  }, { connect: bus.connect });
+  const client = bus.connect("mqtt://x");
+  client.on("connect", () => client.subscribe(["microflow/dev1/machine/state"]));
+  client.on("message", (t, buf) => Object.assign(machine, JSON.parse(buf)));
+  const command = (text) => client.publish("microflow/dev1/machine/cmd/set", text);
+  const input = (node, closed) => rt.run(node, closed ? "0" : "1");
+  try {
+    rt.start({ flow: require("../examples/lifting-platform.json").flow, mode: "host", deviceId: "dev1", broker: { url: "mqtt://simulated" } });
+    await waitFor(() => machine.text === "STOPPED");
+    input("d2limit", true); // at the start position
+    command("start");
+    await waitFor(() => pins[up] === 1);
+    input("d1loop", true);
+    input("d2limit", false);
+    // The empty sensor: UP off, then (after a rest) DOWN on.
+    input("sensor1", true);
+    await waitFor(() => pins[up] === 0);
+    input("d1loop", false);
+    const off = Date.now();
+    await waitFor(() => pins[down] === 1);
+    assert.ok(Date.now() - off >= 350, "a rest between the directions");
+    input("d2loop", true);
+    input("sensor1", false);
+    assert.equal(pins[p["belt.out"]] || 0, 0);
+    input("d2limit", true); // back at the start
+    await waitFor(() => pins[down] === 0 && machine.text === "LOAD BOARDS");
+    input("d2loop", false);
+    // By hand: up while the button is held; DOWN is refused at the start position.
+    command("down 1");
+    await new Promise((r) => setTimeout(r, 900));
+    assert.equal(pins[down], 0);
+    command("up 1");
+    await waitFor(() => pins[up] === 1);
+    input("d1loop", true);
+    command("up 0");
+    await waitFor(() => pins[up] === 0);
+    input("d1loop", false);
+    // The button on the machine: not past the top.
+    input("key4", false);
+    input("key4", true);
+    await waitFor(() => pins[up] === 1);
+    input("d1loop", true);
+    input("d2limit", false);
+    input("d1limit", true);
+    await waitFor(() => pins[up] === 0);
+    assert.equal(machine.alarm, "none");
   } finally {
     rt.stop();
     client.end(true);

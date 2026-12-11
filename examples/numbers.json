@@ -71,5 +71,6 @@
   "auto-loader-unloader": 70,
   "reflow-oven": 71,
   "bottle-filling-line": 72,
-  "batch-mixing-tank": 73
+  "batch-mixing-tank": 73,
+  "lifting-platform": 74
 }

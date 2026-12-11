@@ -2,7 +2,7 @@
 // them live. Widgets (widgets.js) draw themselves; this file places them, edits them,
 // saves panels (/api/control-panels) and follows the board values the server streams
 // (/api/control-panels/<id>/live). Using a widget posts /send: the server publishes.
-/* global Widgets, Machine, api */
+/* global Widgets, Machine, makeApp, api */
 const $ = (id) => document.getElementById(id);
 const W = Widgets;
 const SNAP = 10;
@@ -495,6 +495,7 @@ function render() {
   $("stage").hidden = !p;
   $("savePanel").disabled = !p;
   $("settings").disabled = !p;
+  $("appPanel").disabled = !p;
   $("morePanel").disabled = !p;
   markDirty();
   if (!p) {
@@ -1020,6 +1021,7 @@ async function start() {
   $("newPanel").onclick = attempt(newPanel);
   $("savePanel").onclick = attempt(save);
   $("settings").onclick = attempt(settings);
+  $("appPanel").onclick = attempt(makeApp);
   $("pinDiagram").onclick = attempt(() => Machine.diagram());
   $("ioPins").onclick = () => Machine.toggle();
   $("morePanel").onclick = attempt(more);

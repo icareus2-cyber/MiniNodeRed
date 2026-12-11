@@ -1,0 +1,676 @@
+{
+  "title": "Lifting platform (board lift)",
+  "description": "A lift whose motor turns both ways, with a one-way conveyor: it feeds boards to the belt, goes back to the start when it touches the empty sensor, and can be moved up and down by hand. Works at once: leave the broker blank and the machine is simulated. Program for a board: example #74.",
+  "product": 74,
+  "panel": {
+    "name": "Lifting platform (board lift)",
+    "description": "A lift whose motor turns both ways, with a one-way conveyor: it feeds boards to the belt, goes back to the start when it touches the empty sensor, and can be moved up and down by hand. Works at once: leave the broker blank and the machine is simulated. Program for a board: example #74.",
+    "device": "lift-1",
+    "demo": "lifting-platform",
+    "io": {
+      "board": "esp32s3-n16r8",
+      "active": "high",
+      "pins": {
+        "up.out": 1,
+        "up.loop": 2,
+        "up.limit": 4,
+        "down.out": 5,
+        "down.loop": 6,
+        "down.limit": 7,
+        "belt.out": 8,
+        "belt.loop": 9,
+        "belt.limit": 10,
+        "empty.sensor": 11,
+        "pick.sensor": 12,
+        "start.button": 13,
+        "stop.button": 14,
+        "reset.button": 15,
+        "manup.button": 16,
+        "mandown.button": 17,
+        "run.lamp": 18,
+        "load.lamp": 21
+      }
+    },
+    "broker": {
+      "url": "",
+      "username": "",
+      "password": ""
+    },
+    "size": {
+      "w": 1280,
+      "h": 720
+    },
+    "background": {
+      "color": "#eef2ef",
+      "image": "",
+      "fit": "cover"
+    },
+    "widgets": [
+      {
+        "id": "text1",
+        "type": "text",
+        "x": 24,
+        "y": 14,
+        "w": 500,
+        "h": 40,
+        "label": "",
+        "props": {
+          "text": "Lifting platform",
+          "size": 26,
+          "color": "#17302a",
+          "bold": true,
+          "align": "left"
+        }
+      },
+      {
+        "id": "value1",
+        "type": "value",
+        "x": 540,
+        "y": 6,
+        "w": 370,
+        "h": 60,
+        "label": "Alarm",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "alarm"
+        }
+      },
+      {
+        "id": "button1",
+        "type": "button",
+        "x": 922,
+        "y": 12,
+        "w": 106,
+        "h": 50,
+        "label": "RESET",
+        "props": {
+          "color": "#2f6db5"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "reset",
+          "release": ""
+        }
+      },
+      {
+        "id": "status1",
+        "type": "status",
+        "x": 1040,
+        "y": 18,
+        "w": 220,
+        "h": 44,
+        "label": "Machine",
+        "props": {},
+        "read": {
+          "device": "",
+          "topic": "",
+          "field": ""
+        }
+      },
+      {
+        "id": "frame1",
+        "type": "frame",
+        "x": 20,
+        "y": 72,
+        "w": 420,
+        "h": 600,
+        "label": "",
+        "props": {
+          "title": "LIFT",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "bar1",
+        "type": "bar",
+        "x": 40,
+        "y": 112,
+        "w": 110,
+        "h": 540,
+        "label": "Platform height",
+        "props": {
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "decimals": 0,
+          "color": "#3c8dbc",
+          "orient": "v"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "pos"
+        }
+      },
+      {
+        "id": "lamp1",
+        "type": "lamp",
+        "x": 176,
+        "y": 112,
+        "w": 244,
+        "h": 64,
+        "label": "Top end switch",
+        "props": {
+          "onColor": "#f2b705",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "top"
+        }
+      },
+      {
+        "id": "lamp2",
+        "type": "lamp",
+        "x": 176,
+        "y": 186,
+        "w": 244,
+        "h": 64,
+        "label": "Empty sensor",
+        "props": {
+          "onColor": "#e03131",
+          "offColor": "#c8d0cb",
+          "onText": "empty: going back",
+          "offText": "not touched"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "empty"
+        }
+      },
+      {
+        "id": "lamp3",
+        "type": "lamp",
+        "x": 176,
+        "y": 260,
+        "w": 244,
+        "h": 64,
+        "label": "Board at belt height",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "pick"
+        }
+      },
+      {
+        "id": "motor1",
+        "type": "motor",
+        "x": 210,
+        "y": 340,
+        "w": 170,
+        "h": 110,
+        "label": "Lift motor (both ways)",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "lift"
+        }
+      },
+      {
+        "id": "lamp4",
+        "type": "lamp",
+        "x": 176,
+        "y": 462,
+        "w": 116,
+        "h": 64,
+        "label": "▲ UP",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "up"
+        }
+      },
+      {
+        "id": "lamp5",
+        "type": "lamp",
+        "x": 304,
+        "y": 462,
+        "w": 116,
+        "h": 64,
+        "label": "▼ DOWN",
+        "props": {
+          "onColor": "#2f6db5",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "down"
+        }
+      },
+      {
+        "id": "lamp6",
+        "type": "lamp",
+        "x": 176,
+        "y": 588,
+        "w": 244,
+        "h": 64,
+        "label": "Start position",
+        "props": {
+          "onColor": "#2f6db5",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "start"
+        }
+      },
+      {
+        "id": "frame2",
+        "type": "frame",
+        "x": 452,
+        "y": 72,
+        "w": 396,
+        "h": 286,
+        "label": "",
+        "props": {
+          "title": "CONVEYOR (one way)",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "motor2",
+        "type": "motor",
+        "x": 570,
+        "y": 104,
+        "w": 160,
+        "h": 100,
+        "label": "Motor",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "belt"
+        }
+      },
+      {
+        "id": "pipe1",
+        "type": "pipe",
+        "x": 472,
+        "y": 212,
+        "w": 356,
+        "h": 50,
+        "label": "",
+        "props": {
+          "shape": "h",
+          "color": "#8a979c",
+          "flowColor": "#2f9e5b",
+          "reverse": false
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "belt"
+        }
+      },
+      {
+        "id": "value2",
+        "type": "value",
+        "x": 472,
+        "y": 278,
+        "w": 172,
+        "h": 68,
+        "label": "Boards on the lift",
+        "props": {
+          "unit": "pcs",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": 2,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "left"
+        }
+      },
+      {
+        "id": "value3",
+        "type": "value",
+        "x": 656,
+        "y": 278,
+        "w": 172,
+        "h": 68,
+        "label": "Boards fed",
+        "props": {
+          "unit": "pcs",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "total"
+        }
+      },
+      {
+        "id": "frame3",
+        "type": "frame",
+        "x": 860,
+        "y": 72,
+        "w": 400,
+        "h": 286,
+        "label": "",
+        "props": {
+          "title": "AUTOMATIC",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "button2",
+        "type": "button",
+        "x": 880,
+        "y": 108,
+        "w": 172,
+        "h": 74,
+        "label": "START",
+        "props": {
+          "color": "#2f9e5b"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "start",
+          "release": ""
+        }
+      },
+      {
+        "id": "button3",
+        "type": "button",
+        "x": 1068,
+        "y": 108,
+        "w": 172,
+        "h": 74,
+        "label": "STOP",
+        "props": {
+          "color": "#c0392b"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "stop",
+          "release": ""
+        }
+      },
+      {
+        "id": "button4",
+        "type": "button",
+        "x": 880,
+        "y": 196,
+        "w": 360,
+        "h": 64,
+        "label": "Return to the start",
+        "props": {
+          "color": "#2f6db5"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "home",
+          "release": ""
+        }
+      },
+      {
+        "id": "button5",
+        "type": "button",
+        "x": 880,
+        "y": 274,
+        "w": 172,
+        "h": 68,
+        "label": "New boards loaded",
+        "props": {
+          "color": "#2f5d46"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "load",
+          "release": ""
+        }
+      },
+      {
+        "id": "button6",
+        "type": "button",
+        "x": 1068,
+        "y": 274,
+        "w": 172,
+        "h": 68,
+        "label": "Clear the counter",
+        "props": {
+          "color": "#5d6b61"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "zero",
+          "release": ""
+        }
+      },
+      {
+        "id": "frame4",
+        "type": "frame",
+        "x": 452,
+        "y": 372,
+        "w": 396,
+        "h": 300,
+        "label": "",
+        "props": {
+          "title": "BY HAND (press STOP first)",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "button7",
+        "type": "button",
+        "x": 472,
+        "y": 408,
+        "w": 172,
+        "h": 120,
+        "label": "▲ UP",
+        "props": {
+          "color": "#2f9e5b"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "up 1",
+          "release": "up 0"
+        }
+      },
+      {
+        "id": "button8",
+        "type": "button",
+        "x": 656,
+        "y": 408,
+        "w": 172,
+        "h": 120,
+        "label": "▼ DOWN",
+        "props": {
+          "color": "#2f6db5"
+        },
+        "write": {
+          "device": "",
+          "topic": "machine/cmd/set",
+          "press": "down 1",
+          "release": "down 0"
+        }
+      },
+      {
+        "id": "lamp7",
+        "type": "lamp",
+        "x": 472,
+        "y": 542,
+        "w": 356,
+        "h": 56,
+        "label": "Moving by hand is possible",
+        "props": {
+          "onColor": "#2fbf5b",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "hand"
+        }
+      },
+      {
+        "id": "text2",
+        "type": "text",
+        "x": 472,
+        "y": 612,
+        "w": 356,
+        "h": 44,
+        "label": "",
+        "props": {
+          "text": "Hold the button. Each press moves 3 seconds at most.",
+          "size": 14,
+          "color": "#17302a",
+          "bold": false,
+          "align": "left"
+        }
+      },
+      {
+        "id": "frame5",
+        "type": "frame",
+        "x": 860,
+        "y": 372,
+        "w": 400,
+        "h": 300,
+        "label": "",
+        "props": {
+          "title": "STATE",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "value4",
+        "type": "value",
+        "x": 880,
+        "y": 406,
+        "w": 232,
+        "h": 72,
+        "label": "Lift",
+        "props": {
+          "unit": "",
+          "decimals": 0,
+          "color": "#17302a",
+          "low": null,
+          "high": null
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "text"
+        }
+      },
+      {
+        "id": "lamp8",
+        "type": "lamp",
+        "x": 1122,
+        "y": 406,
+        "w": 120,
+        "h": 72,
+        "label": "Load",
+        "props": {
+          "onColor": "#f2b705",
+          "offColor": "#c8d0cb",
+          "onText": "",
+          "offText": ""
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "load"
+        }
+      },
+      {
+        "id": "chart1",
+        "type": "chart",
+        "x": 880,
+        "y": 492,
+        "w": 362,
+        "h": 166,
+        "label": "Platform height",
+        "props": {
+          "span": 120,
+          "min": 0,
+          "max": 100,
+          "unit": "%",
+          "color": "#3c8dbc"
+        },
+        "read": {
+          "device": "",
+          "topic": "machine/state",
+          "field": "pos"
+        }
+      },
+      {
+        "id": "text3",
+        "type": "text",
+        "x": 24,
+        "y": 690,
+        "w": 1232,
+        "h": 24,
+        "label": "",
+        "props": {
+          "text": "Without a broker this is a DEMO: nothing real moves. On a real machine the emergency stop must be a hard-wired switch, never a button on a screen.",
+          "size": 13,
+          "color": "#5d6b61",
+          "bold": false,
+          "align": "left"
+        }
+      }
+    ]
+  }
+}

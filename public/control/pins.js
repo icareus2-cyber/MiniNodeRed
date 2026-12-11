@@ -50,6 +50,7 @@
   info.devices.forEach((d, i) => {
     for (const r of info.roles) all.push({ key: `${d.key}.${r.role}`, cls: r.role, tag: SHORT[r.role], name: d.label, live: `${{ out: "on", loop: "loop", limit: "limit" }[r.role]}.${i}` });
   });
+  for (const s of info.sensors || []) all.push({ key: s.key + ".sensor", cls: "button-in", tag: "SENSOR", name: s.label });
   for (const b of info.buttons) all.push({ key: b.key + ".button", cls: "button-in", tag: "BUTTON", name: b.label });
   for (const l of info.lamps) all.push({ key: l.key + ".lamp", cls: "lamp", tag: "LAMP", name: l.label });
   const at = new Map();
@@ -182,7 +183,7 @@
     return s;
   };
   const key = el("div", "key");
-  for (const [cls, label] of [["out", "Output: switches the device on"], ["loop", "Loopback: it really is on"], ["limit", "Condition: at its limit"], ["button-in", "Button"], ["lamp", "Lamp"], ["gnd", "GND"]]) {
+  for (const [cls, label] of [["out", "Output: switches the device on"], ["loop", "Loopback: it really is on"], ["limit", "Condition: at its limit"], ["button-in", info.sensors ? "Button or sensor" : "Button"], ["lamp", "Lamp"], ["gnd", "GND"]]) {
     const k = el("span", cls);
     k.append(el("i"), document.createTextNode(label));
     key.append(k);
@@ -193,11 +194,11 @@
   if (missing.length) notes.push(el("p", "help warn", `⚠ Without a pin: ${missing.map((c) => `${c.name} (${c.tag.toLowerCase()})`).join(", ")}.`));
   $("main").replaceChildren(
     section("Board and connections", key, drawBoard(), ...notes),
-    section("How to wire each device", drawDevice(), el("p", "help", "At most 3.3 V on an input pin. Outputs go to a relay module or driver, never directly to a motor. Lamps: through a relay, or an LED with a 330 Ω resistor. Have mains voltage wired by a qualified person. The emergency stop must be a hard-wired switch that cuts the power.")),
+    section("How to wire each device", drawDevice(), ...(info.note ? [el("p", "help warn", "⚠ " + info.note)] : []), el("p", "help", "At most 3.3 V on an input pin. Outputs go to a relay module or driver, never directly to a motor. Lamps: through a relay, or an LED with a 330 Ω resistor. Have mains voltage wired by a qualified person. The emergency stop must be a hard-wired switch that cuts the power.")),
     section(
       "Pin list",
       table(["Device", "Output", "Loopback", "Condition", "Condition means"], info.devices.map((d) => row(d.label, pinText(d.key + ".out"), pinText(d.key + ".loop"), pinText(d.key + ".limit"), d.limit))),
-      table(["Buttons and lamps", "Pin"], [...info.buttons.map((b) => row(b.label, pinText(b.key + ".button"))), ...info.lamps.map((l) => row(l.label, pinText(l.key + ".lamp")))]),
+      table([info.sensors ? "Sensors, buttons and lamps" : "Buttons and lamps", "Pin"], [...(info.sensors || []).map((s) => row(s.label, pinText(s.key + ".sensor"))), ...info.buttons.map((b) => row(b.label, pinText(b.key + ".button"))), ...info.lamps.map((l) => row(l.label, pinText(l.key + ".lamp")))]),
     ),
   );
 

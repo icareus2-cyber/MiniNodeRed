@@ -1,0 +1,646 @@
+{
+  "description": "A lift with a stack of boards: its motor turns both ways. It raises the stack until a board is at belt height, the conveyor (one way only) takes it, and so on. When the platform touches the empty sensor it goes back down to the start position by itself. While stopped, UP and DOWN move it by hand. Made for Microflow's 🎛 Control panels: there, ＋ New → “Lifting platform (board lift)”. With the panel's broker left blank the machine runs by itself on the Microflow server, with no board. To run it on a board instead, upload this flow (WiFi and an MQTT broker in the Device panel) and give the panel the same broker and Device ID. It publishes microflow/<device>/machine/state (JSON, retained) and takes commands on microflow/<device>/machine/cmd/set. Every device has an output, a loopback input (a contact to GND that closes when it really is on) and a condition input (a contact to GND that closes at its limit position); buttons and lamps have a pin too. The pins here are for an ESP32-S3 development kit: choose the board and the pins on the right of the control panel (I/O pins) and make the program there. A device whose loopback does not answer within 1 second, or that does not reach its limit in time, stops the machine with an alarm until RESET. Temperatures, levels and progress on the panel are calculated, not measured. With nothing wired the first start ends in that alarm. Not an emergency stop: that must be a hard-wired switch that cuts the power.",
+  "flow": {
+    "name": "Lifting platform (board lift)",
+    "mqtt": true,
+    "nodes": [
+      {
+        "id": "cmd",
+        "type": "mqtt-in",
+        "label": "Panel commands",
+        "name": "CMD",
+        "x": 60,
+        "y": 140,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "microflow/{{device}}/machine/cmd/set"
+        }
+      },
+      {
+        "id": "machine",
+        "type": "arduino",
+        "label": "Machine",
+        "name": "MACHINE",
+        "x": 330,
+        "y": 140,
+        "config": {
+          "vars": "unsigned long mcTick = 0; // last step of the simulation\nunsigned long mcSent = 0; // last state sent\n// ── The devices: an output, a loopback and a condition (limit) input each ──\nconst int DV_N = 3;\nconst String DV_NAME[] = {\"Lift motor UP\", \"Lift motor DOWN\", \"Conveyor (one way)\"};\nconst float DV_MAX[] = {60, 60, 30}; // longest time to the limit, seconds (0 = any)\nconst bool DV_HOME[] = {false, false, true}; // the limit must open between two moves\n// [I/O pins, made by the control panel]\nconst bool DV_LOOP[] = {true, true, true}; // has a loopback pin\nconst bool DV_LIMIT[] = {true, true, true}; // has a condition pin\nconst bool DV_SENSOR[] = {true, true}; // has a sensor pin\n// [end of I/O pins]\nbool dvWant[] = {false, false, false}; // switched on by the program\nbool dvLoopIn[] = {false, false, false}; // loopback contact closed: it really is on\nbool dvLimIn[] = {false, false, false}; // condition contact closed: at its limit\nbool dvOpen[] = {true, true, true};\nbool dvSim[] = {false, false, false}; // the limit, where it is simulated (no pin)\nfloat dvOn[] = {0, 0, 0}; // seconds it has been on\nfloat dvBad[] = {0, 0, 0}; // seconds output and loopback differ\nint dvShown[] = {-1, -1, -1, -1, -1}; // what the output pins show\nbool dvSensor[] = {false, false}; // sensor contact closed\nint dvKey[] = {0, 0, 0, 0, 0}; // level of each button\nString dvFault = \"none\";\nString dvSent = \"\";\nunsigned long dvSentAt = 0;\n// On, and its loopback says so.\nbool dvOk(int k) {\n  if (!dvWant[k] || dvFault != \"none\") return false;\n  return DV_LOOP[k] ? dvLoopIn[k] : dvOn[k] >= 0.2;\n}\n// Has it reached its limit? sim: what the simulation says, for a device without a pin.\nbool dvLimit(int k, bool sim) {\n  dvSim[k] = sim;\n  if (!dvOk(k)) return false;\n  if (!DV_LIMIT[k]) return sim;\n  return dvLimIn[k] && (dvOpen[k] || !DV_HOME[k]);\n}\n// May it start (back from its limit)?\nbool dvFree(int k) {\n  return !DV_LIMIT[k] || !DV_HOME[k] || !dvLimIn[k];\n}\n// A button to GND: pressed = it was open (1) and is now closed (0).\nbool dvPressed(int k, int level) {\n  bool down = level == 0 && dvKey[k] == 1;\n  dvKey[k] = level;\n  return down;\n}\n// ── The machine ──\nconst int MC_FULL = 8; // boards on a full platform\nint mcPhase = 0; // 0 stopped, 1 up to the next board, 2 belt takes it, 3 back to the start\nint mcLeft = MC_FULL; // boards on the platform (counted)\nfloat mcPos = 0; // height of the platform in % (calculated)\nint mcMove = 0; // the motor now: 1 up, -1 down, 0 off\nfloat mcRest = 0; // pause before the motor may turn again, seconds\nint mcJog = 0; // by hand: 1 up, -1 down\nfloat mcJogTime = 0; // it stops after this long, seconds\nfloat mcBelt = 0; // board on the belt, 0 to 1\nbool mcLoad = false; // waits for new boards\nlong mcTotal = 0;\nbool mcAtTop() { return DV_LIMIT[0] ? dvLimIn[0] : mcPos >= 100; }\nbool mcAtStart() { return DV_LIMIT[1] ? dvLimIn[1] : mcPos <= 0; }\nbool mcEmpty() {\n  if (DV_SENSOR[0]) return dvSensor[0];\n  return mcLeft == 0 && mcPos >= 92;\n}\nbool mcPick() {\n  if (DV_SENSOR[1]) return dvSensor[1];\n  return mcLeft > 0 && mcPos >= 92 - mcLeft * 10;\n}\n// Which way the platform should go.\nint mcDir() {\n  if (mcPhase == 1) return 1;\n  if (mcPhase == 3) return -1;\n  return mcPhase == 0 ? mcJog : 0;\n}\nvoid mcStep(float dt) {\n  if (DV_LIMIT[0] && DV_LIMIT[1] && dvLimIn[0] && dvLimIn[1]) {\n    dvFault = \"TOP AND START TOGETHER\";\n    return;\n  }\n  // The motor rests half a second before it turns again, so it never reverses at once.\n  if (mcMove != 0 && mcMove != mcDir()) {\n    mcMove = 0;\n    mcRest = 0.5;\n  } else if (mcRest > 0) mcRest -= dt;\n  else mcMove = mcDir();\n  if (dvOk(0)) mcPos = min(100.0f, mcPos + 15 * dt);\n  if (dvOk(1)) mcPos = max(0.0f, mcPos - 25 * dt);\n  if (DV_LIMIT[0] && dvLimIn[0]) mcPos = 100;\n  if (DV_LIMIT[1] && dvLimIn[1]) mcPos = 0;\n  dvSim[0] = mcPos >= 100;\n  dvSim[1] = mcPos <= 0;\n  if (mcJog != 0) {\n    mcJogTime -= dt;\n    if (mcJogTime <= 0) mcJog = 0;\n  }\n  if (mcPhase == 1) {\n    // Empty (or at the very top): back to the start position.\n    if (mcEmpty() || mcAtTop()) {\n      mcLeft = 0;\n      mcPhase = 3;\n    } else if (mcPick()) {\n      mcPhase = 2;\n      mcBelt = 0;\n    }\n  } else if (mcPhase == 2) {\n    if (dvOk(2)) mcBelt += dt / 2.5;\n    if (dvLimit(2, mcBelt >= 1)) {\n      mcBelt = 0;\n      mcTotal++;\n      if (mcLeft > 0) mcLeft--;\n      mcPhase = 1;\n    }\n  } else if (mcPhase == 3 && mcAtStart()) {\n    mcPhase = 0;\n    mcLoad = mcLeft == 0;\n  }\n}\n// Never past an end, and never both ways at once.\nvoid mcWants() {\n  dvWant[0] = mcMove == 1 && mcDir() == 1 && !mcAtTop() && !(DV_LOOP[1] && dvLoopIn[1]);\n  dvWant[1] = mcMove == -1 && mcDir() == -1 && !mcAtStart() && !(DV_LOOP[0] && dvLoopIn[0]);\n  dvWant[2] = mcPhase == 2; // the belt turns one way only\n}\nvoid mcHalt() {\n  mcPhase = 0;\n  mcJog = 0;\n}\nbool mcLamp(int i) { return i == 0 ? mcPhase > 0 : mcLoad; }\nString mcName() {\n  if (dvFault != \"none\") return \"ALARM\";\n  if (mcPhase == 1) return \"RAISING\";\n  if (mcPhase == 2) return \"BELT RUNS\";\n  if (mcPhase == 3) return \"RETURNING\";\n  if (mcJog == 1) return mcAtTop() ? \"AT THE TOP\" : \"UP BY HAND\";\n  if (mcJog == -1) return mcAtStart() ? \"AT THE START\" : \"DOWN BY HAND\";\n  return mcLoad ? \"LOAD BOARDS\" : \"STOPPED\";\n}\nString mcState() {\n  Json j;\n  j.add(\"alarm\", dvFault).add(\"text\", mcName()).add(\"run\", mcPhase > 0 ? 1 : 0).add(\"hand\", mcPhase == 0 && dvFault == \"none\" ? 1 : 0);\n  j.add(\"lift\", dvWant[0] || dvWant[1] ? 1 : 0).add(\"up\", dvWant[0] ? 1 : 0).add(\"down\", dvWant[1] ? 1 : 0).add(\"belt\", dvWant[2] ? 1 : 0).add(\"pos\", (int)(mcPos + 0.5));\n  j.add(\"top\", mcAtTop() ? 1 : 0).add(\"start\", mcAtStart() ? 1 : 0).add(\"empty\", mcEmpty() ? 1 : 0).add(\"pick\", mcPick() ? 1 : 0);\n  j.add(\"left\", mcLeft).add(\"load\", mcLoad ? 1 : 0).add(\"total\", mcTotal);\n  return j;\n}\nvoid mcDo(String what, float num) {\n  if (what == \"start\") {\n    if (mcPhase == 0) mcPhase = 1;\n    mcJog = 0;\n    mcLoad = false;\n  } else if (what == \"stop\") {\n    mcPhase = 0;\n    mcJog = 0;\n  } else if (what == \"home\") {\n    mcPhase = 3;\n    mcJog = 0;\n  } else if (what == \"load\") {\n    mcLeft = MC_FULL;\n    mcLoad = false;\n  } else if (what == \"zero\") mcTotal = 0;\n  else if (mcPhase == 0) {\n    // By hand, only while stopped. From the panel 3 seconds at most for each press, in\n    // case the \"let go\" message gets lost; the buttons on the machine have no such limit.\n    int way = what.startsWith(\"up\") ? 1 : what.startsWith(\"down\") ? -1 : 0;\n    if (num > 0 && way != 0) {\n      mcJog = way;\n      mcJogTime = what.endsWith(\"key\") ? 600 : 3;\n    } else if (mcJog == way) mcJog = 0;\n  }\n}\n// Checks every device: loopback and time to the limit. A fault switches all of them off.\nvoid dvStep(float dt) {\n  for (int k = 0; k < DV_N; k++) {\n    if (dvFault != \"none\") dvWant[k] = false;\n    if (!dvLimIn[k]) dvOpen[k] = true;\n    else if (!dvWant[k]) dvOpen[k] = false;\n    if (dvWant[k]) dvOn[k] += dt;\n    else dvOn[k] = 0;\n    if (DV_LOOP[k] && dvLoopIn[k] != dvWant[k]) dvBad[k] += dt;\n    else dvBad[k] = 0;\n    if (dvFault != \"none\") continue;\n    if (dvBad[k] > 1) dvFault = String(dvWant[k] ? \"NO LOOPBACK: \" : \"STILL ON: \") + DV_NAME[k];\n    else if (dvWant[k] && DV_LIMIT[k] && DV_MAX[k] > 0 && dvOn[k] > DV_MAX[k]) dvFault = String(\"NOT AT LIMIT: \") + DV_NAME[k];\n  }\n  if (dvFault == \"none\") return;\n  mcHalt();\n  for (int k = 0; k < DV_N; k++) dvWant[k] = false;\n}\n// For the control panel's I/O list: one digit for each device (on, loopback, limit).\nString dvState() {\n  String on = \"\", loopback = \"\", limit = \"\";\n  for (int k = 0; k < DV_N; k++) {\n    on += dvWant[k] ? \"1\" : \"0\";\n    loopback += (DV_LOOP[k] ? dvLoopIn[k] : dvOn[k] >= 0.2) ? \"1\" : \"0\";\n    limit += (DV_LIMIT[k] ? dvLimIn[k] : dvSim[k]) ? \"1\" : \"0\";\n  }\n  Json j;\n  j.add(\"on\", on).add(\"loop\", loopback).add(\"limit\", limit);\n  return j;\n}\nvoid mcCommand(String what, float num) {\n  mcSent = 0; // the new state goes out at once\n  if (what == \"reset\") dvFault = \"none\";\n  if (dvFault != \"none\") return; // first RESET\n  mcDo(what, num);\n}",
+          "setup": "",
+          "message": "if (from == \"CMD\") {\n  // A command from the control panel: microflow/<device>/machine/cmd/set\n  String v = value;\n  v.trim();\n  v.toLowerCase();\n  int sp = v.indexOf(' ');\n  mcCommand(sp < 0 ? v : v.substring(0, sp), sp < 0 ? 0 : v.substring(sp + 1).toFloat());\n}\n// [I/O pins, made by the control panel]\nelse if (from == \"D1LOOP\") dvLoopIn[0] = value.toInt() == 0;\nelse if (from == \"D1LIMIT\") dvLimIn[0] = value.toInt() == 0;\nelse if (from == \"D2LOOP\") dvLoopIn[1] = value.toInt() == 0;\nelse if (from == \"D2LIMIT\") dvLimIn[1] = value.toInt() == 0;\nelse if (from == \"D3LOOP\") dvLoopIn[2] = value.toInt() == 0;\nelse if (from == \"D3LIMIT\") dvLimIn[2] = value.toInt() == 0;\nelse if (from == \"SENSOR1\") dvSensor[0] = value.toInt() == 0;\nelse if (from == \"SENSOR2\") dvSensor[1] = value.toInt() == 0;\nelse if (from == \"KEY1\") {\n  if (dvPressed(0, value.toInt())) mcCommand(\"start\", 0);\n}\nelse if (from == \"KEY2\") {\n  if (dvPressed(1, value.toInt())) mcCommand(\"stop\", 0);\n}\nelse if (from == \"KEY3\") {\n  if (dvPressed(2, value.toInt())) mcCommand(\"reset\", 0);\n}\nelse if (from == \"KEY4\") {\n  if (dvPressed(3, value.toInt())) mcCommand(\"upkey\", 1);\n  else if (value.toInt() == 1) mcCommand(\"upkey\", 0);\n}\nelse if (from == \"KEY5\") {\n  if (dvPressed(4, value.toInt())) mcCommand(\"downkey\", 1);\n  else if (value.toInt() == 1) mcCommand(\"downkey\", 0);\n}\n// [end of I/O pins]",
+          "loop": "unsigned long now = millis();\nif (now - mcTick >= 100) {\n  float dt = min(0.5f, (now - mcTick) / 1000.0f);\n  mcTick = now;\n  mcStep(dt);\n  mcWants();\n  dvStep(dt);\n}\n// The machine's state for the control panel, twice a second.\nif (now - mcSent >= 500) {\n  mcSent = now;\n  STATE = mcState();\n}\nString io = dvState();\nif (io != dvSent || now - dvSentAt >= 5000) {\n  dvSent = io;\n  dvSentAt = now;\n  DEVIO = io;\n}\n// [I/O pins, made by the control panel]\nif (dvShown[0] != (dvWant[0] ? 1 : 0)) {\n  dvShown[0] = dvWant[0] ? 1 : 0;\n  D1OUT = dvShown[0];\n}\nif (dvShown[1] != (dvWant[1] ? 1 : 0)) {\n  dvShown[1] = dvWant[1] ? 1 : 0;\n  D2OUT = dvShown[1];\n}\nif (dvShown[2] != (dvWant[2] ? 1 : 0)) {\n  dvShown[2] = dvWant[2] ? 1 : 0;\n  D3OUT = dvShown[2];\n}\nif (dvShown[3] != (mcLamp(0) ? 1 : 0)) {\n  dvShown[3] = mcLamp(0) ? 1 : 0;\n  LAMP1 = dvShown[3];\n}\nif (dvShown[4] != (mcLamp(1) ? 1 : 0)) {\n  dvShown[4] = mcLamp(1) ? 1 : 0;\n  LAMP2 = dvShown[4];\n}\n// [end of I/O pins]",
+          "error": "// No network or broker: nobody can stop the machine from the panel, so it stops itself.\nif (errorText == \"WiFiLost\" || errorText == \"MqttLost\") dvFault = \"CONNECTION LOST\";"
+        }
+      },
+      {
+        "id": "state",
+        "type": "mqtt-out",
+        "label": "Machine state",
+        "name": "STATE",
+        "x": 600,
+        "y": 140,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "microflow/{{device}}/machine/state",
+          "retain": "yes"
+        }
+      },
+      {
+        "id": "devio",
+        "type": "mqtt-out",
+        "label": "Device inputs and outputs",
+        "name": "DEVIO",
+        "x": 600,
+        "y": 30,
+        "config": {
+          "protocol": "mqtt",
+          "topic": "microflow/{{device}}/machine/io",
+          "retain": "yes"
+        }
+      },
+      {
+        "id": "d1out",
+        "type": "pin-out",
+        "label": "Lift motor UP (GPIO 1)",
+        "name": "D1OUT",
+        "x": 600,
+        "y": 260,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 1,
+          "mode": "level",
+          "part": "d1out"
+        }
+      },
+      {
+        "id": "d1loop",
+        "type": "pin-in",
+        "label": "Lift motor UP: loopback (GPIO 2)",
+        "name": "D1LOOP",
+        "x": 60,
+        "y": 260,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 2,
+          "mode": "change",
+          "startup": "level",
+          "part": "d1loop"
+        }
+      },
+      {
+        "id": "d1limit",
+        "type": "pin-in",
+        "label": "Lift motor UP: condition (GPIO 4)",
+        "name": "D1LIMIT",
+        "x": 60,
+        "y": 370,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 4,
+          "mode": "change",
+          "startup": "level",
+          "part": "d1limit"
+        }
+      },
+      {
+        "id": "d2out",
+        "type": "pin-out",
+        "label": "Lift motor DOWN (GPIO 5)",
+        "name": "D2OUT",
+        "x": 600,
+        "y": 370,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 5,
+          "mode": "level",
+          "part": "d2out"
+        }
+      },
+      {
+        "id": "d2loop",
+        "type": "pin-in",
+        "label": "Lift motor DOWN: loopback (GPIO 6)",
+        "name": "D2LOOP",
+        "x": 60,
+        "y": 480,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 6,
+          "mode": "change",
+          "startup": "level",
+          "part": "d2loop"
+        }
+      },
+      {
+        "id": "d2limit",
+        "type": "pin-in",
+        "label": "Lift motor DOWN: condition (GPIO 7)",
+        "name": "D2LIMIT",
+        "x": 60,
+        "y": 590,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 7,
+          "mode": "change",
+          "startup": "level",
+          "part": "d2limit"
+        }
+      },
+      {
+        "id": "d3out",
+        "type": "pin-out",
+        "label": "Conveyor (one way) (GPIO 8)",
+        "name": "D3OUT",
+        "x": 600,
+        "y": 480,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 8,
+          "mode": "level",
+          "part": "d3out"
+        }
+      },
+      {
+        "id": "d3loop",
+        "type": "pin-in",
+        "label": "Conveyor (one way): loopback (GPIO 9)",
+        "name": "D3LOOP",
+        "x": 60,
+        "y": 700,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 9,
+          "mode": "change",
+          "startup": "level",
+          "part": "d3loop"
+        }
+      },
+      {
+        "id": "d3limit",
+        "type": "pin-in",
+        "label": "Conveyor (one way): condition (GPIO 10)",
+        "name": "D3LIMIT",
+        "x": 60,
+        "y": 810,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 10,
+          "mode": "change",
+          "startup": "level",
+          "part": "d3limit"
+        }
+      },
+      {
+        "id": "sensor1",
+        "type": "pin-in",
+        "label": "Empty sensor (no more boards) (GPIO 11)",
+        "name": "SENSOR1",
+        "x": 60,
+        "y": 920,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 11,
+          "mode": "change",
+          "startup": "level",
+          "part": "sensor1"
+        }
+      },
+      {
+        "id": "sensor2",
+        "type": "pin-in",
+        "label": "Board at belt height (GPIO 12)",
+        "name": "SENSOR2",
+        "x": 60,
+        "y": 1030,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 12,
+          "mode": "change",
+          "startup": "level",
+          "part": "sensor2"
+        }
+      },
+      {
+        "id": "key1",
+        "type": "pin-in",
+        "label": "START button (GPIO 13)",
+        "name": "KEY1",
+        "x": 60,
+        "y": 1140,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 13,
+          "mode": "change",
+          "startup": "level",
+          "part": "key1"
+        }
+      },
+      {
+        "id": "key2",
+        "type": "pin-in",
+        "label": "STOP button (GPIO 14)",
+        "name": "KEY2",
+        "x": 60,
+        "y": 1250,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 14,
+          "mode": "change",
+          "startup": "level",
+          "part": "key2"
+        }
+      },
+      {
+        "id": "key3",
+        "type": "pin-in",
+        "label": "RESET button (GPIO 15)",
+        "name": "KEY3",
+        "x": 60,
+        "y": 1360,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 15,
+          "mode": "change",
+          "startup": "level",
+          "part": "key3"
+        }
+      },
+      {
+        "id": "key4",
+        "type": "pin-in",
+        "label": "UP button (hold) (GPIO 16)",
+        "name": "KEY4",
+        "x": 60,
+        "y": 1470,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 16,
+          "mode": "change",
+          "startup": "level",
+          "part": "key4"
+        }
+      },
+      {
+        "id": "key5",
+        "type": "pin-in",
+        "label": "DOWN button (hold) (GPIO 17)",
+        "name": "KEY5",
+        "x": 60,
+        "y": 1580,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 17,
+          "mode": "change",
+          "startup": "level",
+          "part": "key5"
+        }
+      },
+      {
+        "id": "lamp1",
+        "type": "pin-out",
+        "label": "Running lamp (GPIO 18)",
+        "name": "LAMP1",
+        "x": 600,
+        "y": 590,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 18,
+          "mode": "level",
+          "part": "lamp1"
+        }
+      },
+      {
+        "id": "lamp2",
+        "type": "pin-out",
+        "label": "Load boards lamp (GPIO 21)",
+        "name": "LAMP2",
+        "x": 600,
+        "y": 700,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 21,
+          "mode": "level",
+          "part": "lamp2"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "cmd",
+        "to": "machine"
+      },
+      {
+        "from": "machine",
+        "to": "state"
+      },
+      {
+        "from": "machine",
+        "to": "devio"
+      },
+      {
+        "from": "machine",
+        "to": "d1out"
+      },
+      {
+        "from": "d1loop",
+        "to": "machine"
+      },
+      {
+        "from": "d1limit",
+        "to": "machine"
+      },
+      {
+        "from": "machine",
+        "to": "d2out"
+      },
+      {
+        "from": "d2loop",
+        "to": "machine"
+      },
+      {
+        "from": "d2limit",
+        "to": "machine"
+      },
+      {
+        "from": "machine",
+        "to": "d3out"
+      },
+      {
+        "from": "d3loop",
+        "to": "machine"
+      },
+      {
+        "from": "d3limit",
+        "to": "machine"
+      },
+      {
+        "from": "sensor1",
+        "to": "machine"
+      },
+      {
+        "from": "sensor2",
+        "to": "machine"
+      },
+      {
+        "from": "key1",
+        "to": "machine"
+      },
+      {
+        "from": "key2",
+        "to": "machine"
+      },
+      {
+        "from": "key3",
+        "to": "machine"
+      },
+      {
+        "from": "key4",
+        "to": "machine"
+      },
+      {
+        "from": "key5",
+        "to": "machine"
+      },
+      {
+        "from": "machine",
+        "to": "lamp1"
+      },
+      {
+        "from": "machine",
+        "to": "lamp2"
+      }
+    ],
+    "parts": [
+      {
+        "id": "d1out",
+        "name": "Lift motor UP",
+        "type": "gpio-out",
+        "pins": {
+          "pin": 1
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "d1loop",
+        "name": "Lift motor UP: loopback",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 2
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "d1limit",
+        "name": "Lift motor UP: condition",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 4
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "d2out",
+        "name": "Lift motor DOWN",
+        "type": "gpio-out",
+        "pins": {
+          "pin": 5
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "d2loop",
+        "name": "Lift motor DOWN: loopback",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 6
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "d2limit",
+        "name": "Lift motor DOWN: condition",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 7
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "d3out",
+        "name": "Conveyor (one way)",
+        "type": "gpio-out",
+        "pins": {
+          "pin": 8
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "d3loop",
+        "name": "Conveyor (one way): loopback",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 9
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "d3limit",
+        "name": "Conveyor (one way): condition",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 10
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "sensor1",
+        "name": "Empty sensor (no more boards)",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 11
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "sensor2",
+        "name": "Board at belt height",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 12
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "key1",
+        "name": "START button",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 13
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "key2",
+        "name": "STOP button",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 14
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "key3",
+        "name": "RESET button",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 15
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "key4",
+        "name": "UP button (hold)",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 16
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "key5",
+        "name": "DOWN button (hold)",
+        "type": "gpio-in",
+        "pins": {
+          "pin": 17
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 30
+        }
+      },
+      {
+        "id": "lamp1",
+        "name": "Running lamp",
+        "type": "gpio-out",
+        "pins": {
+          "pin": 18
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "lamp2",
+        "name": "Load boards lamp",
+        "type": "gpio-out",
+        "pins": {
+          "pin": 21
+        },
+        "config": {
+          "active": "high"
+        }
+      }
+    ],
+    "board": "esp32s3-n16r8"
+  },
+  "tests": []
+}
