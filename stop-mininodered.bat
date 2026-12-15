@@ -4,6 +4,8 @@ rem Stops the MiniNodeRed server: the node.exe listening on its port (3500, or P
 rem if set). Other programs on that port are left alone.
 setlocal enabledelayedexpansion
 if "%PORT%"=="" set PORT=3500
+rem Tells start-mininodered.bat that this stop is on purpose: it does not restart.
+echo stop> "%TEMP%\mininodered-%PORT%.stop"
 set FOUND=0
 for /f "tokens=5" %%p in ('netstat -ano ^| findstr /c:":%PORT% " ^| findstr LISTENING') do (
   set PID=%%p
@@ -19,6 +21,9 @@ for /f "tokens=5" %%p in ('netstat -ano ^| findstr /c:":%PORT% " ^| findstr LIST
     set FOUND=1
   )
 )
-if "%FOUND%"=="0" echo MiniNodeRed is not running on port %PORT%.
+if "%FOUND%"=="0" (
+  echo MiniNodeRed is not running on port %PORT%.
+  del "%TEMP%\mininodered-%PORT%.stop" 2>nul
+)
 echo.
 pause
