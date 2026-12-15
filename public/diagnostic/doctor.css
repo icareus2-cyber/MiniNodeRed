@@ -144,6 +144,28 @@ svg .onpcb { fill: #d7e7dc; font-size: 10px; }
 .speed th, .speed td, #report td, #report th { text-align: left; padding: 7px 12px; border-top: 1px solid #e6ebe7; }
 .speed .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .speed td.n { font-weight: 700; }
+/* The comparison with other chips: a lane each, and a line through them for this board. */
+.speed .compare td { border-top: 0; padding-top: 0; }
+.speedline { display: grid; grid-template-columns: 74px minmax(0, 1fr) 132px; column-gap: 12px; font-size: 12.5px; color: var(--muted); }
+.speedline > .chip { grid-column: 1; }
+.speedline > .lane { grid-column: 2; position: relative; height: 19px; }
+.speedline > .lane::before { content: ""; position: absolute; left: 0; right: 0; top: 9px; border-top: 1px solid var(--line); }
+.speedline > .range { grid-column: 3; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.speedline > .me { color: var(--ink); font-weight: 700; }
+.speedline .band { position: absolute; top: 5px; height: 9px; border-radius: 4px; background: #7d8b82; }
+.speedline .lane.me .band { background: var(--accent); }
+.speedline .band.est, .speedkey .band.est { box-sizing: border-box; background: #e3e8e4; border: 1.5px dashed #7d8b82; }
+.speedline .lane.me .band.est { background: #dcf1e2; border-color: var(--accent); }
+.speedline .over { grid-column: 2; position: relative; pointer-events: none; }
+.speedline.marked { grid-template-rows: 20px; }
+.speedline .over .mark { position: absolute; top: 18px; bottom: 0; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 1.5px var(--card); }
+.speedline .over .tag { position: absolute; top: 0; color: var(--ink); white-space: nowrap; }
+.speedline .axis { grid-column: 2; display: flex; justify-content: space-between; border-top: 1px solid var(--line); }
+.speedkey { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.speedkey span { display: inline-flex; align-items: center; gap: 6px; }
+.speedkey .band { width: 24px; height: 9px; border-radius: 4px; background: #7d8b82; }
+.speedkey .mark { width: 3px; height: 14px; border-radius: 2px; background: var(--ink); }
+@media (max-width: 600px) { .speedline { grid-template-columns: 64px minmax(0, 1fr); } .speedline > .range { display: none; } }
 .progress { height: 14px; border-radius: 7px; background: #dbe3dd; overflow: hidden; margin: 14px 0 8px; }
 .progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.3s; }
 #upText.bad { color: var(--fail); white-space: pre-wrap; }
@@ -220,3 +242,22 @@ dialog p { white-space: pre-line; }
   .top, .noprint, #toast { display: none !important; }
   body { background: #fff; }
 }
+/* Two boards */
+.pairform h3 { margin: 0 0 8px; }
+.pairform label { margin-bottom: 8px; }
+.pairform label.check { display: flex; gap: 6px; align-items: center; }
+.pairform label.check input { width: auto; margin: 0; }
+#pairVerdict { margin-top: 10px; }
+.problems { list-style: none; margin: 12px 0 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.problems li { display: grid; grid-template-columns: 90px 1fr; gap: 10px; padding: 7px 14px; border-top: 1px solid #e6ebe7; }
+.problems li:first-child { border-top: 0; }
+.problems .r { font-weight: 700; }
+.problems .d { overflow-wrap: anywhere; }
+.pairs { margin-top: 12px; }
+.pairs td.r { font-weight: 600; }
+.pairs td.r small { display: block; font-weight: 400; color: var(--muted); }
+.pairs td.n small { color: var(--muted); font-weight: 400; }
+.pairapi { margin-top: 14px; }
+.pairapi code { overflow-wrap: anywhere; }
+#pairJson { max-height: 320px; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-size: 12px; }
+#pairJson:empty { display: none; }

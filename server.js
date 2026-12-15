@@ -352,6 +352,47 @@ app.post(
     return { ok: true };
   }),
 );
+// Two boards joined by wires (Board Doctor's Two boards tab, lib/pairtest.js): opens
+// both ports itself (the serial monitor lets go of them), checks every wire and its
+// speed. A test program can call it too, before it starts: { ok, state, wires, … }.
+const pairTest = require("./lib/pairtest");
+let pairRun = null; // { stopped } while a check runs
+let pairLast = null;
+app.post(
+  "/api/doctor/pair",
+  route(async (req) => {
+    const { a, b, speed, expect, minHz } = req.body || {};
+    for (const p of [a, b])
+      if (!pairTest.PORT.test(String(p || ""))) throw Error("Choose a USB port for each board.");
+    if (a === b) throw Error("Choose two different ports.");
+    if (pairRun || busy)
+      throw Object.assign(Error(pairRun ? "A two-board check is running." : `A ${busy} is in progress. Try again after it finishes.`), { status: 409 });
+    pairTest.parseExpect(expect);
+    const run = (pairRun = { stopped: false });
+    try {
+      const mine = serialMonitor.status();
+      if (mine.connected && [a, b].includes(mine.path)) await serialMonitor.disconnect();
+      for (const p of [a, b]) portJobs.set(p, "two-board check");
+      pairLast = await pairTest.pairTest(a, b, {
+        speed: speed !== false,
+        expect: expect || null,
+        minHz: Number(minHz) > 0 ? Number(minHz) : null,
+        stopped: () => run.stopped,
+        log: (text, done) => emit("pair", text, { done }),
+      });
+      return pairLast;
+    } finally {
+      for (const p of [a, b]) portJobs.delete(p);
+      pairRun = null;
+    }
+  }),
+);
+app.post("/api/doctor/pair/stop", (req, res) => {
+  if (pairRun) pairRun.stopped = true;
+  res.json({ stopping: !!pairRun });
+});
+// The last result (null before the first check since the server started).
+app.get("/api/doctor/pair", (req, res) => res.json({ running: !!pairRun, last: pairLast }));
 app.get("/api/events", (req, res) => {
   res.set({
     "Content-Type": "text/event-stream",

@@ -14,9 +14,9 @@
     <div class="top" id="top">
     <header class="bar">
       <a class="brand" href="/" title="Back to the Microflow editor"><b>✚</b><span>Board Doctor</span></a>
-      <span class="sub">Is my ESP32-S3 working?</span>
+      <span class="sub">Is my ESP32 board working?</span>
       <span class="grow"></span>
-      <span id="link" class="link" role="status">not connected</span>
+      <span id="link" class="link" role="status" title="The link the tests use. Uploading a program does not need it.">tests: not connected</span>
       <button id="disconnect" hidden>Disconnect</button>
     </header>
     <section class="connect" id="connect" aria-label="Connect to the board">
@@ -43,6 +43,7 @@
       <button role="tab" data-tab="menu">Menu test</button>
       <button role="tab" data-tab="pins">Pins</button>
       <button role="tab" data-tab="speed">Speed</button>
+      <button role="tab" data-tab="pair">Two boards</button>
       <button role="tab" data-tab="update">Update program</button>
       <button role="tab" data-tab="report">Report</button>
     </nav>
@@ -69,11 +70,31 @@
       </section>
       <section id="tab-speed" role="tabpanel" hidden>
         <p class="lead">How fast the chip and its connection are. Compare with another board of the same type.</p>
+        <p class="hint speedkey"><span><i class="mark"></i>this board</span><span><i class="band"></i>measured on your other boards</span><span><i class="band est"></i>estimated</span><span>Further right is faster.</span></p>
         <div class="row"><button id="runSpeed" class="primary big">▶ Start speed test</button></div>
         <table class="speed"><thead><tr><th>Test</th><th class="n">Result</th><th></th></tr></thead><tbody id="speeds"></tbody></table>
       </section>
+      <section id="tab-pair" role="tabpanel" hidden>
+        <p class="lead">Two boards joined by wires, for a test program that uses both. Before it starts, this finds which pin is wired to which, checks that each wire works both ways, and measures how fast a signal can switch on it.</p>
+        <div class="cards pairform">
+          <article class="card"><h3>The two boards</h3><label>Board A · USB port<select id="pairA"></select></label><label>Board B · USB port<select id="pairB"></select></label><div class="row"><button id="pairPorts" title="Look for ports again">↻ Ports</button></div></article>
+          <article class="card"><h3>What the test program needs</h3><label>Expected wires (optional): A pin - B pin<input id="pairExpect" placeholder="4-4, 5-5, 6-7" /></label><label>Speed needed on every wire<select id="pairMin"><option value="">Any speed</option><option value="100000">100 kHz</option><option value="1000000">1 MHz</option><option value="5000000">5 MHz</option><option value="10000000">10 MHz</option><option value="20000000">20 MHz</option></select></label><label class="check"><input type="checkbox" id="pairSpeed" checked /> Measure the speed (about 20 seconds more)</label></article>
+          <article class="card"><h3>Before you start</h3><p>Both boards run Board Doctor and are on this PC's USB. New board: <button data-go="update">Install Board Doctor</button></p><p>Join the two boards' GND with a wire.</p><p>Unplug every other part from the pins: the test drives each free pin HIGH in turn. Boot pins are not tested.</p></article>
+        </div>
+        <div class="row"><button id="pairGo" class="primary big">▶ Check the wires</button><button id="pairStop" class="big" hidden>■ Stop</button><span class="hint" id="pairNow" role="status"></span></div>
+        <div class="progress" id="pairBar" hidden><i></i></div>
+        <div class="verdict" id="pairVerdict" data-state="part" hidden><strong id="pairText"></strong><span id="pairMore"></span></div>
+        <ul class="problems" id="pairProblems" hidden></ul>
+        <table class="speed pairs" id="pairTable" hidden><thead><tr><th>Wire</th><th>Board A</th><th>Board B</th><th>Result</th><th class="n">Fastest A → B</th><th class="n">Fastest B → A</th></tr></thead><tbody id="pairWires"></tbody></table>
+        <details class="pairapi"><summary>For the test program: the same check, and this result as JSON</summary>
+          <p class="hint">Run it before the test program starts, and stop when <code>ok</code> is false. With Microflow running: <code>POST /api/doctor/pair</code> with <code>{"a":"COM5","b":"COM6","expect":"4-4,5-5","minHz":1000000}</code>; the last result is at <code>GET /api/doctor/pair</code>. Without it: <code>node tools/mfpair.js COM5 COM6 --expect 4-4,5-5 --min 1000000</code> (exits 1 on a fail).</p>
+          <div class="row"><button id="pairCopy" disabled>Copy JSON</button><button id="pairSave" disabled>Save as file</button></div>
+          <pre id="pairJson"></pre>
+        </details>
+      </section>
       <section id="tab-update" role="tabpanel" hidden>
         <p class="lead">Three ways to put a program on the board. A new board needs USB the first time; after that WiFi and MQTT work too.</p>
+        <p class="hint">Uploading does not use the tests' connection (Connect, at the top): each way below reaches the board by itself, so it works while the top says “tests: not connected”.</p>
         <div class="card form" id="form">
           <label class="two">Program<select id="program"></select></label>
           <label>Board<select id="f-board"></select></label>
@@ -84,7 +105,7 @@
           <p class="hint wide" id="programNote"></p>
         </div>
         <div class="cards three">
-          <article class="card"><h3>1 · USB cable</h3><p>For a new board, or when nothing else works.</p><label>Port<select id="f-serialPort"></select></label><div class="row"><button class="primary" data-up="usb">Upload by USB</button><button id="detect" title="Reads the chip, its flash and PSRAM over USB">Detect chip</button></div><p class="why" data-why="usb"></p></article>
+          <article class="card"><h3>1 · USB cable</h3><p>For a new board, or when nothing else works.</p><label>Port<select id="f-serialPort"></select></label><p class="hint" id="usbHere" role="status"></p><div class="row"><button class="primary" data-up="usb">Upload by USB</button><button id="detect" title="Reads the chip, its flash and PSRAM over USB">Detect chip</button></div><p class="why" data-why="usb"></p></article>
           <article class="card"><h3>2 · WiFi (OTA)</h3><p>The board and this PC are on the same network.</p><label>Board's IP address<input id="f-ip" placeholder="192.168.1.50" /></label><div class="row"><button class="primary" data-up="lan">Update by WiFi</button></div><p class="why" data-why="lan"></p></article>
           <article class="card"><h3>3 · MQTT (OTA)</h3><p>From anywhere, through the broker. The program is sent encrypted.</p><div class="row broker-line"><span>Broker: <b id="brokerName"></b><small id="brokerNow"></small></span><button id="brokerSetup">Set up…</button></div><label>Device ID on the board now<input id="f-targetId" maxlength="32" /></label><div class="row"><button class="primary" data-up="mqtt">Update by MQTT</button></div><p class="why" data-why="mqtt"></p></article>
         </div>
@@ -102,5 +123,6 @@
     <script src="/diagnostic/core.js"></script>
     <script src="/diagnostic/links.js"></script>
     <script src="/diagnostic/doctor.js"></script>
+    <script src="/diagnostic/pair.js"></script>
   </body>
 </html>

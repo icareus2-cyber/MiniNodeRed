@@ -4,10 +4,10 @@
 const DoctorCore = (() => {
   // The automatic tests, in running order. Menu number on the board = place in the list.
   const TESTS = [
-    { id: "chip", name: "Chip and flash size", what: "The chip is an ESP32-S3 and its flash memory is as big as the program needs." },
+    { id: "chip", name: "Chip and flash size", what: "The chip is the one the program is for, and its flash memory is as big as the program needs." },
     { id: "reset", name: "Last restart", what: "Why the board last started: a crash, a watchdog or weak power is reported." },
     { id: "cpu", name: "CPU arithmetic", what: "Whole-number and decimal calculations with known answers." },
-    { id: "cores", name: "Both CPU cores", what: "The same calculation on core 0 and core 1 must give the same answer." },
+    { id: "cores", name: "CPU cores", what: "The same calculation on each CPU core must give the right answer." },
     { id: "clock", name: "Clock speed", what: "The CPU clock is compared with the crystal's timer." },
     { id: "heap", name: "Memory management", what: "The heap has no damaged blocks and enough free memory." },
     { id: "ram", name: "RAM", what: "Four patterns are written to free RAM and read back." },
@@ -30,6 +30,31 @@ const DoctorCore = (() => {
     { id: "flash", name: "Flash read" },
     { id: "wifi", name: "WiFi: time to reach the broker" },
   ];
+  // What each chip can be expected to reach in these tests: [lowest, highest], in the
+  // test's unit. ESTIMATES (clock speed, decimal unit, memory bus), checked against one
+  // measured ESP32-S3; the page adds the user's own measurements of other boards.
+  // (None for WiFi: that time is the network's, not the chip's.)
+  const SPEED_UNITS = { cpu: "million operations/s", float: "million operations/s", ram: "MB/s", psram: "MB/s", flash: "MB/s" };
+  const SPEED_RANGES = {
+    cpu: { ESP32: [130, 165], "ESP32-S3": [150, 165], "ESP32-C3": [50, 85], "ESP32-C6": [50, 85] },
+    float: { ESP32: [30, 42], "ESP32-S3": [36, 42], "ESP32-C3": [1.5, 4], "ESP32-C6": [1.5, 4] },
+    ram: { ESP32: [150, 400], "ESP32-S3": [330, 420], "ESP32-C3": [150, 330], "ESP32-C6": [150, 330] },
+    psram: { ESP32: [5, 15], "ESP32-S3": [10, 45] },
+    flash: { ESP32: [6, 14], "ESP32-S3": [8, 16], "ESP32-C3": [5, 12], "ESP32-C6": [5, 14] },
+  };
+  // The chip's family, from the model the board reports ("ESP32-D0WD-V3" is an ESP32).
+  const chipFamily = (model) => /ESP32-(?:S2|S3|C3|C6|P4)/.exec(model || "")?.[0] || (/^ESP32/.test(model || "") ? "ESP32" : "");
+  // The comparison under a speed test: a lane for each chip and the scale's end. mine:
+  // this board's value (or null); measured: { chip: { mac: value } } from this browser,
+  // of which this board (its mac) is left out.
+  function speedLanes(id, mine, measured = {}, mac = "") {
+    if (!SPEED_RANGES[id]) return null;
+    const lanes = Object.entries(SPEED_RANGES[id]).map(([chip, range]) => {
+      const own = Object.entries(measured[chip] || {}).filter(([m, v]) => m !== mac && v > 0).map(([, v]) => v);
+      return { chip, range, own: own.length ? [Math.min(...own), Math.max(...own)] : null, boards: own.length };
+    });
+    return { lanes, max: 1.08 * Math.max(mine || 0, ...lanes.flatMap((l) => [...l.range, ...(l.own || [])])) };
+  }
   const DEVICE_ID = "board-doctor";
   const BLE_NAME = "Board Doctor";
   // The program: Bluetooth lines go to the doctor's commands, the answers go back. USB
@@ -184,6 +209,6 @@ const DoctorCore = (() => {
       ? { ...n, state: "warn", text: `PASS with ${n.warn} warning${n.warn > 1 ? "s" : ""}` }
       : { ...n, state: "pass", text: "PASS: every automatic test passed" };
   }
-  return { TESTS, SPEEDS, DEVICE_ID, BLE_NAME, RESULT, flow, brokerHost, brokerKind, settings, updateProblem, wifiText, programs, lineReader, parse, answers, verdict };
+  return { TESTS, SPEEDS, SPEED_UNITS, SPEED_RANGES, chipFamily, speedLanes, DEVICE_ID, BLE_NAME, RESULT, flow, brokerHost, brokerKind, settings, updateProblem, wifiText, programs, lineReader, parse, answers, verdict };
 })();
 if (typeof module !== "undefined") module.exports = DoctorCore;

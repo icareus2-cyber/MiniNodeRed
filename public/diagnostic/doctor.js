@@ -87,13 +87,13 @@ let whyNot = "";
 function drawUnlinked() {
   if (Links.state.link) return;
   const port = ports.find((p) => p.vendorId && p.path === $("port").value);
-  $("link").textContent = whyNot ? "not connected: " + whyNot : port ? `board found on ${port.path} · press Connect` : "not connected · no board on USB";
+  $("link").textContent = whyNot ? "tests: not connected · " + whyNot : port ? `tests: not connected · board found on ${port.path}, press Connect` : "tests: not connected · no board on USB";
   $("link").title = whyNot;
 }
 Links.state.onChange = (link, info) => {
   whyNot = "";
   if (link) {
-    $("link").textContent = `connected · ${link.name}`;
+    $("link").textContent = `tests: connected · ${link.name}`;
     $("link").title = "";
     if (link.kind === "usb") sessionStorage.setItem(USB_KEY, link.name.slice(4));
   } else drawUnlinked();
@@ -124,7 +124,7 @@ async function readNet() {
     $("f-ip").value = found.net.ip;
     saveForm();
   }
-  if (Links.state.link) $("link").textContent = `connected · ${Links.state.link.name}` + (found.net?.ip ? ` · IP ${found.net.ip}` : "");
+  if (Links.state.link) $("link").textContent = `tests: connected · ${Links.state.link.name}` + (found.net?.ip ? ` · IP ${found.net.ip}` : "");
 }
 // A board that just started needs some seconds to join the WiFi.
 async function waitIp(ms = 30000) {
@@ -323,8 +323,8 @@ function drawMenu() {
           say("fail", "no press was seen");
         }),
       )),
-    menuCard("rgb", "RGB LED", "Red, green, blue, one second each. Most boards: GPIO 48; DevKitC-1 v1.1: GPIO 38.", (row, run) => {
-      const pin = el("select", { ariaLabel: "LED pin" }, ...pinOptions(all.filter((p) => p === 48 || p === 38), 48));
+    menuCard("rgb", "RGB LED", spec?.id === C3 ? "Red, green, blue, one second each. Most boards: GPIO 8." : "Red, green, blue, one second each. Most boards: GPIO 48; DevKitC-1 v1.1: GPIO 38.", (row, run) => {
+      const pin = el("select", { ariaLabel: "LED pin" }, ...pinOptions(spec?.id === C3 ? all : all.filter((p) => p === 48 || p === 38), spec?.id === C3 ? 8 : 48));
       row.append(
         pin,
         run("Light it", async (say, note) => {
@@ -335,7 +335,7 @@ function drawMenu() {
           }
           await ask(`doctor rgb ${pin.value} 0 0 0`);
           const ok = await confirmBox("RGB LED", "Did the LED show red, green and blue?", "Yes, it did", "No");
-          say(ok ? "pass" : "fail", ok ? "red, green and blue seen" : `no light on GPIO ${pin.value}; try the other pin`);
+          say(ok ? "pass" : "fail", ok ? "red, green and blue seen" : `no light on GPIO ${pin.value}; try another pin`);
         }),
       );
     }),
@@ -518,6 +518,7 @@ async function readPins() {
 }
 // The pins the chosen board has on its headers. A program made for another board may
 // know more: pins that this board uses itself (Ethernet chip, SD card).
+const C3 = "esp32c3-dual"; // the 30-pin ESP32-C3
 const specNow = () => boards.find((b) => b.id === $("f-board").value);
 function ownPins(list) {
   const look = specNow()?.look;
@@ -753,14 +754,69 @@ async function roundTrips(n, note) {
   }
   return total / n;
 }
+// Speeds measured with this browser: { test: { chip: { mac: value } } }.
+let speedsKept = {};
+try {
+  speedsKept = JSON.parse(localStorage.getItem("microflow.doctorSpeeds") || "{}") || {};
+} catch {}
+function keepSpeed(id, x) {
+  const chip = Core.chipFamily(found.info?.chip);
+  if (!Core.SPEED_RANGES[id] || !x.u || !(x.v > 0) || !chip) return;
+  ((speedsKept[id] ??= {})[chip] ??= {})[found.info.mac] = x.v;
+  try {
+    localStorage.setItem("microflow.doctorSpeeds", JSON.stringify(speedsKept));
+  } catch {}
+}
+// The line under a speed test: where this board is, and what other chips reach.
+function speedLine(id) {
+  const x = found.speed[id];
+  const mine = x?.u ? x.v : null;
+  const scale = Core.speedLanes(id, mine, speedsKept[id], found.info?.mac);
+  if (!scale || (x && mine === null)) return null; // (no PSRAM to compare)
+  const mineChip = Core.chipFamily(found.info?.chip);
+  const at = (v) => Math.min(100, (v / scale.max) * 100);
+  const num = (v) => (v >= 100 ? Math.round(v) : Number(v.toFixed(1)));
+  const rows = [];
+  scale.lanes.forEach((l, k) => {
+    const row = k + 2;
+    const span = ([lo, hi]) => (num(lo) === num(hi) ? `${num(lo)}` : `${num(lo)}–${num(hi)}`);
+    const text = l.own ? span(l.own) + " measured" : span(l.range) + " estimated";
+    const title = `${l.chip}: ${span(l.range)} estimated` + (l.own ? `, ${span(l.own)} measured on ${l.boards} other board${l.boards > 1 ? "s" : ""}` : "") + ` (${Core.SPEED_UNITS[id]})`;
+    const cls = l.chip === mineChip ? " me" : "";
+    const bands = [[l.range, " est"], [l.own, ""]].filter(([r]) => r).map(([[lo, hi], kind]) => {
+      const band = el("i", { className: "band" + kind });
+      band.style.left = `min(${at(lo)}%, 100% - 6px)`;
+      band.style.width = `max(6px, ${at(hi) - at(lo)}%)`;
+      return band;
+    });
+    const cells = [el("span", { className: "chip" + cls, textContent: l.chip }), el("span", { className: "lane" + cls, title }, ...bands), el("span", { className: "range" + cls, textContent: text })];
+    for (const c of cells) c.style.gridRow = row;
+    rows.push(...cells);
+  });
+  const end = scale.lanes.length + 2;
+  const axis = el("span", { className: "axis" }, el("span", { textContent: "0" }), el("span", { textContent: `${num(scale.max)} ${Core.SPEED_UNITS[id]}` }));
+  axis.style.gridRow = end;
+  const over = el("span", { className: "over" });
+  over.style.gridRow = `1 / ${end}`;
+  if (mine !== null) {
+    const mark = el("i", { className: "mark" });
+    const tag = el("b", { className: "tag", textContent: `this board ${num(mine)}` });
+    mark.style.left = tag.style.left = at(mine) + "%";
+    tag.style.transform = `translateX(-${at(mine)}%)`; // never outside the line's ends
+    over.append(mark, tag);
+  }
+  return el("div", { className: "speedline" + (mine === null ? "" : " marked") }, ...rows, over, axis);
+}
 function drawSpeed() {
   const kind = Links.state.link?.name.split(" ")[0] || "Connection";
   const rows = [...Core.SPEEDS, { id: "trip", name: `${kind}: message there and back` }, { id: "link", name: `${kind}: data from the board` }];
   $("speeds").replaceChildren(
-    ...rows.map((s) => {
+    ...rows.flatMap((s) => {
       const x = found.speed[s.id];
       if (x) x.name = s.name;
-      return el("tr", {}, el("td", { textContent: s.name }), el("td", { className: "n", textContent: x ? (x.u ? `${x.v >= 100 ? Math.round(x.v) : x.v.toFixed(1)} ${x.u}` : "—") : "" }), el("td", { className: "hint", textContent: x?.d || "" }));
+      const line = speedLine(s.id);
+      const row = el("tr", {}, el("td", { textContent: s.name }), el("td", { className: "n", textContent: x ? (x.u ? `${x.v >= 100 ? Math.round(x.v) : x.v.toFixed(1)} ${x.u}` : "—") : "" }), el("td", { className: "hint", textContent: x?.d || "" }));
+      return line ? [row, el("tr", { className: "compare" }, el("td", { colSpan: 3 }, line))] : [row];
     }),
   );
   $("runSpeed").disabled = !Links.state.link || running;
@@ -773,6 +829,7 @@ $("runSpeed").onclick = attempt(async () => {
     for (const s of Core.SPEEDS) {
       const x = await ask("doctor speed " + s.id, 15000);
       found.speed[s.id] = { v: x.v, u: x.u, d: x.d };
+      keepSpeed(s.id, x);
       drawSpeed();
     }
     found.speed.trip = { v: await roundTrips(8), u: "ms", d: "average of 8 messages" };
@@ -799,8 +856,10 @@ $("runSpeed").onclick = attempt(async () => {
 const METHODS = { usb: "USB cable", lan: "WiFi", mqtt: "MQTT" };
 function drawUpdate() {
   const f = form();
+  const usbPort = ports.find((p) => p.path === f.serialPort);
+  const noBoard = !!f.serialPort && !usbPort?.vendorId; // COM1 and the like: a port of the PC itself
   for (const m of Object.keys(METHODS)) {
-    const why = Core.updateProblem(m, f);
+    const why = Core.updateProblem(m, f) || (m === "usb" && noBoard ? "No board on this port: plug the board in, then choose its port (↻)." : "");
     document.querySelector(`[data-why=${m}]`).textContent = why;
     document.querySelector(`[data-up=${m}]`).disabled = !!why || uploading;
   }
@@ -814,10 +873,16 @@ function drawUpdate() {
   const noBroker = !f.brokerUrl.trim();
   $("goMqtt").hidden = $("mqttId").hidden = noBroker;
   $("mqttNone").hidden = !noBroker;
-  $("detect").disabled = uploading || !f.serialPort;
+  $("detect").disabled = uploading || !f.serialPort || noBoard;
+  // What is on the chosen port: an upload goes there whatever the tests' connection is.
+  const tests = Links.state.link;
+  $("usbHere").textContent = !f.serialPort || noBoard
+    ? ""
+    : `A board is on ${f.serialPort}. The upload goes to this port directly` +
+        (tests?.kind === "usb" && tests.name !== "USB " + f.serialPort ? `; careful: the tests are connected to another board (${tests.name.slice(4)}).` : tests ? "." : ": the tests do not need to be connected.");
   const doctor = !$("program").value;
   const wifi = !!f.ssid.trim();
-  $("f-psram").disabled = !doctor;
+  $("f-psram").disabled = !doctor || f.board === C3; // (the C3 has no PSRAM)
   $("programNote").textContent = !wifi
     ? "No WiFi name: the program will work by USB" + (doctor ? " and Bluetooth" : "") + " only, so later updates need USB."
     : !Core.brokerHost(f)
@@ -853,7 +918,13 @@ $("detect").onclick = attempt(async () => {
   $("detect").textContent = "Reading…";
   try {
     const x = await api("chip/info", { path: $("f-serialPort").value });
-    if (!/S3/i.test(x.chip || "")) throw Error(`This is an ${x.chip || "unknown chip"}: Board Doctor is for the ESP32-S3.`);
+    const c3 = /C3/i.test(x.chip || "");
+    if (!c3 && !/S3/i.test(x.chip || "")) throw Error(`This is an ${x.chip || "unknown chip"}: Board Doctor is for the ESP32-S3 and the 30-pin ESP32-C3.`);
+    if (c3 || specNow()?.id === C3) {
+      $("f-board").value = c3 ? C3 : "esp32s3"; // another chip than the one chosen
+      chosen = null;
+      drawAll();
+    }
     // A Dev Module: the version for this memory; other memory, the plain one.
     const sel = specNow();
     if (sel && (sel.variantOf || sel.id) === "esp32s3") {
@@ -998,9 +1069,10 @@ new ResizeObserver(() => document.documentElement.style.setProperty("--tools", $
 window.addEventListener("beforeunload", (e) => uploading && e.preventDefault());
 attempt(async () => {
   const catalog = await api("catalog");
-  boards = catalog.boards.filter((b) => b.family === "esp32" && /:esp32s3\b/.test(b.fqbn) && b.look);
-  const dev = (b) => (b.variantOf || b.id) === "esp32s3"; // the Dev Modules first
-  boards.sort((a, b) => dev(b) - dev(a));
+  // (as supports() in lib/doctorfw.js)
+  boards = catalog.boards.filter((b) => b.family === "esp32" && (/:esp32s3\b/.test(b.fqbn) || b.id === C3) && b.look);
+  const rank = (b) => ((b.variantOf || b.id) === "esp32s3" ? 0 : b.id === C3 ? 1 : 2); // the Dev Modules first
+  boards.sort((a, b) => rank(a) - rank(b));
   $("f-board").replaceChildren(...boards.map((b) => el("option", { value: b.id, textContent: b.label })));
   let own = {};
   try {

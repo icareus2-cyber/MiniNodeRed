@@ -13,7 +13,7 @@ const form = { board: "esp32s3", ssid: "net", password: "pw", brokerUrl: "mqtt:/
 const make = (f = form, opts) => build(validate(core.flow(f.board)), core.settings(f, opts));
 
 test("the Doctor's flow is valid and needs no pins", () => {
-  for (const board of ["esp32s3", "freenove-s3cam", "freenove-s3cam-n16r8", "esp32s3-eth"])
+  for (const board of ["esp32s3", "freenove-s3cam", "freenove-s3cam-n16r8", "esp32s3-eth", "esp32c3-dual"])
     assert.deepEqual(analyze(validate(core.flow(board)), board).errors, []);
 });
 test("one program takes updates over USB, WiFi and MQTT", () => {
@@ -57,6 +57,18 @@ test("USB, serial, flash and boot pins are left alone", () => {
   for (const p of [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]) assert.ok(!doctorfw.pins("esp32s3-eth", { psram: "auto" }).all.includes(p), `GPIO ${p}`);
   assert.ok(doctorfw.pins("esp32s3", { psram: "none" }).safe.includes(35));
 });
+test("the 30-pin ESP32-C3: its own pins, one core, no PSRAM", () => {
+  const { all, safe } = doctorfw.pins("esp32c3-dual", { psram: "auto" });
+  assert.deepEqual(all, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]); // not USB (18, 19) nor serial (20, 21)
+  assert.deepEqual(safe, [0, 1, 3, 4, 5, 6, 7, 10]); // not the boot pins
+  const fw = make({ ...form, board: "esp32c3-dual", psram: "opi" }); // (opi: left from an S3)
+  assert.doesNotMatch(fw.fqbn, /PSRAM/);
+  assert.match(fw.fqbn, /esp32c3:.*PartitionScheme=min_spiffs/);
+  assert.match(fw.source, /ci\.model != CHIP_ESP32C3/);
+  assert.match(fw.source, /k < 1; k\+\+/);
+  assert.doesNotMatch(fw.source, /jobs\[1\]|digitalRead\(0\) == LOW|undefined/);
+  assert.ok(!doctorfw.supports(require("../lib/boards").boards.esp32c3)); // the SuperMini
+});
 test("the PSRAM choice sets the board option; other boards are refused", () => {
   assert.match(make({ ...form, psram: "opi" }).fqbn, /PSRAM=opi/);
   assert.match(make({ ...form, psram: "none" }).fqbn, /PSRAM=disabled/);
@@ -84,6 +96,23 @@ test("the verdict never hides a failure and never passes a part of the tests", (
   assert.equal(core.verdict({ ...all("pass"), pins: { r: "warn" } }).state, "warn");
   assert.equal(core.verdict({ ...all("warn"), ram: { r: "fail" } }).state, "fail");
   assert.equal(core.verdict({ ram: { r: "pass" } }).state, "part");
+});
+test("speeds are compared with other chips: estimates, and the user's own measurements", () => {
+  for (const id of Object.keys(core.SPEED_RANGES)) {
+    assert.ok(core.SPEEDS.some((s) => s.id === id) && core.SPEED_UNITS[id], id);
+    for (const [lo, hi] of Object.values(core.SPEED_RANGES[id])) assert.ok(lo > 0 && lo < hi);
+  }
+  // Measured on an ESP32-S3 (Dev Module, 240 MHz).
+  for (const [id, v] of Object.entries({ cpu: 159.28, float: 39.81, ram: 380.5, psram: 22.29, flash: 12.61 })) {
+    const [lo, hi] = core.SPEED_RANGES[id]["ESP32-S3"];
+    assert.ok(lo <= v && v <= hi, id);
+  }
+  assert.equal(core.speedLanes("wifi", 5), null);
+  const { lanes, max } = core.speedLanes("cpu", 500, { "ESP32-C3": { a: 61, b: 64, me: 90 } }, "me");
+  assert.deepEqual(lanes.find((l) => l.chip === "ESP32-C3"), { chip: "ESP32-C3", range: [50, 85], own: [61, 64], boards: 2 });
+  assert.equal(lanes.find((l) => l.chip === "ESP32-S3").boards, 0);
+  assert.ok(max > 500);
+  assert.deepEqual(["ESP32-D0WD-V3", "ESP32-S3", "ESP32-C3", ""].map(core.chipFamily), ["ESP32", "ESP32-S3", "ESP32-C3", ""]);
 });
 test("what stops an update is said before it starts", () => {
   assert.match(core.updateProblem("usb", {}), /USB port/);
@@ -116,8 +145,8 @@ test("the page is reached from the editor", () => {
   for (const [, src] of html.matchAll(/(?:src|href)="(\/[^"]+\.(?:js|css))"/g)) assert.ok(fs.existsSync(path.join(__dirname, "../public", src)), src);
 });
 const cli = process.env.ARDUINO_CLI;
-test("Board Doctor compiles for the ESP32-S3", { skip: !cli && "set ARDUINO_CLI to compile", timeout: 900000 }, () => {
-  for (const f of [form, { board: "esp32s3" }, { board: "esp32s3", ssid: "n", psram: "opi" }]) {
+test("Board Doctor compiles for the ESP32-S3 and ESP32-C3", { skip: !cli && "set ARDUINO_CLI to compile", timeout: 900000 }, () => {
+  for (const f of [form, { board: "esp32s3" }, { board: "esp32s3", ssid: "n", psram: "opi" }, { ...form, board: "esp32c3-dual" }]) {
     const fw = make(f);
     const dir = path.join(fs.mkdtempSync(path.join(require("node:os").tmpdir(), "mf-doctor-")), "microflow");
     fs.mkdirSync(dir);

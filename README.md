@@ -658,13 +658,15 @@ Limits: the page must stay open and on screen (it keeps the screen on), because 
 
 ## Board Doctor (diagnostic program)
 
-**🩺 Board Doctor** in the left rail opens `/diagnostic` in its own tab. It tests an ESP32-S3 board (first sample: ESP32-S3 Dev Module; the other ESP32-S3 boards with a pin picture work too).
+**🩺 Board Doctor** in the left rail opens `/diagnostic` in its own tab. It tests an ESP32-S3 board (first sample: ESP32-S3 Dev Module; the other ESP32-S3 boards with a pin picture work too) or the 30-pin ESP32-C3 Mini dev board.
 
 1. **Update program**: choose the board and upload *Board Doctor* over USB (**Detect chip** finds the PSRAM type). The first time must be USB.
 2. **Connect** by USB, MQTT (Device ID) or Bluetooth (the board shows up as "Board Doctor"; Chrome or Edge).
 3. **Auto test**: 16 tests of the chip, memory, flash, clock, WiFi, Bluetooth and pins. The pin check uses only the chip's weak resistors, so nothing is driven. **Menu test**: BOOT button, RGB LED, wire test, full pin test (unplug everything first), I2C search. **Pins**: click a pin on the board's picture to switch or read it. **Speed**: CPU, memory, flash and the connection. **Report**: print or save.
 
 Three ways to update the program: **USB**, **WiFi (OTA)** and **MQTT (OTA)**. Board Doctor accepts all three (`otaVia: "both"`), and the page can put one of your saved flows on the board the same way, keeping remote update on.
+
+**Two boards**: two boards wired pin to pin, for a test program that uses both (both run Board Doctor, on this PC's USB, with their GND joined). Before the test program starts, it finds which pin is wired to which, checks each wire both ways (open wires, wires that touch, joined pins, pins held HIGH) and measures how fast each wire can switch: square waves from 1 kHz to 40 MHz, counted on the other board. Optionally it compares with the wires you expect and a speed you need. A test program can run the same check: `POST /api/doctor/pair` (`{"a":"COM5","b":"COM6","expect":"4-4,5-5","minHz":1000000}`), or `node tools/mfpair.js COM5 COM6` without Microflow (JSON, exit code 1 on a fail).
 
 A USB upload puts the WiFi name and password on the board, and the page then shows the board's IP address. The broker (**Set up…** in the MQTT box) can be a local one or a public one; a spare ESP32 can be the local one (MQTT broker board).
 
@@ -919,3 +921,4 @@ Flashing hardware is not exercised by automated tests.
 | `lib/doctorfw.js` | Board Doctor's firmware (`settings.doctor`): self-tests, pins, speed; the page is `public/diagnostic.html` with `public/diagnostic/` |
 | `lib/phonedevice.js` | Phone as a device: publishes for phones on a panel's broker; the phone app is `public/phone.html` with `public/phone/` |
 | `public/`           | Editor (`app.js`), panels (`panels.js`), serial and API helpers; `statusview.js` draws the Status display |
+| `lib/pairtest.js` | Board Doctor's two-board check: wires between two boards and their speed (`tools/mfpair.js`, `POST /api/doctor/pair`) |
