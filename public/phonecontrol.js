@@ -1291,3 +1291,64 @@ async function phoneSecurity() {
 
 $("periPwa").onclick = attempt(phoneControl);
 $("periSecurity").onclick = attempt(phoneSecurity);
+
+// ── Before ↥ Upload: is the phone control set up? ──
+// A flow made to be switched from a phone (a BLE phone node, as product #69, or a
+// PWA node) is useless until 📱 PWA · phone control has set up its panel, WiFi, the
+// Device ID and the broker, so until then it is not uploaded. Flows where a phone is
+// optional (the relay cards) are not held back.
+// → [] when the flow may be uploaded, else what is missing.
+function pwaMissing() {
+  const nodes = chipFlow().nodes || [];
+  const panel = nodes.some((n) => n.type === "pwa" || String(n.config?.vars || "").includes(PHONE_MARK));
+  const local = nodes.some((n) => String(n.config?.html || "").includes(PHONE_PAGE_MARK));
+  const ble = nodes.some((n) => n.type === "ble-phone");
+  if (!panel && !local && !ble) return [];
+  const missing = [];
+  // The button's own program (cloud: the C/C++ node it marks; local: its web page).
+  const made = local || nodes.some((n) => String(n.config?.vars || "").includes(PHONE_MARK));
+  if (!made) missing.push("the phone panel is not set up yet (📱 PWA · phone control)");
+  if (!$("netOn").checked) missing.push("WiFi and MQTT are switched off (Device panel)");
+  else if (!$("ssid").value.trim()) missing.push("no WiFi name (SSID) in the Device panel");
+  if (!$("deviceId").value.trim()) missing.push("no Device ID");
+  if (!local) {
+    if ($("netOn").checked && !$("mqttOn").checked) missing.push("MQTT is off, so the phone panel cannot reach the board");
+    else if ($("mqttOn").checked && !$("brokerUrl").value.trim()) missing.push("no MQTT broker");
+  }
+  return missing;
+}
+// For the upload buttons inside the upload windows: stop with a message.
+function pwaUploadGuard() {
+  const missing = pwaMissing();
+  if (missing.length)
+    throw Error(`Set up phone control first (📱 PWA · phone control, under PERIPHERAL DEVICES): ${missing.join("; ")}.`);
+}
+// ↥ Upload to board: true = go on; otherwise a window explains and offers 📱 PWA.
+async function pwaReadyCheck() {
+  const missing = pwaMissing();
+  if (!missing.length) return true;
+  const box = el("div");
+  box.append(el("p", "", "This flow is switched from a phone, so it is uploaded only after its phone control is set up:"));
+  const list = el("ul");
+  for (const m of missing) list.append(el("li", "", m));
+  box.append(list);
+  box.append(
+    el(
+      "p",
+      "muted",
+      "📱 Set up PWA adds the phone panel, sets WiFi, the Device ID and the MQTT broker, and shows the QR code for the phone. Then press ↥ Upload again.",
+    ),
+  );
+  const row = el("div", "actions");
+  const setup = el("button", "primary", "📱 Set up PWA");
+  const cancel = el("button", "", "Cancel");
+  row.append(setup, cancel);
+  box.append(row);
+  setup.onclick = attempt(async () => {
+    $("modal").close();
+    await phoneControl();
+  });
+  cancel.onclick = () => $("modal").close();
+  modal("Set up phone control before upload", box);
+  return false;
+}

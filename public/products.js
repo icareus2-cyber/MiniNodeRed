@@ -7,6 +7,7 @@
 // The flow remembers its product (flow.product; in a multi-chip project chip.product),
 // as long as its board is the product's board.
 let products = null; // from /api/products, loaded once
+let productsAllChips = false; // PRODUCTS tab: every card, not only the chosen chip's
 
 const loadProducts = async () => (products ||= await api("products"));
 const productBoard = (p) => p.board;
@@ -35,7 +36,30 @@ async function renderProducts() {
   }
   box.append(el("div", "group-label", "PRODUCTS"));
   if (!list.length) box.append(el("p", "muted", "No products yet."));
-  for (const p of list) {
+  // Only the cards for the chip chosen in the Device panel (ESP8266, ESP32-S3 …),
+  // unless "All chips" is ticked.
+  const chipOf = (id) => {
+    const b = boards.find((x) => x.id === id);
+    return typeof boardChipOf === "function" ? boardChipOf(b) || b?.family || id : b?.family || id;
+  };
+  const chip = chipOf($("board").value);
+  const shown = productsAllChips ? list : list.filter((p) => chipOf(productBoard(p)) === chip);
+  if (list.length) {
+    const filter = el("label", "product-filter");
+    const all = Object.assign(el("input"), { type: "checkbox", checked: productsAllChips });
+    all.onchange = attempt(async () => {
+      productsAllChips = all.checked;
+      await renderProducts();
+    });
+    filter.append(
+      all,
+      ` All chips (${productsAllChips ? `${list.length} cards` : `showing ${shown.length} for ${chip}`})`,
+    );
+    box.append(filter);
+    if (!shown.length)
+      box.append(el("p", "muted", `No ready-made cards for ${chip} yet. Tick All chips to see the others, or change the board in the Device panel.`));
+  }
+  for (const p of shown) {
     const card = el("div", "product-card");
     const open = el("button", "example-item");
     open.title = `${exampleNo(p)}${p.description}`;
@@ -269,6 +293,10 @@ $("product").onchange = attempt(async () => {
 
 // The board can change elsewhere too (a flow opened, a chip switched, Change board).
 $("board").addEventListener("change", syncProduct);
+// The PRODUCTS tab follows the board: its chip's cards only.
+$("board").addEventListener("change", () => {
+  if (!$("productsPane").hidden) renderProducts().catch(() => {});
+});
 loadProducts()
   .then(syncProduct)
   .catch(() => {}); // no products: the Product list offers the bare boards

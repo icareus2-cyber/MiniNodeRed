@@ -388,6 +388,7 @@ async function watchStart(port, note, ms = 12000) {
 // Runs uploadInBrowser inside a window: go = its button, progress = a bar
 // (.ota-progress), result = where the outcome shows. For guests and logged-in users.
 async function browserUploadInto({ go, progress, result, compact = false, details = null }) {
+  if (typeof pwaUploadGuard === "function") pwaUploadGuard(); // phonecontrol.js: phone control set up first
   if (boards.find((b) => b.id === settings().board)?.family === "rp2040")
     return picoUploadInto({ go, progress, result });
   showConsole("upload"); // the console follows the upload

@@ -167,7 +167,7 @@ test("↥ Upload opens the Upload & Test window: chips side by side, program det
   const panels = fs.readFileSync(path.join(__dirname, "../public/panels.js"), "utf8").replace(/\r\n/g, "\n");
   const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8");
   // The toolbar's Upload opens the combined window (the old window without Web Serial).
-  assert.match(panels, /\$\("upload"\)\.onclick = attempt\(async \(\) => \{\n  if \(typeof openTestWindow === "function" && webSerialSupported\) return openTestWindow\(\{ upload: true \}\);\n  return uploadArea\(false\);/);
+  assert.match(panels, /\$\("upload"\)\.onclick = attempt\(async \(\) => \{\n  \/\/ [^\n]*\n  if \(typeof pwaReadyCheck === "function" && !\(await pwaReadyCheck\(\)\)\) return;\n  if \(typeof openTestWindow === "function" && webSerialSupported\) return openTestWindow\(\{ upload: true \}\);\n  return uploadArea\(false\);/);
   const area = /async function uploadArea\(compact = false\) \{[\s\S]*?\n\}\n/.exec(panels)[0];
   // Compact: warnings, the node list, sizes and the code only under Program details.
   assert.match(area, /\(compact \? details : area\)\.append\(warningList\(warnings\)\)/);

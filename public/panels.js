@@ -1396,6 +1396,8 @@ const PUBLIC_BROKER = "test.mosquitto.org";
 // ↥ Upload to board: the Upload & Test window (testwindow.js), each chip with its own
 // upload section and terminal side by side; without Web Serial, the upload window.
 $("upload").onclick = attempt(async () => {
+  // A phone-control flow is uploaded only after 📱 PWA has set it up (phonecontrol.js).
+  if (typeof pwaReadyCheck === "function" && !(await pwaReadyCheck())) return;
   if (typeof openTestWindow === "function" && webSerialSupported) return openTestWindow({ upload: true });
   return uploadArea(false);
 });
@@ -1427,6 +1429,7 @@ async function uploadArea(compact = false) {
       go.onclick = attemptIn(result, async () => {
         if ($("upload").disabled) throw Error("Another upload is running: wait for it to finish.");
         if (currentChipId() !== chipAt) showChip(chipAt);
+        if (typeof pwaUploadGuard === "function") pwaUploadGuard(); // phonecontrol.js
         status("busy", "⏳ Uploading…");
         try {
           await browserUploadInto({ go, progress, result, compact, details });
@@ -1770,6 +1773,7 @@ async function uploadArea(compact = false) {
   progress.hidden = true;
   approve.onclick = attemptIn(compact && resultBox, async () => {
     if (compact && $("upload").disabled) throw Error("Another upload is running: wait for it to finish.");
+    if (typeof pwaUploadGuard === "function") pwaUploadGuard(); // phonecontrol.js
     showConsole("upload"); // the console follows the upload
     // Current settings, not the ones from when the dialog opened: the fix buttons
     // (e.g. Use test.mosquitto.org) change them while the dialog is open.

@@ -30,7 +30,42 @@ function markUploaded() {
   try {
     localStorage.setItem(printKey(), flowPrint());
   } catch {}
+  rememberUploadedBoard();
 }
+// The boards (serial port, Device ID) this browser has uploaded Microflow firmware
+// to: ✓ Verify board needs that firmware to answer, so it stays grey before.
+const UPLOADED_BOARDS = "mf.uploadedBoards";
+function uploadedBoards() {
+  try {
+    return JSON.parse(localStorage.getItem(UPLOADED_BOARDS) || "[]");
+  } catch {
+    return [];
+  }
+}
+function rememberUploadedBoard() {
+  const keys = [document.getElementById("serialPort")?.value, document.getElementById("deviceId")?.value]
+    .map((v) => String(v || "").trim().toLowerCase())
+    .filter(Boolean);
+  const list = [...new Set([...keys, ...uploadedBoards()])].slice(0, 200);
+  try {
+    localStorage.setItem(UPLOADED_BOARDS, JSON.stringify(list));
+  } catch {}
+  verifyButtonState();
+}
+function verifyButtonState() {
+  const b = document.getElementById("verifyBoard");
+  if (!b) return;
+  const known = uploadedBoards();
+  const port = String(document.getElementById("serialPort")?.value || "").trim().toLowerCase();
+  const id = String(document.getElementById("deviceId")?.value || "").trim().toLowerCase();
+  const ok = (port && known.includes(port)) || (id && known.includes(id)) || uploadedState() !== "never";
+  if (b.disabled === !ok) return;
+  b.disabled = !ok;
+  b.title = ok
+    ? "Check the board over USB (firmware build, WiFi, MQTT) and ping it through the broker"
+    : "Upload to this board first: Verify asks the Microflow firmware on the board, so a new chip or one with other firmware cannot answer.";
+}
+setInterval(verifyButtonState, 1000); // the port and Device ID also change by code
 function uploadedState() {
   let saved = null;
   try {

@@ -5397,3 +5397,18 @@ button.tw-connected {
 .phone-test-out { font-size: 12px; line-height: 1.5; word-break: break-word; }
 .phone-test-out .pass { color: var(--ok, #2f9e5b); }
 .phone-test-out .fail { color: var(--err, #c0392b); }
+.board-test {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line, #d5e0db);
+}
+.board-test p {
+  margin: 6px 0 0;
+}
+.product-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  margin: 2px 0 8px;
+}
