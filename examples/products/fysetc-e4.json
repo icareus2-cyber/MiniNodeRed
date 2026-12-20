@@ -1,0 +1,401 @@
+{
+  "title": "FYSETC E4 · 3D printer board (4 motors, endstops, temperatures)",
+  "description": "A FYSETC E4: an ESP32 3D printer board with four TMC2209 motor drivers on it, so no driver modules or other circuits to add. Upload it over USB and open the serial monitor (115200): \"move x 10\" moves the X motor 10 mm (minus goes back), likewise y, z and e; \"move fan on|off\" switches the fan output; \"move status\" shows the endstop levels and the hotend and bed temperatures. The drivers share one ENABLE (GPIO 25, on the X motor), so all four stay powered. FYSETC publishes the board's schematic.",
+  "wiring": [
+    "12–24 V DC supply → the board's power input (check + and −)",
+    "Stepper motors (4-wire) → the X, Y, Z and E0 motor connectors",
+    "Endstop switches → X-STOP, Y-STOP, Z-STOP",
+    "100 k NTC thermistors → TH0 (hotend) and TB (bed)",
+    "Fan → FAN (it runs on the supply voltage: use a fan for 12 or 24 V to match)",
+    "micro-USB → the computer, for uploading and the serial monitor"
+  ],
+  "safety": "The heater outputs (HEATER GPIO 2, BED GPIO 4) are left off in this flow: a heater switched on without a temperature limit can overheat and start a fire, so add one only with a cut-off on the thermistor reading, and never leave it running unattended. Unplug or plug motors only with the power off, or the drivers can be damaged. Microstepping is set to 1/16 here; if moves come out the wrong length, set each motor part's Microstepping to what its driver uses.",
+  "flow": {
+    "name": "FYSETC E4 · 3D printer board",
+    "board": "fysetc-e4",
+    "mqtt": false,
+    "nodes": [
+      {
+        "id": "cmd",
+        "type": "terminal",
+        "label": "Terminal move",
+        "name": "MOVECMD",
+        "x": 40,
+        "y": 40,
+        "config": {
+          "command": "move"
+        }
+      },
+      {
+        "id": "xs",
+        "type": "pin-in",
+        "label": "X endstop",
+        "name": "XSTOP",
+        "x": 40,
+        "y": 130,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 34,
+          "mode": "change",
+          "startup": "level",
+          "part": "xsp"
+        }
+      },
+      {
+        "id": "ys",
+        "type": "pin-in",
+        "label": "Y endstop",
+        "name": "YSTOP",
+        "x": 40,
+        "y": 210,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 35,
+          "mode": "change",
+          "startup": "level",
+          "part": "ysp"
+        }
+      },
+      {
+        "id": "zs",
+        "type": "pin-in",
+        "label": "Z endstop",
+        "name": "ZSTOP",
+        "x": 40,
+        "y": 290,
+        "config": {
+          "kind": "gpio-in",
+          "signal": "level",
+          "pin": 15,
+          "mode": "change",
+          "startup": "level",
+          "part": "zsp"
+        }
+      },
+      {
+        "id": "th",
+        "type": "pin-in",
+        "label": "Hotend thermistor TH0",
+        "name": "HOTEND",
+        "x": 40,
+        "y": 370,
+        "config": {
+          "kind": "ntc",
+          "signal": "temperature",
+          "pin": 36,
+          "decimals": 1,
+          "interval": 2000,
+          "unit": "c",
+          "part": "thp"
+        }
+      },
+      {
+        "id": "tb",
+        "type": "pin-in",
+        "label": "Bed thermistor TB",
+        "name": "BED",
+        "x": 40,
+        "y": 450,
+        "config": {
+          "kind": "ntc",
+          "signal": "temperature",
+          "pin": 39,
+          "decimals": 1,
+          "interval": 2000,
+          "unit": "c",
+          "part": "tbp"
+        }
+      },
+      {
+        "id": "code",
+        "type": "arduino",
+        "label": "Printer",
+        "name": "PRINTER",
+        "x": 330,
+        "y": 250,
+        "config": {
+          "vars": "// What the board reports: the endstop levels (raw 0 / 1) and the two temperatures.\nint xStop = 0, yStop = 0, zStop = 0;\nfloat tHot = 0, tBed = 0;\nbool fanOn = false;\nString status() {\n  return String(\"endstops X \") + xStop + \" Y \" + yStop + \" Z \" + zStop +\n         \" | hotend \" + String(tHot, 1) + \" C, bed \" + String(tBed, 1) +\n         \" C | fan \" + (fanOn ? \"on\" : \"off\");\n}",
+          "setup": "message(\"FYSETC E4 ready. Type: move x 10 (mm, minus = back), move y -5, move z 1, move e 5, move fan on|off, move status\");",
+          "message": "// Endstops and thermistors: keep the latest value.\nif (from == \"XSTOP\") xStop = XSTOP;\nif (from == \"YSTOP\") yStop = YSTOP;\nif (from == \"ZSTOP\") zStop = ZSTOP;\nif (from == \"HOTEND\") tHot = HOTEND;\nif (from == \"BED\") tBed = BED;\n// Terminal: \"move x 10\", \"move fan on\", \"move status\".\nif (from == \"MOVECMD\") {\n  String v = value;\n  v.trim();\n  v.toLowerCase();\n  int sp = v.indexOf(' ');\n  String who = sp < 0 ? v : v.substring(0, sp);\n  String what = sp < 0 ? \"\" : v.substring(sp + 1);\n  what.trim();\n  float mm = what.toFloat();\n  bool ok = true;\n  // The motors: Output pin boxes (Stepper, move by mm) wired after this node.\n  if (who == \"x\") X = mm;\n  else if (who == \"y\") Y = mm;\n  else if (who == \"z\") Z = mm;\n  else if (who == \"e\") E = mm;\n  else if (who == \"fan\") {\n    fanOn = what == \"on\";\n    FAN = fanOn;\n  } else if (who != \"status\") ok = false;\n  message(ok ? status() : \"Use: move x|y|z|e <mm>, move fan on|off, move status\");\n}",
+          "loop": "",
+          "error": ""
+        }
+      },
+      {
+        "id": "mx",
+        "type": "pin-out",
+        "label": "X motor",
+        "name": "X",
+        "x": 620,
+        "y": 40,
+        "config": {
+          "kind": "stepper",
+          "signal": "distance",
+          "pin": 27,
+          "rpm": 60,
+          "accel": 120,
+          "part": "mxm"
+        }
+      },
+      {
+        "id": "my",
+        "type": "pin-out",
+        "label": "Y motor",
+        "name": "Y",
+        "x": 620,
+        "y": 130,
+        "config": {
+          "kind": "stepper",
+          "signal": "distance",
+          "pin": 33,
+          "rpm": 60,
+          "accel": 120,
+          "part": "mym"
+        }
+      },
+      {
+        "id": "mz",
+        "type": "pin-out",
+        "label": "Z motor",
+        "name": "Z",
+        "x": 620,
+        "y": 220,
+        "config": {
+          "kind": "stepper",
+          "signal": "distance",
+          "pin": 14,
+          "rpm": 60,
+          "accel": 120,
+          "part": "mzm"
+        }
+      },
+      {
+        "id": "me",
+        "type": "pin-out",
+        "label": "E0 extruder motor",
+        "name": "E",
+        "x": 620,
+        "y": 310,
+        "config": {
+          "kind": "stepper",
+          "signal": "distance",
+          "pin": 16,
+          "rpm": 60,
+          "accel": 120,
+          "part": "mem"
+        }
+      },
+      {
+        "id": "fan",
+        "type": "pin-out",
+        "label": "Fan",
+        "name": "FAN",
+        "x": 620,
+        "y": 400,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 13,
+          "mode": "level",
+          "part": "fanp"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "cmd",
+        "to": "code"
+      },
+      {
+        "from": "xs",
+        "to": "code"
+      },
+      {
+        "from": "ys",
+        "to": "code"
+      },
+      {
+        "from": "zs",
+        "to": "code"
+      },
+      {
+        "from": "th",
+        "to": "code"
+      },
+      {
+        "from": "tb",
+        "to": "code"
+      },
+      {
+        "from": "code",
+        "to": "mx"
+      },
+      {
+        "from": "code",
+        "to": "my"
+      },
+      {
+        "from": "code",
+        "to": "mz"
+      },
+      {
+        "from": "code",
+        "to": "me"
+      },
+      {
+        "from": "code",
+        "to": "fan"
+      }
+    ],
+    "parts": [
+      {
+        "id": "xsp",
+        "type": "gpio-in",
+        "name": "X endstop (GPIO 34)",
+        "pins": {
+          "pin": 34
+        },
+        "config": {
+          "pull": "none",
+          "debounce": 10
+        }
+      },
+      {
+        "id": "ysp",
+        "type": "gpio-in",
+        "name": "Y endstop (GPIO 35)",
+        "pins": {
+          "pin": 35
+        },
+        "config": {
+          "pull": "none",
+          "debounce": 10
+        }
+      },
+      {
+        "id": "zsp",
+        "type": "gpio-in",
+        "name": "Z endstop (GPIO 15)",
+        "pins": {
+          "pin": 15
+        },
+        "config": {
+          "pull": "none",
+          "debounce": 10
+        }
+      },
+      {
+        "id": "thp",
+        "type": "ntc",
+        "name": "Hotend thermistor TH0 (GPIO 36)",
+        "pins": {
+          "pin": 36
+        },
+        "config": {
+          "beta": 3950,
+          "r0": 100,
+          "series": 4.7
+        }
+      },
+      {
+        "id": "tbp",
+        "type": "ntc",
+        "name": "Bed thermistor TB (GPIO 39)",
+        "pins": {
+          "pin": 39
+        },
+        "config": {
+          "beta": 3950,
+          "r0": 100,
+          "series": 4.7
+        }
+      },
+      {
+        "id": "mxm",
+        "type": "stepper",
+        "name": "X motor",
+        "pins": {
+          "step": 27,
+          "dir": 26,
+          "en": 25
+        },
+        "config": {
+          "driver": "stepdir",
+          "stepsPerRev": 200,
+          "microsteps": "16",
+          "mmPerRev": 40,
+          "reverse": "no",
+          "idle": "hold"
+        }
+      },
+      {
+        "id": "mym",
+        "type": "stepper",
+        "name": "Y motor",
+        "pins": {
+          "step": 33,
+          "dir": 32,
+          "en": -1
+        },
+        "config": {
+          "driver": "stepdir",
+          "stepsPerRev": 200,
+          "microsteps": "16",
+          "mmPerRev": 40,
+          "reverse": "no",
+          "idle": "hold"
+        }
+      },
+      {
+        "id": "mzm",
+        "type": "stepper",
+        "name": "Z motor",
+        "pins": {
+          "step": 14,
+          "dir": 12,
+          "en": -1
+        },
+        "config": {
+          "driver": "stepdir",
+          "stepsPerRev": 200,
+          "microsteps": "16",
+          "mmPerRev": 8,
+          "reverse": "no",
+          "idle": "hold"
+        }
+      },
+      {
+        "id": "mem",
+        "type": "stepper",
+        "name": "E0 extruder motor",
+        "pins": {
+          "step": 16,
+          "dir": 17,
+          "en": -1
+        },
+        "config": {
+          "driver": "stepdir",
+          "stepsPerRev": 200,
+          "microsteps": "16",
+          "mmPerRev": 30,
+          "reverse": "no",
+          "idle": "hold"
+        }
+      },
+      {
+        "id": "fanp",
+        "type": "gpio-out",
+        "name": "Fan (GPIO 13, FAN)",
+        "pins": {
+          "pin": 13
+        },
+        "config": {
+          "active": "high"
+        }
+      }
+    ]
+  },
+  "tests": []
+}
