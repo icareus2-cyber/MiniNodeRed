@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; base-uri 'none'; form-action 'none'" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'" />
 <meta name="referrer" content="no-referrer" />
-<meta name="description" content="How to use Microflow: build a flow, simulate it, upload it to an ESP8266 or ESP32 board and test it. Includes what is new in the December 2026 update." />
+<meta name="description" content="How to use Microflow: build a flow, simulate it, upload it to an ESP8266 or ESP32 board and test it. Includes what is new in the December 2026 updates: control panels, phone as a device and Board Doctor." />
 <title>Microflow operation manual</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
@@ -91,6 +91,11 @@ tr:last-child td { border-bottom: 0; }
   .s-rail { line-height: 1.4; }
 }
 
+figure { margin: 16px 0 20px; }
+figure img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); box-shadow: 0 4px 18px #0001; }
+figcaption { font-size: 13.5px; color: var(--muted); margin-top: 6px; }
+.howto-link { display: inline-block; margin-top: 10px; padding: 6px 14px; border-radius: 8px; border: 1px solid #ffffff55; text-decoration: none; font-weight: 700; }
+
 footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; color: var(--muted); font-size: 14px; }
 @media print {
   nav.toc, .hero a { display: none; }
@@ -108,8 +113,9 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <div class="logo">&mu;</div>
     <div>
       <h1>Microflow operation manual</h1>
-      <p>Build a flow, simulate it, upload it to a board and test it. Updated for the December 2026 release (editor v2.0).</p>
+      <p>Build a flow, simulate it, upload it to a board and test it. Updated 19 December 2026 (editor v2.0).</p>
       <p><a href="/">Open Microflow</a> · <a href="/pwa/">Phone panel</a></p>
+      <p><a class="howto-link" href="/video/microflow-how-to.mp4">&#9654; How-to video (3 min)</a></p>
     </div>
   </div>
 </header>
@@ -129,7 +135,9 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li><a href="#test">Test and debug a board</a></li>
     <li><a href="#files">Save, open and share</a></li>
     <li><a href="#phone">Phone panel and cloud MQTT</a></li>
-    <li><a href="#examples">Starter examples</a></li>
+    <li><a href="#panels">Control panels</a></li>
+    <li><a href="#doctor">Board Doctor</a></li>
+    <li><a href="#examples">Examples</a></li>
     <li><a href="#keys">Keyboard shortcuts</a></li>
     <li><a href="#trouble">Troubleshooting</a></li>
   </ol>
@@ -140,12 +148,23 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 <!-- 1 -->
 <section id="new">
   <h2><span class="num">1</span>What's new in this update</h2>
-  <p class="lead">The main changes since the November release.</p>
+  <p class="lead">New since 5 December.</p>
+  <div class="cards">
+    <div class="card"><span class="tag">PANELS</span><h3>🎛 Control panels</h3><p>Operator screens for boards over MQTT: switches, sliders, lamps, gauges, trend charts, camera pictures and moving mimic symbols (tank, pump, valve, motor…). <a href="#panels">How to use it</a></p></div>
+    <div class="card"><span class="tag">PANELS</span><h3>Machine panels</h3><p>Five ready-made machines (#70–#74) that run with no board and no broker, plus 🔌 I/O pins, a printable 🗺 Pin diagram and Make the program for a real one. <a href="#machines">How to use it</a></p></div>
+    <div class="card"><span class="tag">PANELS</span><h3>⬇ App for operators</h3><p>Turns a panel into one Windows program (.exe) for the operator's PC: no Microflow, Node or installation needed. <a href="#operatorapp">How to use it</a></p></div>
+    <div class="card"><span class="tag">PHONE</span><h3>Phone as a device</h3><p>An Android phone becomes a board for a panel: camera, GPS and a Bluetooth bridge to an ESP32 (#69). <a href="#phonedevice">How to use it</a></p></div>
+    <div class="card"><span class="tag">TEST</span><h3>🩺 Board Doctor</h3><p>Tests an ESP32-S3 or ESP32-C3 board: 16 automatic tests, a clickable pin picture, speed tests and a printable report. <a href="#doctor">How to use it</a></p></div>
+    <div class="card"><span class="tag">TEST</span><h3>Two-board wire check</h3><p>Finds which pin is wired to which between two boards, checks every wire and measures how fast it can switch. <a href="#twoboards">How to use it</a></p></div>
+    <div class="card"><span class="tag">PRODUCTS</span><h3>Camera board product</h3><p>#67 Freenove ESP32-S3 WROOM CAM: 4 inputs, 4 outputs and still pictures on request. #68 adds a ready-made control panel for it.</p></div>
+    <div class="card"><span class="tag">HELP</span><h3>▶ How-to video</h3><p>A 3-minute tour with English captions, on the home page and <a href="/video/microflow-how-to.mp4">here</a>. This manual now has screenshots.</p></div>
+  </div>
+  <h3>Earlier in December</h3>
   <div class="cards">
     <div class="card"><span class="tag">PRODUCTS</span><h3>Start from a product</h3><p>A complete circuit, e.g. an ESP8266 with a 1-, 2-, 4- or 8-channel relay module: board, wired parts, wiring steps and a starter flow. In the Device tab, Product replaces Board. <a href="#product">How to use it</a></p></div>
     <div class="card"><span class="tag">PHONE</span><h3>📱 PWA button</h3><p>At the bottom of Peripheral devices: one click adds the phone logic for the relays, sets the broker and shows a QR code for <a href="/pwa/">/pwa/</a>. <a href="#pwabutton">How to use it</a></p></div>
     <div class="card"><span class="tag">PHONE</span><h3>Phone switch panel</h3><p>A ready-made phone app with 1–10 switches, toggle or push buttons, hosted free at <a href="/pwa/">/pwa/</a>. Board side: example #56. <a href="#phone">How to use it</a></p></div>
-    <div class="card"><span class="tag">MQTT</span><h3>Cloud brokers over TLS</h3><p>ESP32 boards connect with TLS when the firmware broker port is <code>8883</code>, as HiveMQ Cloud requires.</p></div>
+    <div class="card"><span class="tag">MQTT</span><h3>Cloud brokers over TLS</h3><p>ESP32 boards connect with TLS when the firmware broker port is <code>8883</code>, as EMQX Cloud Serverless requires.</p></div>
     <div class="card"><span class="tag">EXAMPLES</span><h3>Starter examples</h3><p>One per board family (#57–#61), with nothing to wire, plus an ESP8266 ↔ ESP32 I2C link test (#62).</p></div>
     <div class="card"><span class="tag">PARTS</span><h3>SD card</h3><p>Log values to a microSD card with no code, or read and write files from C/C++ nodes. Works in the simulator too.</p></div>
     <div class="card"><span class="tag">FILES</span><h3>Open: flows in your browser</h3><p>Keep up to 5 flows in this browser under a name, next to Save. Handy for guests.</p></div>
@@ -170,7 +189,8 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   </ol>
   <div class="wrap"><table>
     <tr><th></th><th>Guest</th><th>Logged in</th></tr>
-    <tr><td>Design, simulate and compile flows</td><td>✓</td><td>✓</td></tr>
+    <tr><td>Design and compile flows</td><td>✓</td><td>✓</td></tr>
+    <tr><td>▶ Simulate on the PC, control panels</td><td>—</td><td>✓</td></tr>
     <tr><td>Download firmware</td><td>✓</td><td>✓</td></tr>
     <tr><td>Keep flows</td><td>In this browser (<b>Open</b>, <b>Export</b>)</td><td>On the server (<b>Save</b>, History)</td></tr>
     <tr><td>Other server tools (devices, tests, saved settings)</td><td>—</td><td>✓, each user sees only their own</td></tr>
@@ -198,7 +218,9 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <div class="s-right"><b>Right panel</b>Device · Node · Console · Ask AI<br><br>Hide or show: <kbd>Ctrl</kbd>+<kbd>.</kbd></div>
     <div class="s-bottom"><b>Bottom bar</b>▶ Simulate · ▶ Start real · ■ Stop · ⬒ Split</div>
   </div>
-  <p class="legend">Left rail, top to bottom: Flow editor, Saved flows, Devices, Builds &amp; uploads, MQTT broker board, Remote Installer, Settings. The MF badge is your account.</p>
+  <p class="legend">Left rail: Flow editor, Saved flows, Devices, Builds &amp; uploads, MQTT broker board, 🎛 Control panels, 🩺 Board Doctor, Remote Installer and Settings. The badge at the bottom is your account (G for a guest).</p>
+  <figure><a href="img/editor.jpg"><img src="img/editor.jpg" alt="The editor with an empty flow: palette (left), Peripheral devices, CPU program and the Device panel (right)." loading="lazy" width="1600" height="900" /></a><figcaption>The editor with an empty flow: palette (left), Peripheral devices, CPU program and the Device panel (right).</figcaption></figure>
+
   <div class="wrap"><table>
     <tr><th>Area</th><th>Use it to</th></tr>
     <tr><td><b>PARTS</b></td><td>Add hardware: buttons, LEDs, relays, sensors, servos, displays, serial port, SD card. Each part gets its pins and an Input pin or Output pin node.</td></tr>
@@ -208,7 +230,10 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <tr><td><b>Device</b> tab</td><td>Product (or a bare board), serial port, WiFi, broker, Device ID, build type (Debug / Release), remote update, 🔍 Chip info, ✓ Verify board.</td></tr>
     <tr><td><b>Node</b> tab</td><td>Properties of the selected node. ❓ Help example at the bottom shows a small working example.</td></tr>
     <tr><td><b>Console</b> tab</td><td>Messages from Simulation, Upload or All, the serial monitor strip and the ⌨ Terminal.</td></tr>
+    <tr><td><b>Ask AI</b> tab</td><td>Suggested questions about the selected node, with a ready answer about how Microflow does it. Copy a question into Copilot, Gemini or another AI.</td></tr>
   </table></div>
+  <figure><a href="img/ask-ai.jpg"><img src="img/ask-ai.jpg" alt="Ask AI with the C/C++ node selected: a suggested question and Microflow's own answer." loading="lazy" width="1600" height="900" /></a><figcaption>Ask AI with the C/C++ node selected: a suggested question and Microflow's own answer.</figcaption></figure>
+
 </section>
 
 <!-- 4 -->
@@ -222,6 +247,8 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li>Click the product: it opens as a new flow on its board, with its parts in Peripheral devices and a working program.</li>
     <li>Upload over USB, open the serial monitor (115200) and type <code>relay 1 on</code>, <code>relay 2 toggle</code>, <code>relay all off</code> or <code>relay status</code>. In ▶ Simulate, the switches on the screen work the relays too.</li>
   </ol>
+  <figure><a href="img/products-wiring.jpg"><img src="img/products-wiring.jpg" alt="PRODUCTS tab: product #64 with its Wiring steps open." loading="lazy" width="1600" height="900" /></a><figcaption>PRODUCTS tab: product #64 with its Wiring steps open.</figcaption></figure>
+  <figure><a href="img/product-opened.jpg"><img src="img/product-opened.jpg" alt="Product #64 opened: the relays on D1 and D2 in Peripheral devices, the terminal command and two switches feeding the Relays C/C++ node." loading="lazy" width="1600" height="900" /></a><figcaption>Product #64 opened: the relays on D1 and D2 in Peripheral devices, the terminal command and two switches feeding the Relays C/C++ node.</figcaption></figure>
   <p>In the <b>Device</b> tab, <b>Product</b> replaces Board. Choosing a product sets its board and adds the parts the board on screen still lacks; bare boards are in the same list. The board itself is under <b>Change board</b>, for another variant.</p>
   <div class="note"><b>For admins:</b> build a board with its parts and a flow, then <b>＋ Save this flow as a product</b> at the top of the PRODUCTS tab. Give it a title, a description, wiring steps (drafted from the parts' pins) and a safety note. <b>✎ Edit</b> and <b>Delete</b> are under each product. Products are kept in Microflow's database; everyone else can open them.</div>
   <div class="warn">Relay contacts may switch mains voltage. Wire them with the power off, keep them out of reach, and let a qualified person do mains wiring.</div>
@@ -234,6 +261,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li><b>Set properties</b>: select a node and edit it in the Node tab.</li>
     <li><b>Save</b> (or Open › Save in browser as a guest).</li>
   </ol>
+  <figure><a href="img/node-properties.jpg"><img src="img/node-properties.jpg" alt="Switch 1 selected: its label, variable name and type in the Node tab, with an explanation and ❓ Help example below." loading="lazy" width="1600" height="900" /></a><figcaption>Switch 1 selected: its label, variable name and type in the Node tab, with an explanation and ❓ Help example below.</figcaption></figure>
   <h3>Editing</h3>
   <ul>
     <li><b>Select several:</b> <kbd>Ctrl</kbd>/<kbd>Shift</kbd>+click, or drag a box on empty canvas. Dragging one selected node moves them all.</li>
@@ -288,6 +316,8 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li><b>onError()</b> runs when something goes wrong: <code>WiFiLost</code>, <code>MqttLost</code>, <code>LowMemory</code>, <code>RestartedAfterCrash</code>, or an input that stays silent too long. Use <code>error("text")</code> and <code>message("text")</code> to report to the terminal.</li>
     <li>For security, <code>#include</code>, assembly and compiler attributes are refused.</li>
   </ul>
+  <figure><a href="img/cpp-node.jpg"><img src="img/cpp-node.jpg" alt="The code of a C/C++ node. The nodes wired to it appear as variables (SW1, SW2, R1…); ⚙ Check with compiler tests it." loading="lazy" width="1600" height="900" /></a><figcaption>The code of a C/C++ node. The nodes wired to it appear as variables (SW1, SW2, R1…); ⚙ Check with compiler tests it.</figcaption></figure>
+
   <h3>SD card file functions</h3>
   <div class="wrap"><table>
     <tr><th>Function</th><th>Does</th></tr>
@@ -302,7 +332,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 <!-- 7 -->
 <section id="simulate">
   <h2><span class="num">7</span>Simulate on the PC</h2>
-  <p>No board needed. Press <b>▶ Simulate</b> in the bottom bar: the flow runs on screen exactly as it is, without saving or compiling. With unsaved changes it asks: <b>Save &amp; simulate</b>, <b>Simulate without saving</b> or <b>Cancel</b>.</p>
+  <p>No board needed (log in first: guests cannot simulate). Press <b>▶ Simulate</b> in the bottom bar: the flow runs on screen exactly as it is, without saving or compiling. With unsaved changes it asks: <b>Save &amp; simulate</b>, <b>Simulate without saving</b> or <b>Cancel</b>.</p>
   <ul>
     <li>Click inputs on the nodes: <b>PUSH</b> and <b>OFF / ON</b> on buttons, a <b>slider</b> on analog inputs (potentiometer, Analog sample).</li>
     <li>Outputs show on the VIRTUAL PINS strip and on the boxes; each box shows the last value it handled.</li>
@@ -328,7 +358,11 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li><b>✓ Compile</b> builds without a board and reports flash and RAM use (amber at 75 %, red at 90 %). It no longer needs a broker.</li>
     <li><b>↥ Upload to board</b> compiles, checks the board and flashes it. A bar at the top shows each step and the time left.</li>
   </ul>
+  <figure><a href="img/compile-report.jpg"><img src="img/compile-report.jpg" alt="Compile report: flash and RAM use, and ⬇ Download firmware (.bin) to flash with any tool." loading="lazy" width="1600" height="900" /></a><figcaption>Compile report: flash and RAM use, and ⬇ Download firmware (.bin) to flash with any tool.</figcaption></figure>
+
   <h3>Upload methods</h3>
+  <figure><a href="img/upload-window.jpg"><img src="img/upload-window.jpg" alt="↥ Upload &amp; Test: USB connection (port, Detect chip, Verify board, serial monitor), the chip's Upload button and its terminal." loading="lazy" width="1600" height="900" /></a><figcaption>↥ Upload &amp; Test: USB connection (port, Detect chip, Verify board, serial monitor), the chip's Upload button and its terminal.</figcaption></figure>
+
   <div class="wrap"><table>
     <tr><th>Method</th><th>Needs</th><th>Notes</th></tr>
     <tr><td><b>USB cable</b></td><td>Serial port</td><td>Always works; required the first time. When only a Debug build needs the broker, the window offers <b>Upload without MQTT (USB only)</b>.</td></tr>
@@ -400,10 +434,10 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li>Enter your WiFi in the Device tab, save, and upload over USB.</li>
     <li>Under <b>Phones</b>, name each phone that may switch the board (<b>＋ Add a phone</b>). Each gets its own QR code.</li>
     <li>On each phone, scan its own QR code (pick it in the list) with the camera: <a href="/pwa/">micrologiclink.com/pwa/</a> opens set up for this board.</li>
-    <li>Nothing to type: the QR code carries that phone's access key, and with HiveMQ Cloud the broker password too. A <b>Setup PIN</b> locks each phone's ⚙ Setup.</li>
+    <li>Nothing to type: the QR code carries that phone's access key, and with a cloud broker the broker password too. A <b>Setup PIN</b> locks each phone's ⚙ Setup.</li>
     <li>Install it: Android (Chrome) ⋮ › <b>Install app</b>; iPhone (Safari) Share › <b>Add to Home Screen</b>.</li>
   </ol>
-  <p>ESP8266 boards can't use TLS, so for them the button offers the free public brokers (the board uses port 1883). For a relay on mains, use an ESP32 board with HiveMQ Cloud, or the board on your WiFi (below). Relays switched from the terminal don't show on the phone until the phone switches them again.</p>
+  <p>ESP8266 boards can't use TLS, so for them the button offers the free public brokers (the board uses port 1883). For a relay on mains, use an ESP32 board with EMQX Cloud Serverless, or the board on your WiFi (below). Relays switched from the terminal don't show on the phone until the phone switches them again.</p>
   <h3 id="pwalocal">Without internet: the board on your WiFi <small>(new)</small></h3>
   <p>Choose <b>This board, on your WiFi (no internet needed)</b> in the button's window. The board then serves the phone panel itself: no broker, no cloud, no login. It keeps working when your internet is down, as long as the phone is on the same WiFi as the board.</p>
   <ol class="steps">
@@ -472,9 +506,104 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 </section>
 
 <!-- 12 -->
+<section id="panels">
+  <h2><span class="num">12</span>Control panels <small>(new)</small></h2>
+  <p class="lead">Operator screens that control and watch your boards over MQTT. Open <b>🎛 Control panels</b> in the left rail; it opens <code>/controlpanel</code> in its own tab. Log in to use it: guests have no panels.</p>
+  <div class="cards">
+    <div class="card"><span class="tag">CONTROLS</span><h3>Send to a board</h3><p>Switch, push button, slider and setpoint.</p></div>
+    <div class="card"><span class="tag">INDICATORS</span><h3>Show a value</h3><p>Lamp, value, gauge, bar, trend chart, camera picture, map and board status.</p></div>
+    <div class="card"><span class="tag">MIMIC</span><h3>Draw the machine</h3><p>Tank, pump, valve, pipe, motor, fan, heater and light. They move or light up with their value; a click can switch them.</p></div>
+    <div class="card"><span class="tag">DECORATION</span><h3>Make it clear</h3><p>Text, picture and frame. ⚙ Panel settings can add a background picture, e.g. a photo of the machine.</p></div>
+  </div>
+  <h3>Make a panel</h3>
+  <ol class="steps">
+    <li><b>＋ New</b>: start an empty panel or a ready-made one.</li>
+    <li>In <b>Design</b> mode, click a widget in the palette or drag it onto the panel. Drag to move (10 px grid, <kbd>Shift</kbd> for none); drag the orange corner to resize.</li>
+    <li>Select a widget and set its topic and, for JSON, its <b>Field</b> (e.g. <code>out.1</code> from <code>{"out":[0,1,0,0]}</code>).</li>
+    <li>In <b>⚙ Panel settings</b>, enter the board's <b>Device ID</b> and <b>broker</b>.</li>
+    <li><kbd>Ctrl</kbd>+<kbd>S</kbd> saves. <b>Run</b> mode fits the panel to the window; ⛶ shows it full screen.</li>
+  </ol>
+  <p>Keys in Design mode: arrows nudge, <kbd>Delete</kbd> removes, <kbd>Ctrl</kbd>+<kbd>D</kbd> copies, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo and redo. The <b>⋯</b> menu duplicates, exports, imports and deletes panels.</p>
+  <h3>How a widget talks to the board</h3>
+  <ul>
+    <li>A widget reads <code>microflow/&lt;Device ID&gt;/&lt;topic&gt;</code>; on the board that is a <b>Radio out</b> (retained). It sends to a topic of its own; on the board that is a <b>Radio in</b>.</li>
+    <li>The Device ID is the panel's, unless the widget names another board. A topic starting with <code>/</code> is used as written.</li>
+    <li>Camera pictures come from <code>cameraPublish("&lt;topic&gt;")</code> in a C/C++ node.</li>
+    <li>Pages never publish themselves: the server builds every message from the saved panel, and the broker password stays on the server.</li>
+  </ul>
+  <div class="note"><b>Try it with a camera board:</b> upload example <b>#68</b> (Freenove ESP32-S3 WROOM CAM · control panel), make a panel from its template and enter the board's Device ID and broker. You get 4 inputs as lamps, 4 outputs as switches and mimic symbols, and the camera's latest picture with a 📷 button.</div>
+
+  <h3 id="machines">Machine panels: try them with no board</h3>
+  <p>Under <b>＋ New</b> there are five ready-made machines: an <b>auto loader and unloader</b> (PCB line, #70), a <b>reflow oven</b> (#71), a <b>bottle filling line</b> (#72), a <b>batch mixing tank</b> (#73) and a <b>lifting platform</b> (#74). Leave the broker blank and the machine is simulated on the Microflow server. The same machine runs on any WiFi board as the example with that number; then give the panel the board's broker and Device ID.</p>
+  <ol class="steps">
+    <li>For a real machine, open <b>🔌 I/O pins</b> on the right of the panel and choose the board (default: ESP32-S3 development kit).</li>
+    <li>Give each device three pins: an <b>output</b> that switches it on, a <b>loopback</b> input (a contact to GND that closes when it really is on) and a <b>condition</b> input (closes at its limit position). The list says which pins are free, in use, to be used with care, or not usable, and why.</li>
+    <li><b>🗺 Pin diagram</b> draws the board and every connection, ready to print.</li>
+    <li><b>Make the program</b> saves a flow for that board, ready to upload.</li>
+  </ol>
+  <p>If a loopback does not answer within 1 second, or a device does not reach its limit in time, all outputs go off until RESET. A loopback or condition without a pin is simulated and not checked. Temperatures, levels and progress are calculated, not measured.</p>
+  <div class="warn">The panel's stop is not an emergency stop. A machine needs a hard-wired emergency switch that cuts the power.</div>
+
+  <h3 id="operatorapp">⬇ App: a program for operators</h3>
+  <p><b>⬇ App</b> makes one Windows file (<code>.exe</code>, about 100 MB) with the panel in it. Copy it to the operator's PC and start it: no Microflow, Node or installation is needed. Operators can use the panel but not change it. It reaches the machine in one of three ways:</p>
+  <div class="wrap"><table>
+    <tr><th>Connection</th><th>How</th></tr>
+    <tr><td>An MQTT broker on the network</td><td>The same broker as the board's.</td></tr>
+    <tr><td>The operator's PC is the broker</td><td>The board connects to that PC on port 1883 (the program shows the PC's address). Give the PC a fixed address and allow the program in the Windows firewall on private networks. While the program is closed the board has no broker, and the machine examples stop with CONNECTION LOST.</td></tr>
+    <tr><td>Simulated machine</td><td>For machine panels: try the program without a board.</td></tr>
+  </table></div>
+  <p>Operators can change this under <b>⚙ Connection</b>, unless <b>Fix the connection</b> was ticked. Changes to the panel need a new program. The program is not signed: Windows may warn at the first start (More info → Run anyway). Making it needs the Microflow server on 64-bit Windows with Node 25.5 or later.</p>
+  <div class="warn">A password in the program is stored unencrypted (in the file and in the operator's Windows profile), and traffic to the PC's own broker is not encrypted. Keep it on a private network.</div>
+
+  <h3 id="phonedevice">Phone as a device</h3>
+  <p>An Android phone can act as a board for a control panel: a camera, a GPS tracker and a Bluetooth bridge to an ESP32. The phone talks only to Microflow; the server publishes for it under <code>microflow/&lt;phone ID&gt;/</code>.</p>
+  <ol class="steps">
+    <li>On the phone, open <code>https://micrologiclink.com/phone/</code> in Chrome (<b>⋯ › Phone as a device</b> in a panel shows the address), sign in, and add it to the home screen.</li>
+    <li>Pick the panel whose broker the phone should use, give the phone an ID (letters, digits, <code>-</code> and <code>_</code>), choose how often to take a picture, the size and the camera, and tap <b>Start</b>.</li>
+    <li>Optional: <b>Connect Bluetooth</b> and choose the ESP32 (example <b>#69</b>, BLE phone, 4 outputs). Android asks once per session.</li>
+    <li>Make a panel from the <b>Phone device</b> template: camera, map, the phone's switches and the ESP32's four outputs.</li>
+  </ol>
+  <div class="wrap"><table>
+    <tr><th>Topic</th><th>What</th></tr>
+    <tr><td><code>status</code></td><td><code>online</code> / <code>offline</code></td></tr>
+    <tr><td><code>state</code></td><td>Picture interval, GPS, torch, Bluetooth, camera, battery, last command (JSON)</td></tr>
+    <tr><td><code>gps</code></td><td><code>{lat, lon, acc}</code> when the phone moves, at least every 30 s</td></tr>
+    <tr><td><code>cam</code></td><td>Pictures, shown by the Camera widget</td></tr>
+    <tr><td><code>ble</code></td><td>Each line the ESP32 sends over Bluetooth</td></tr>
+    <tr><td><code>cmd/set</code></td><td>Commands: <code>snap</code>, <code>every &lt;2-3600|off&gt;</code>, <code>gps on|off</code>, <code>torch on|off</code>, <code>vibrate [ms]</code>, <code>say &lt;text&gt;</code>, <code>camera front|back</code>, <code>ble &lt;text&gt;</code>, <code>ble disconnect</code>, <code>status</code></td></tr>
+  </table></div>
+  <p><b>Without MQTT:</b> leave the panel's broker blank and the server passes everything directly between the panel and the phones that chose it. Boards still need a broker.</p>
+  <div class="note">Keep the page open and on screen (it keeps the screen on): Android stops the camera, GPS and Bluetooth of a page in the background. Web Bluetooth needs Chrome on Android over HTTPS.</div>
+</section>
+
+<!-- 13 -->
+<section id="doctor">
+  <h2><span class="num">13</span>Board Doctor <small>(new)</small></h2>
+  <p class="lead">A test program for ESP32-S3 boards (ESP32-S3 Dev Module and the other S3 boards with a pin picture) and the 30-pin ESP32-C3 Mini. Open <b>🩺 Board Doctor</b> in the left rail; it opens <code>/diagnostic</code> in its own tab.</p>
+  <ol class="steps">
+    <li><b>Update program:</b> choose the board and upload Board Doctor over USB. <b>Detect chip</b> finds the PSRAM type. The first time must be USB; later also WiFi or MQTT (OTA).</li>
+    <li><b>Connect</b> by USB, MQTT (Device ID) or Bluetooth (the board shows up as “Board Doctor”; Chrome or Edge).</li>
+    <li><b>Auto test:</b> 16 tests of the chip, memory, flash, clock, WiFi, Bluetooth and pins. The pin check uses only the chip's weak resistors, so nothing is driven.</li>
+    <li><b>Report:</b> print or save the results.</li>
+  </ol>
+  <div class="wrap"><table>
+    <tr><th>Tab</th><th>Use it to</th></tr>
+    <tr><td><b>Menu test</b></td><td>BOOT button, RGB LED, wire test, full pin test (unplug everything first), I2C search</td></tr>
+    <tr><td><b>Pins</b></td><td>Click a pin on the board's picture to switch it or read it, live</td></tr>
+    <tr><td><b>Speed</b></td><td>CPU, memory, flash and the connection</td></tr>
+  </table></div>
+  <h3 id="twoboards">Two boards wired together</h3>
+  <p>For a test rig with two boards wired pin to pin (both running Board Doctor, both on this PC's USB, GND joined). It finds which pin is wired to which, checks each wire both ways (open wires, wires that touch, joined pins, pins held HIGH) and measures how fast each wire can switch, with square waves from 1 kHz to 40 MHz. You can compare with the wires you expect and a speed you need.</p>
+  <p>From your own test program: <code>POST /api/doctor/pair</code> with <code>{"a":"COM5","b":"COM6","expect":"4-4,5-5","minHz":1000000}</code>, or <code>node tools/mfpair.js COM5 COM6</code> without Microflow (JSON, exit code 1 on a fail).</p>
+  <div class="note">Without the page: in any serial monitor (115200 baud) or Bluetooth terminal app, type <code>menu</code>, a test's number, or <code>auto</code>. A PASS covers the listed tests only.</div>
+</section>
+
+<!-- 14 -->
 <section id="examples">
-  <h2><span class="num">12</span>Starter examples</h2>
-  <p>New in this update: one starter per board family. They need nothing wired and no WiFi: upload, then open the serial monitor at 115200. Find them under EXAMPLES with the matching board selected. In the LED starters, the onboard button and the terminal commands <code>led blink</code>, <code>led on</code> and <code>led off</code> switch the LED, and the board reports “alive · uptime …” every few seconds.</p>
+  <h2><span class="num">14</span>Examples</h2>
+  <p>The EXAMPLES tab lists the examples for the board you chose.</p>
+  <figure><a href="img/examples.jpg"><img src="img/examples.jpg" alt="EXAMPLES › CPU program: numbered lessons for the chosen board, each with its tests." loading="lazy" width="1600" height="900" /></a><figcaption>EXAMPLES › CPU program: numbered lessons for the chosen board, each with its tests.</figcaption></figure>
+  <p>One starter per board family. They need nothing wired and no WiFi: upload, then open the serial monitor at 115200. Find them under EXAMPLES with the matching board selected. In the LED starters, the onboard button and the terminal commands <code>led blink</code>, <code>led on</code> and <code>led off</code> switch the LED, and the board reports “alive · uptime …” every few seconds.</p>
   <div class="wrap"><table>
     <tr><th>#</th><th>Example</th><th>What it shows</th></tr>
     <tr><td>56</td><td>Phone switch panel (ESP32-C3)</td><td>Switches pins from the <a href="#phone">phone panel</a> over MQTT</td></tr>
@@ -487,13 +616,16 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <tr><td>63–65</td><td>ESP8266 NodeMCU + 1-, 2- or 4-channel relay module <small>(PRODUCTS tab)</small></td><td>Relays on D1, D2, D5, D6, switched from the terminal or on-screen switches (<a href="#product">see above</a>)</td></tr>
     <tr><td>66</td><td>ESP8266 NodeMCU + 8-channel relay module <small>(PRODUCTS tab)</small></td><td>Relays on D0–D7 (D8 stays free: it stops the board from booting), relays powered by their own 5 V supply</td></tr>
     <tr><td>67</td><td>Freenove ESP32-S3 WROOM CAM · 4 inputs, 4 outputs, camera <small>(PRODUCTS tab)</small></td><td>Inputs on GPIO 1, 38, 39, 40 (contacts to GND; leave the SD slot empty), outputs on GPIO 14, 21, 41, 42; a page with the inputs, outputs and 📷 Take a picture: the camera takes still pictures only when asked (io snap, POST /api/snap), no video</td></tr>
+    <tr><td>68</td><td>Freenove ESP32-S3 WROOM CAM · control panel (MQTT)</td><td>Goes with the ready-made <a href="#panels">control panel</a>: inputs as lamps, outputs as switches, the latest camera picture</td></tr>
+    <tr><td>69</td><td>BLE phone, 4 outputs (ESP32)</td><td>Four outputs switched by a <a href="#phonedevice">phone</a> over Bluetooth</td></tr>
+    <tr><td>70–74</td><td>Machine panels: auto loader and unloader, reflow oven, bottle filling line, batch mixing tank, lifting platform</td><td>The machines of the <a href="#machines">machine panels</a>, for a real WiFi board</td></tr>
   </table></div>
   <p>Every node also has a <b>❓ Help example</b> at the bottom of its properties: a small flow you can simulate, then <b>⧉ Copy into my flow</b> or <b>✕ Back to my flow</b>.</p>
 </section>
 
-<!-- 13 -->
+<!-- 15 -->
 <section id="keys">
-  <h2><span class="num">13</span>Keyboard shortcuts</h2>
+  <h2><span class="num">15</span>Keyboard shortcuts</h2>
   <div class="wrap"><table>
     <tr><th>Keys</th><th>Action</th></tr>
     <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo the last edit</td></tr>
@@ -507,9 +639,9 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   </table></div>
 </section>
 
-<!-- 14 -->
+<!-- 16 -->
 <section id="trouble">
-  <h2><span class="num">14</span>Troubleshooting</h2>
+  <h2><span class="num">16</span>Troubleshooting</h2>
   <div class="wrap"><table>
     <tr><th>Problem</th><th>Try this</th></tr>
     <tr><td>“Failed to open serial port”</td><td>Another program holds the port: Arduino IDE's monitor, PuTTY, another browser tab or Microflow window. Close it, or press ■ Stop on Microflow's own monitor.</td></tr>
@@ -521,6 +653,9 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <tr><td>Two boards keep disconnecting</td><td>They share a Device ID. Give each board its own, or leave it blank for the automatic one.</td></tr>
     <tr><td>Display shows nothing</td><td>Run <code>i2c scan</code> to find which pins and address it answers on.</td></tr>
     <tr><td>Wire refused or drawn red</td><td>Analog into on/off (or the other way): add a C/C++ Threshold or a Map range between them.</td></tr>
+    <tr><td>“Log in to use this” on ▶ Simulate or a panel</td><td>Guests can design flows, compile them and download the firmware. Log in for the simulator, control panels and the boards on the server.</td></tr>
+    <tr><td>A panel widget never changes</td><td>Check the panel's Device ID and broker, and that the board sends the topic as a retained Radio out. For JSON, check the widget's Field.</td></tr>
+    <tr><td>Phone stops sending pictures or GPS</td><td>Keep the phone page open and on screen; Android stops a page in the background.</td></tr>
     <tr><td>Site says “Under maintenance”</td><td>The server is offline for a while; the page reloads by itself every 30 s. This manual and the phone panel keep working.</td></tr>
   </table></div>
 </section>
@@ -528,6 +663,6 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 </main>
 </div>
 
-<footer>Microflow · Small chip. Big ideas. · <a href="/">micrologiclink.com</a></footer>
+<footer>Microflow · Small chip. Big ideas. · <a href="/">micrologiclink.com</a> · <a href="/video/microflow-how-to.mp4">How-to video</a></footer>
 </body>
 </html>

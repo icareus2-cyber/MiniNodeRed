@@ -31,7 +31,7 @@ To update the panel later, deploy the folder again. Raise `VERSION` in `sw.js` s
 2. Fill in Setup:
    - **Style:** switches, toggle buttons or push buttons.
    - **How many:** 1–10, and a name for each.
-   - **Broker:** choose one, and enter the cluster address and login for HiveMQ Cloud.
+   - **Broker:** choose one, and enter the cluster address and login for EMQX Cloud Serverless.
    - **Device ID:** the board's, from Microflow's Device panel.
    - **Setup PIN:** optional. It locks ⚙ Setup so others can't change the panel.
 3. Press **Save and connect**. The panel shows **Broker connected** and **Board …: online** once the board is up.
@@ -44,13 +44,14 @@ Settings stay on the phone, in the browser's storage for this site. The MQTT pas
 
 | Broker | Phone (WebSocket) | Board (Microflow Device panel) | Login |
 |---|---|---|---|
-| HiveMQ Cloud (free plan) | `wss://<cluster>:8884/mqtt` | host `<cluster>`, port `8883` (TLS) | yes: create it in the cluster's Access Management |
+| EMQX Cloud Serverless (free quota) | `wss://<address>:8084/mqtt` | host `<address>`, port `8883` (TLS) | yes: create it in the deployment's Access Control → Authentication |
+| HiveMQ Cloud (its free Serverless plan ends on 2026-12-31) | `wss://<cluster>:8884/mqtt` | host `<cluster>`, port `8883` (TLS) | yes: create it in the cluster's Access Management |
 | HiveMQ public | `wss://broker.hivemq.com:8884/mqtt` | host `broker.hivemq.com`, port `8883` | none: **anyone can switch your board**, so use it for tests only |
 | EMQX public | `wss://broker.emqx.io:8084/mqtt` | host `broker.emqx.io`, port `8883` | none: tests only |
 
 On port 8883 the board connects with TLS and checks the broker's certificate. This works on ESP32 boards.
 
-A static host can't run a broker such as Mosquitto. The broker is a separate service: HiveMQ Cloud, or your own server.
+A static host can't run a broker such as Mosquitto. The broker is a separate service: EMQX Cloud Serverless, or your own server.
 
 ## Messages
 

@@ -23,7 +23,7 @@
           does what the panel tells it, including switching a Bluetooth device (an ESP32 with a BLE phone node). Keep
           this app open on screen while it works.
         </p>
-        <label>Control panel (its broker is used)<select id="panel"></select></label>
+        <label>Control panel (its broker, or direct if it has none)<select id="panel"></select></label>
         <label>Phone ID (the panel's widgets use it as their Device ID)<input id="phone" maxlength="32" pattern="[A-Za-z0-9_-]{1,32}" /></label>
         <div class="row">
           <label>Picture every (s, 0 = only on command)<input id="every" type="number" min="0" max="3600" step="1" /></label>

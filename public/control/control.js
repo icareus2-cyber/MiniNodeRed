@@ -131,8 +131,8 @@ async function newPanel() {
     const device = field(form, "Device ID of the board (as in Microflow's Device panel)", "text", base.device);
     device.placeholder = "for example s3cam-1";
     device.pattern = "[A-Za-z0-9_-]{0,32}";
-    const url = field(form, base.demo ? "MQTT broker (blank: simulated machine, no board needed)" : "MQTT broker (the board's)", "text", base.broker.url);
-    url.placeholder = "mqtt://192.168.1.10:1883 or mqtts://<cluster>.hivemq.cloud:8883";
+    const url = field(form, base.demo ? "MQTT broker (blank: simulated machine, no board needed)" : "MQTT broker (blank: direct to a phone, no MQTT)", "text", base.broker.url);
+    url.placeholder = "mqtt://192.168.1.10:1883 or mqtts://<address>.emqxsl.com:8883";
     const user = field(form, "Broker user (if any)", "text", base.broker.username);
     const pass = field(form, "Broker password (if any)", "password", "");
     form.append(el("p", "help", "These can be changed later in ⚙ Panel settings. The password stays on the Microflow server."));
@@ -255,7 +255,7 @@ async function settings() {
     const pass = field(row, "Password", "password", "");
     pass.placeholder = p.broker.hasPassword ? "saved: leave blank to keep" : "";
     const clear = p.broker.hasPassword ? check(form, "Remove the saved password", false) : null;
-    form.append(el("p", "help", "The same broker as the board's (Device panel → MQTT). " + (p.demo ? "Blank: the machine is simulated on the Microflow server. " : "") + "The password is kept on the Microflow server and never sent to this page."));
+    form.append(el("p", "help", "The same broker as the board's (Device panel → MQTT). Blank: " + (p.demo ? "the machine is simulated on the Microflow server." : "no MQTT, the panel talks directly to the phones that chose it (boards need a broker).") + " The password is kept on the Microflow server and never sent to this page."));
     form.append(el("h4", "", "Screen"));
     const size = el("div", "row");
     form.append(size);
@@ -422,7 +422,9 @@ function connect() {
       state.history.set(ev.topic, ev.points);
       refresh(ev.topic.split("|")[0]);
     } else if (ev.kind === "picture") {
-      state.pics.set(ev.topic, { url: ev.url, time: ev.time });
+      // Asked for with the button: how long it took, from the click (ms).
+      const asked = [...state.pending.values()].find((x) => x.picture === ev.topic);
+      state.pics.set(ev.topic, { url: ev.url, time: ev.time, took: asked ? performance.now() - asked.start : null });
       for (const [id, pend] of state.pending) if (pend.picture === ev.topic) state.pending.delete(id);
       refresh(ev.topic);
     } else if (ev.kind === "reload" || ev.kind === "deleted") {
@@ -471,6 +473,7 @@ function liveOf(w) {
     const pic = state.pics.get(topic);
     out.pic = pic?.url;
     out.picTime = pic?.time;
+    out.picTook = pic?.took;
   } else if (t.read === "value" && topic) {
     const got = state.live.get(topic);
     if (got) {
@@ -657,7 +660,7 @@ async function use(w, input, { revert = false, picture = "" } = {}) {
   if (dirty()) throw Error("Save the panel first: widgets send what the saved panel says.");
   if (revert || picture) {
     const before = state.live.get(topicOf(w, "read"))?.time || 0;
-    state.pending.set(w.id, { from: before, picture });
+    state.pending.set(w.id, { from: before, picture, start: performance.now() });
     redraw(w);
     const wait = picture ? 20000 : 4000;
     setTimeout(() => {
@@ -666,7 +669,7 @@ async function use(w, input, { revert = false, picture = "" } = {}) {
       state.pending.delete(w.id);
       redraw(w);
       const now = state.live.get(topicOf(w, "read"))?.time || 0;
-      if (picture) toast("No picture arrived: check that the board is online and uses cameraPublish.", true);
+      if (picture) toast("No picture arrived: check that the phone or board is online (a board uses cameraPublish).", true);
       else if (now === before) toast(`${w.label || "The board"} did not answer: is the board online?`, true);
     }, wait);
   }

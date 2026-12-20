@@ -411,7 +411,9 @@ app.get("/api/events", (req, res) => {
 // Screens that control and watch boards over MQTT, one account's each. Guests have
 // none (lib/auth.js answers them 403). A page watches a panel over Server-Sent Events
 // and uses its widgets through /send: the server publishes what the saved panel says.
-const panelHub = new controlPanel.PanelHub();
+// A panel without a broker and the phones that chose it talk over this, without MQTT.
+const directBus = new (require("./lib/directbus").DirectBus)();
+const panelHub = new controlPanel.PanelHub({ direct: directBus });
 const machineIo = require("./lib/machineio");
 const PANEL_TEMPLATES = path.join(__dirname, "examples", "panels");
 const panelOrThrow = (req) => found(store.getPanel(req.params.id, req.user), "Control panel");
@@ -522,7 +524,7 @@ app.post(
 // An Android phone acts like a board for control panels, over the broker of the panel
 // it chose (the panel's owner only): it gets its commands over Server-Sent Events and
 // sends its values and pictures here; the server publishes them on microflow/<phone>/….
-const phoneHub = new phoneDevice.PhoneHub();
+const phoneHub = new phoneDevice.PhoneHub({ direct: directBus });
 app.get("/api/phone/:id/live", (req, res, next) => {
   let panel, phone;
   try {

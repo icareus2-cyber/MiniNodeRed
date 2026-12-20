@@ -17,9 +17,17 @@
   };
   // Brokers with a free plan. The phone uses WebSocket over TLS (wss://); the board
   // MQTT over TLS on port 8883 (Microflow's Firmware broker host / port).
+  // HiveMQ ends its free plan (Cloud Serverless) on 2026-12-31: its entry stays for the
+  // panels set up with it and for its paid plans.
   const BROKERS = {
+    emqx: {
+      label: "EMQX Cloud Serverless (free, with login)",
+      needsHost: true,
+      ws: (host) => `wss://${host}:8084/mqtt`,
+      chip: (host) => ({ host, port: 8883 }),
+    },
     hivemq: {
-      label: "HiveMQ Cloud (free, with login)",
+      label: "HiveMQ Cloud (free Serverless ends 31 Dec 2026)",
       needsHost: true,
       ws: (host) => `wss://${host}:8884/mqtt`,
       chip: (host) => ({ host, port: 8883 }),
@@ -44,7 +52,7 @@
     style: "switch",
     count: 2,
     names: [],
-    broker: "hivemq",
+    broker: "emqx",
     host: "",
     url: "",
     user: "",
@@ -83,10 +91,10 @@
     const out = [];
     const b = BROKERS[c.broker];
     if (b.needsHost && !/^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(c.host))
-      out.push("Enter your HiveMQ Cloud cluster address, e.g. abc123.s1.eu.hivemq.cloud (Overview page of the cluster).");
+      out.push("Enter your broker's cluster address, e.g. abc12345.ala.eu-central-1.emqxsl.com (Overview page of the deployment).");
     if (b.custom && !/^wss?:\/\/[^\s]+$/.test(c.url)) out.push("Enter the broker's WebSocket URL, starting with wss://.");
     if (b.needsHost && (!c.user || !c.pass))
-      out.push("Enter the username and password you created in HiveMQ Cloud (Access Management).");
+      out.push("Enter the username and password you created at the broker (EMQX: Access Control → Authentication).");
     if (!ID.test(c.device))
       out.push("Enter the board's Device ID (Microflow → Device panel; letters, digits, - and _).");
     if (!ID.test(c.panel)) out.push("The panel ID is the PWA node's id: letters, digits, - and _.");

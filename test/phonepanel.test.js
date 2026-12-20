@@ -12,7 +12,7 @@ test("panel settings: 1–10 controls with names, known styles and brokers", () 
   assert.equal(c.names.length, 10);
   assert.deepEqual(c.names.slice(0, 3), ["Pump", "Switch 2", "Switch 3"]);
   assert.equal(c.style, "push");
-  assert.equal(c.broker, "hivemq");
+  assert.equal(c.broker, "emqx");
   assert.equal(c.host, "abc.s1.eu.hivemq.cloud"); // a pasted URL becomes the address
   assert.equal(P.normalize({ count: 0 }).count, 1);
   assert.equal(P.normalize({ style: "dial" }).style, "switch");
@@ -27,6 +27,11 @@ test("panel brokers: HiveMQ Cloud needs a cluster and login; the board uses TLS 
   const missing = P.problems(P.normalize({ broker: "hivemq" }));
   assert.equal(missing.length, 3); // cluster, login, Device ID
   assert.match(missing.join(" "), /cluster address.*username and password.*Device ID/);
+  // EMQX Cloud Serverless, which takes over from HiveMQ's free plan: WebSocket on 8084.
+  const emqx = P.normalize({ broker: "emqx", host: "mqtts://abc.ala.eu-central-1.emqxsl.com:8883", user: "u", pass: "p", device: "c3panel" });
+  assert.deepEqual(P.problems(emqx), []);
+  assert.equal(P.brokerUrl(emqx), "wss://abc.ala.eu-central-1.emqxsl.com:8084/mqtt");
+  assert.deepEqual(P.chipBroker(emqx), { host: "abc.ala.eu-central-1.emqxsl.com", port: 8883 });
   const pub = P.normalize({ broker: "emqx-public", device: "c3panel" });
   assert.deepEqual(P.problems(pub), []);
   assert.equal(P.brokerUrl(pub), "wss://broker.emqx.io:8084/mqtt");
@@ -121,6 +126,17 @@ test("PWA button: same brokers and setup link as the panel", () => {
     assert.equal(b.ws("abc.s1.eu.hivemq.cloud"), P.BROKERS[id].ws("abc.s1.eu.hivemq.cloud"), id);
     assert.equal(b.board("abc.s1.eu.hivemq.cloud").host, P.BROKERS[id].chip("abc.s1.eu.hivemq.cloud").host, id);
   }
+  // The broker the board uses now, from the Device panel's host.
+  const mode = (host, tls = true) => {
+    const b = { $: () => ({ value: host }), phoneLogicNodes: () => ({}), PHONE_LOCAL: "local" };
+    const at = src.indexOf("function phoneModeNow");
+    vm.runInNewContext(`${pick("PHONE_BROKERS")}\n${src.slice(at, src.indexOf("\n}", at) + 2)}\nthis.mode = phoneModeNow;`, b);
+    return b.mode(tls);
+  };
+  assert.equal(mode("abc.s1.eu.hivemq.cloud"), "hivemq");
+  assert.equal(mode("abc.ala.eu-central-1.emqxsl.com"), "emqx");
+  assert.equal(mode("broker.hivemq.com"), "hivemq-public");
+  assert.equal(mode("192.168.1.10", false), "emqx-public");
   const want = { title: "Relays", style: "switch", count: 2, names: ["Relay 1 (D1)", "Relay 2 (D2)"], broker: "hivemq-public", host: "", url: "", user: "", device: "relay-ab12cd", panel: "n1234" };
   const link = box.link(want);
   assert.match(link, /^https:\/\/micrologiclink\.com\/pwa\/#setup=[A-Za-z0-9_-]+$/);

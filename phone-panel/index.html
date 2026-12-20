@@ -60,16 +60,16 @@
           <select id="fBroker"></select>
           <label id="hostRow"
             >Cluster address<span id="hostQ" class="help-q" role="button" tabindex="0" title="Help" aria-expanded="false">?</span
-            ><input id="fHost" placeholder="abc123.s1.eu.hivemq.cloud" inputmode="url" />
+            ><input id="fHost" placeholder="abc12345.ala.eu-central-1.emqxsl.com" inputmode="url" />
             <div id="hostHelp" class="help-box" hidden>
               <ol>
-                <li>Sign in at console.hivemq.cloud (a Google login is fine).</li>
-                <li>Open your cluster (Manage Cluster). No cluster yet: create one on the free Serverless plan.</li>
-                <li>On its Overview page, copy the Cluster URL, e.g. abc123def456.s1.eu.hivemq.cloud.</li>
+                <li>Sign in at cloud.emqx.com (a Google login is fine).</li>
+                <li>Open your deployment. None yet: New Deployment, then the free Serverless plan. Keep its spend limit at 0 to stay free.</li>
+                <li>On its Overview page, copy the Address, e.g. abc12345.ala.eu-central-1.emqxsl.com.</li>
                 <li>Paste it here without https:// and without a port number.</li>
               </ol>
-              <p>Username and password are not your Google login: create them in the cluster's Access Management (Credentials), with Publish and Subscribe. The board and the phones use them.</p>
-              <a href="https://console.hivemq.cloud/" target="_blank" rel="noopener">Open console.hivemq.cloud</a>
+              <p>Username and password are not your EMQX login: create them in the deployment under Access Control → Authentication. The board and the phones use them.</p>
+              <a href="https://cloud.emqx.com/" target="_blank" rel="noopener">Open cloud.emqx.com</a>
             </div>
           </label>
           <label id="urlRow">WebSocket URL<input id="fUrl" placeholder="wss://broker.example.com:8884/mqtt" inputmode="url" /></label>

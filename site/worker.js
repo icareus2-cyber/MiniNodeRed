@@ -72,13 +72,32 @@ function maintenance(url) {
         <h1>Under maintenance</h1>
         <p class="lead">Microflow is offline for a short while. This page checks again every 30 seconds and opens the app as soon as it is back.</p>
         <p class="status down"><span></span>Offline</p>
-        <p><a class="button ghost" href="${APP}/welcome">About Microflow</a> <a class="button ghost" href="${APP}/manual/">Operation manual</a></p>
+        <p><a class="button ghost" href="${APP}/welcome">About Microflow</a> <a class="button ghost" href="${APP}/manual/">Operation manual</a> <a class="button ghost" href="${APP}/video/microflow-how-to.mp4">How-to video</a></p>
       </main>`,
     ),
     503,
     { "Retry-After": "30" },
   );
 }
+
+// The how-to video (site/assets/video/, served by Cloudflare even while this PC is off).
+// Closed by default: nothing is downloaded until the visitor opens it and presses play.
+const HOWTO = `<p class="howto"><button type="button" class="howto-open" onclick="mfVideo(true)">&#9654; Watch how to use it <span>(3 min, English captions)</span></button> <a class="howto-open" href="/manual/">&#128214; User manual</a></p>
+      <div class="howto-box" id="howto" hidden onclick="if (event.target === this) mfVideo(false)">
+        <button type="button" class="howto-close" onclick="mfVideo(false)" aria-label="Close">&times;</button>
+        <video id="howto-video" controls preload="none" playsinline poster="/video/poster.jpg" src="/video/microflow-how-to.mp4">
+          <a href="/video/microflow-how-to.mp4">Download the video</a>
+        </video>
+      </div>
+      <script>
+        function mfVideo(open) {
+          const box = document.getElementById("howto"), v = document.getElementById("howto-video");
+          box.hidden = !open;
+          document.body.style.overflow = open ? "hidden" : "";
+          if (open) v.play().catch(() => {}); else v.pause();
+        }
+        addEventListener("keydown", (e) => { if (e.key === "Escape") mfVideo(false); });
+      </script>`;
 
 function intro(up) {
   return page(
@@ -98,6 +117,7 @@ function intro(up) {
       </p>
       <p class="note">No account needed: guests design, compile and download firmware, and keep their flows in their own browser. Log in to save on the server and upload to the boards here.</p>
       <p class="note"><a href="/manual/">Operation manual</a> · <a href="/pwa/">Phone panel</a></p>
+      ${HOWTO}
     </header>
     <section class="steps">
       <article><b>1</b><h2>Design</h2><p>Drag nodes for pins, timers, logic, displays, sensors and MQTT, and wire them into a flow.</p></article>
@@ -159,6 +179,16 @@ h1, h2 { font-family: "Space Grotesk", system-ui, sans-serif; line-height: 1.2; 
 .boards { max-width: 1000px; margin: 16px auto 0; }
 .boards h2 { margin: 0 0 8px; font-size: 20px; }
 .boards .muted { margin-top: 8px; font-size: 14px; }
+.howto { margin: 22px 0 0; }
+.howto-open { display: inline-block; margin: 4px; text-decoration: none; cursor: pointer; padding: 10px 22px; border-radius: 10px; border: 1px solid #ffffff55; background: transparent; color: var(--hero-ink); font: 700 16px "DM Sans", system-ui, sans-serif; }
+.howto-open span { font-weight: 400; opacity: 0.75; }
+.howto-open:hover { background: #ffffff14; }
+/* The video opens over the page, as large as the window allows (16:9). */
+.howto-box { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: #000000e0; padding: 2vh 2vw; }
+.howto-box[hidden] { display: none; }
+.howto-box video { width: min(96vw, calc(92vh * 16 / 9)); aspect-ratio: 16 / 9; background: #000; border-radius: 10px; box-shadow: 0 10px 40px #000a; }
+.howto-close { position: absolute; top: 12px; right: 16px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: #ffffff22; color: #fff; font-size: 30px; line-height: 1; cursor: pointer; }
+.howto-close:hover { background: #ffffff44; }
 footer { text-align: center; color: var(--muted); font-size: 13px; padding: 40px 16px; }
 .center { max-width: 520px; margin: 12vh auto; text-align: center; }
 .card .lead { color: var(--muted); font-size: 16px; }

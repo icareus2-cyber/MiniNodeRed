@@ -9,26 +9,35 @@
 // part's Output pin node and sends {"on":[…]} back to the phone (Link out → Link in
 // → PWA), and ticks WiFi and MQTT with a broker the phone and the board share.
 // Menu login: the setup link (QR code) carries everything but the password; on the
-// phone it is entered in ⚙ Setup (HiveMQ Cloud), which a PIN can lock.
+// phone it is entered in ⚙ Setup (a broker with a login), which a PIN can lock.
 const PHONE_HOME = "https://micrologiclink.com/pwa/";
 const PHONE_MARK = "// Phone control (PWA button): the phone panel's switches.";
 const PHONE_TYPES = ["relay", "led", "gpio-out", "buzzer"];
 const PHONE_MAX = 10;
 // The brokers of the phone panel (phone-panel/panelcore.js BROKERS): the phone uses
 // WebSocket over TLS, the board plain MQTT (1883) or TLS (8883, ESP32 boards).
+// HiveMQ ends its free plan (Cloud Serverless) on 2026-12-31: its entry stays for the
+// boards set up with it and for its paid plans.
 const PHONE_BROKERS = {
-  "hivemq-public": {
-    label: "HiveMQ public broker (free, no login)",
-    ws: () => "wss://broker.hivemq.com:8884/mqtt",
-    board: () => ({ host: "broker.hivemq.com", port: 1883 }),
-  },
   "emqx-public": {
     label: "EMQX public broker (free, no login)",
     ws: () => "wss://broker.emqx.io:8084/mqtt",
     board: () => ({ host: "broker.emqx.io", port: 1883 }),
   },
+  "hivemq-public": {
+    label: "HiveMQ public broker (free, no login)",
+    ws: () => "wss://broker.hivemq.com:8884/mqtt",
+    board: () => ({ host: "broker.hivemq.com", port: 1883 }),
+  },
+  emqx: {
+    label: "EMQX Cloud Serverless (free quota, with login; ESP32 boards)",
+    login: true,
+    tls: true,
+    ws: (host) => `wss://${host}:8084/mqtt`,
+    board: (host) => ({ host, port: 8883 }),
+  },
   hivemq: {
-    label: "HiveMQ Cloud (free cluster, with login; ESP32 boards)",
+    label: "HiveMQ Cloud (free Serverless ends 31 Dec 2026)",
     login: true,
     tls: true,
     ws: (host) => `wss://${host}:8884/mqtt`,
@@ -210,20 +219,20 @@ function phoneHelpQ(label, input, help) {
   label.append(help);
   return q;
 }
-// Where HiveMQ Cloud's cluster address and login come from (also in the phone app's
+// Where EMQX Cloud Serverless's cluster address and login come from (also in the phone app's
 // ⚙ Setup, phone-panel/index.html).
 function phoneClusterHelp() {
   const box = el("div", "help-box");
   const steps = el("ol");
   for (const s of [
-    "Sign in at console.hivemq.cloud (a Google login is fine).",
-    "Open your cluster (Manage Cluster). No cluster yet: create one on the free Serverless plan.",
-    "On its Overview page, copy the Cluster URL, e.g. abc123def456.s1.eu.hivemq.cloud.",
+    "Sign in at cloud.emqx.com (a Google login is fine).",
+    "Open your deployment. None yet: New Deployment, then the free Serverless plan. Keep its spend limit at 0 to stay free.",
+    "On its Overview page, copy the Address, e.g. abc12345.ala.eu-central-1.emqxsl.com.",
     "Paste it here without https:// and without a port number.",
   ])
     steps.append(el("li", "", s));
-  const link = Object.assign(el("a", "", "Open console.hivemq.cloud"), {
-    href: "https://console.hivemq.cloud/",
+  const link = Object.assign(el("a", "", "Open cloud.emqx.com"), {
+    href: "https://cloud.emqx.com/",
     target: "_blank",
     rel: "noopener",
   });
@@ -232,7 +241,7 @@ function phoneClusterHelp() {
     el(
       "p",
       "",
-      "Username and password are not your Google login: create them in the cluster's Access Management (Credentials), with Publish and Subscribe. The board and the phones use them.",
+      "Username and password are not your EMQX login: create them in the deployment under Access Control → Authentication. The board and the phones use them.",
     ),
     link,
   );
@@ -540,7 +549,7 @@ function addPhoneLogic(outs, title, mode, wsUrl = "", keys = [], panelId = null)
   return { pwa, added, removed, path: pagePath };
 }
 
-// The cluster address as pasted from HiveMQ Cloud, without https:// (or mqtts://,
+// The cluster address as pasted from the broker's page, without https:// (or mqtts://,
 // wss://, even with the colon lost), a port or a path.
 const phoneClusterHost = (text) =>
   String(text || "").trim().replace(/^[a-z]+:?\/\//i, "").replace(/[:/].*$/, "");
@@ -606,8 +615,9 @@ const randomDeviceId = (base) => {
 function phoneModeNow(tlsOk) {
   const { page, pwa } = phoneLogicNodes();
   if (page && !pwa) return PHONE_LOCAL;
+  if (tlsOk && /\.hivemq\.cloud$/i.test($("host").value.trim())) return "hivemq"; // any other address with a login: EMQX
   const was = Object.entries(PHONE_BROKERS).find(([, b]) => b.board($("host").value).host === $("host").value && (!b.tls || tlsOk));
-  return was?.[0] || "hivemq-public";
+  return was?.[0] || "emqx-public";
 }
 
 // ── Device IDs per account (server: /api/device-ids, lib/store.js device_ids) ──
@@ -800,17 +810,17 @@ async function phoneControl() {
   );
   brokerPick.value = phoneModeNow(tlsOk);
   const brokerRow = field("How the phone reaches the board", brokerPick, "");
-  const host = Object.assign(el("input"), { value: "", placeholder: "abc123.s1.eu.hivemq.cloud", maxLength: 120 });
-  if (brokerPick.value === "hivemq") host.value = $("host").value;
-  const hostRow = field("Cluster address", host, "HiveMQ Cloud → your cluster → Overview.");
+  const host = Object.assign(el("input"), { value: "", placeholder: "abc12345.ala.eu-central-1.emqxsl.com", maxLength: 120 });
+  if (PHONE_BROKERS[brokerPick.value]?.login) host.value = $("host").value;
+  const hostRow = field("Cluster address", host, "EMQX Cloud → your deployment → Overview → Address.");
   phoneHelpQ(hostRow, host, phoneClusterHelp());
   host.onchange = () => (host.value = phoneClusterHost(host.value));
   const user = Object.assign(el("input"), { value: $("username").value, maxLength: 80, autocomplete: "off" });
-  const userRow = field("Username", user, "Access Management in HiveMQ Cloud.");
+  const userRow = field("Username", user, "EMQX: Access Control → Authentication.");
   const pass = Object.assign(el("input"), { type: "password", value: $("mqttPassword").value, autocomplete: "new-password" });
   const passRow = field("Password", pass, "Goes into the board's firmware and into the QR code, so phones need no typing.");
-  // Test connection: logs in from this PC the way the board will (MQTT, TLS on
-  // HiveMQ Cloud) and the way the phone will (WebSocket), before anything is uploaded.
+  // Test connection: logs in from this PC the way the board will (MQTT, with TLS
+  // on a cloud broker) and the way the phone will (WebSocket), before anything is uploaded.
   const testRow = el("div", "phone-test");
   const testBtn = el("button", "", "🔌 Test connection");
   testBtn.type = "button";
@@ -840,7 +850,7 @@ async function phoneControl() {
         const r = await api("broker/test", { broker: brokerSet, qos1: true });
         const bad = r.steps.find((s) => s.ok === false);
         const why = bad && /rejected the MQTT username|not authori[sz]ed|bad user/i.test(bad.detail)
-          ? "the broker refused the username or password (check them in Access Management → Credentials)"
+          ? "the broker refused the username or password (check them at the broker: EMQX, Access Control → Authentication)"
           : bad?.detail;
         line = el("div", r.ok ? "pass" : "fail", `${r.ok ? "✓" : "✗"} ${who} (${brokerSet.url}): ${r.ok ? "logged in, sent and received" : why}`);
       } catch (e) {
@@ -955,8 +965,10 @@ async function phoneControl() {
     warn.textContent = local
       ? ""
       : b.login
-        ? ""
-        : "Public broker: anyone can listen there, so the access key travels in plain sight. Fine for trying it out; for a relay on mains use HiveMQ Cloud (an ESP32 board), or this board on your WiFi.";
+        ? brokerPick.value === "hivemq"
+          ? "HiveMQ ends its free Serverless plan on 31 December 2026: after that, the board and the phones cannot connect. Choose EMQX Cloud Serverless, upload the board again and scan the new QR codes."
+          : ""
+        : "Public broker: anyone can listen there, so the access key travels in plain sight. Fine for trying it out; for a relay on mains use EMQX Cloud Serverless (an ESP32 board), or this board on your WiFi.";
     warn.hidden = !warn.textContent;
   };
   brokerPick.onchange = show;
@@ -978,10 +990,10 @@ async function phoneControl() {
       const b = PHONE_BROKERS[brokerPick.value] || {};
       const h = phoneClusterHost(host.value);
       if (b.login && !/^[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(h))
-        throw Error("Enter the cluster address, e.g. abc123.s1.eu.hivemq.cloud.");
+        throw Error("Enter the cluster address, e.g. abc12345.ala.eu-central-1.emqxsl.com.");
       // Without it the board is refused ("not authorised") and the QR code has none either.
       if (b.login && !(user.value.trim() && pass.value))
-        throw Error("Enter the broker's username and password (HiveMQ Cloud → Access Management → Credentials): the board and the phones log in with them.");
+        throw Error("Enter the broker's username and password (EMQX: Access Control → Authentication): the board and the phones log in with them.");
       const id = device.value.trim();
       if (local ? !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,30}[A-Za-z0-9])?$/.test(id) : !/^[A-Za-z0-9_-]{1,32}$/.test(id))
         throw Error(
@@ -1191,7 +1203,7 @@ function phoneSecurityNow() {
   if (entry)
     return {
       risky: true,
-      text: `This board: ${PHONE_BROKERS[entry[0]].label.replace(/ \(.*\)$/, "")} (Device ID ${id}). Anyone listening on a public broker sees the messages, the access key included, and can then switch it. Fine for tests; for real use choose HiveMQ Cloud or your WiFi only.`,
+      text: `This board: ${PHONE_BROKERS[entry[0]].label.replace(/ \(.*\)$/, "")} (Device ID ${id}). Anyone listening on a public broker sees the messages, the access key included, and can then switch it. Fine for tests; for real use choose EMQX Cloud Serverless or your WiFi only.`,
     };
   return {
     risky: false,
@@ -1228,7 +1240,7 @@ async function phoneSecurity() {
   const rows = [
     ["", "Who can switch the board", "Works from", "Boards"],
     ["Your WiFi only", "Phones on your WiFi that scanned their own QR code (key)", "Home, no internet needed", "ESP8266, ESP32"],
-    ["HiveMQ Cloud", "Phones that scanned their own QR code (key and broker password); all traffic encrypted (TLS)", "Anywhere", "ESP32 only (ESP8266 has no TLS)"],
+    ["Cloud broker with a login (EMQX Cloud Serverless)", "Phones that scanned their own QR code (key and broker password); all traffic encrypted (TLS)", "Anywhere", "ESP32 only (ESP8266 has no TLS)"],
     ["Public broker", "Phones with a QR code, but also anyone listening on the broker: keys travel in plain sight", "Anywhere", "ESP8266, ESP32: for tests only"],
   ];
   rows.forEach((r, i) => {
@@ -1239,7 +1251,7 @@ async function phoneSecurity() {
   box.append(table);
   section("One QR code per phone", [
     "Each phone gets its own random access key, in the board's firmware (the list of phones) and in that phone's QR code. The board ignores every command without a key on its list, so a phone needs its QR code, not just the address or the Device ID.",
-    "The QR code also carries the broker password (HiveMQ Cloud), so phones just scan it: nothing to type.",
+    "The QR code also carries the broker password (a broker with a login), so phones just scan it: nothing to type.",
   ]);
   section("Pairing: each code works on one phone", [
     "Each phone makes up its own secret code the first time it opens the panel, and keeps it. The board pairs each key with the first phone that uses it (kept in the board's flash, through updates and power cuts) and then answers only that phone. Someone with a copy or a photo of the QR code, used after its phone, gets nothing.",
@@ -1270,7 +1282,7 @@ async function phoneSecurity() {
     "The firmware holds your WiFi password and the phones' keys: someone with the board in hand could read them out. Change the WiFi password and the keys (Remove and re-add the phones) if a board goes missing.",
   ]);
   section("Relays on mains voltage", [
-    "Use your WiFi only, or HiveMQ Cloud with an ESP32: never a public broker.",
+    "Use your WiFi only, or EMQX Cloud Serverless with an ESP32: never a public broker.",
     "Let a qualified person do the mains wiring, and keep a manual switch where a wrong command could hurt someone.",
   ]);
   box.append(button("Close", () => $("modal").close(), "primary"));

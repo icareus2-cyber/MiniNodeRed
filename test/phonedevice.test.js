@@ -102,6 +102,49 @@ test("PhoneHub: online with a last will, commands in, values and pictures out", 
   }
 });
 
+test("A panel without a broker and its phone talk directly, without MQTT", async () => {
+  const { DirectBus } = require("../lib/directbus");
+  const direct = new DirectBus();
+  const connect = () => assert.fail("MQTT used");
+  const phones = new phone.PhoneHub({ grace: 30, direct, connect });
+  const panels = new cp.PanelHub({ direct, connect, linger: 10 });
+  const panel = cp.checkPanel({ ...cp.templates(path.join(__dirname, "../examples/panels")).find((t) => t.name === "phone-device").panel, device: "ph9", broker: {} });
+  const seen = [], other = [], got = [];
+  const close = panels.watch("a", panel, (e) => seen.push(e));
+  panels.watch("b", panel, (e) => other.push(e)); // another panel, the same phone ID
+  try {
+    await waitFor(() => seen.some((e) => e.kind === "broker" && e.connected));
+    // No phone yet: said, not lost silently.
+    assert.throws(() => panels.send("a", panel, "cam", {}), (e) => e.status === 409 && /No phone/.test(e.message));
+    const leave = phones.attach("a", panel, "ph9", (e) => got.push(e));
+    await waitFor(() => got.some((e) => e.kind === "broker" && e.connected && e.direct));
+    await waitFor(() => seen.some((e) => e.topic === "microflow/ph9/status" && e.payload === "online"));
+    await panels.send("a", panel, "cam", {});
+    assert.equal((await waitFor(() => got.find((e) => e.kind === "command"))).text, "snap");
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(9000, 5)]);
+    await phones.picture("a", "ph9", jpeg);
+    const pic = await waitFor(() => seen.find((e) => e.kind === "picture"));
+    assert.equal(pic.url, "data:image/jpeg;base64," + jpeg.toString("base64"));
+    await phones.publish("a", "ph9", "gps", { lat: 1, lon: 2 });
+    await waitFor(() => seen.some((e) => e.topic === "microflow/ph9/gps"));
+    // The panel closes and opens again: the kept values come back.
+    close();
+    await waitFor(() => !panels.live.has("a"));
+    const again = [];
+    panels.watch("a", panel, (e) => again.push(e));
+    await waitFor(() => again.some((e) => e.topic === "microflow/ph9/gps"));
+    leave();
+    await waitFor(() => again.some((e) => e.topic === "microflow/ph9/status" && e.payload === "offline"));
+    assert.ok(!other.some((e) => e.kind === "value" || e.kind === "picture"), "another panel hears nothing");
+    // A broker set later: no longer direct.
+    assert.notEqual(panels.key(panel), panels.key({ ...panel, broker: { url } }));
+  } finally {
+    phones.stop();
+    panels.stop();
+  }
+  assert.equal(direct.links.size, 0);
+});
+
 test("Map widget: positions, tiles and a link", () => {
   assert.deepEqual(W.position('{"lat":48.8584,"lon":2.2945,"acc":12}', { accField: "acc" }), { lat: 48.8584, lon: 2.2945, acc: 12 });
   assert.deepEqual(W.position("48.8584, 2.2945"), { lat: 48.8584, lon: 2.2945 });

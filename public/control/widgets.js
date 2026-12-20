@@ -326,7 +326,7 @@
       ).replace('preserveAspectRatio="xMidYMid meet" ', "")}</div>`;
     },
     camera(w, p, l) {
-      return `<div class="w-camera"><small>${esc(w.label)}${l.picTime ? `<i>${esc(new Date(l.picTime).toLocaleTimeString())}</i>` : ""}</small><div class="pic">${
+      return `<div class="w-camera"><small>${esc(w.label)}${l.picTime ? `<i>${l.picTook ? `took ${(l.picTook / 1000).toFixed(2)} s · ` : ""}${esc(new Date(l.picTime).toLocaleTimeString())}</i>` : ""}</small><div class="pic">${
         l.pic ? `<img alt="${esc(w.label || "camera")}" src="${esc(l.pic)}">` : `<span>No picture yet${p.buttonText ? ": press the button" : ""}</span>`
       }</div>${p.buttonText ? `<button type="button" class="snap"${l.pending ? " disabled" : ""}>${l.pending ? "Taking…" : esc(p.buttonText)}</button>` : ""}</div>`;
     },

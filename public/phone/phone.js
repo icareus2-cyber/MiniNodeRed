@@ -77,7 +77,7 @@ async function load() {
   for (const p of panels) sel.append(new Option(p.name, p.id));
   if (!panels.length) {
     $("start").disabled = true;
-    $("setupMsg").textContent = "Make a control panel with a broker first (Microflow → 🎛 Control panels), then come back.";
+    $("setupMsg").textContent = "Make a control panel first (Microflow → 🎛 Control panels), then come back.";
     return;
   }
   sel.value = panels.some((p) => p.id === cfg.panel) ? cfg.panel : panels[0].id;
@@ -135,7 +135,7 @@ function connect() {
     }
     if (run.source !== es) return;
     if (ev.kind === "broker") {
-      chip("cBroker", ev.connected ? "ok" : "bad", ev.connected ? "Broker ✓" : "Broker ✗");
+      chip("cBroker", ev.connected ? "ok" : "bad", ev.direct ? (ev.connected ? "Direct ✓" : "Direct ✗") : ev.connected ? "Broker ✓" : "Broker ✗");
       $("cBroker").title = ev.message;
       if (ev.connected) {
         sendState(0);

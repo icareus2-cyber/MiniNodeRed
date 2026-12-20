@@ -9,7 +9,7 @@
     "Relay module: its VCC to 5V and GND to GND of the board; choose Active LOW on an output's part if the module switches on with LOW",
     "Power and upload over USB-C from this PC"
   ],
-  "safety": "The outputs give 3.3 V and at most about 12 mA: drive relays, motors and lamps through a relay module or a driver board, never directly. Never put more than 3.3 V on an input. If an output's relay switches mains voltage, wire it with the power off and let a qualified person do mains wiring. Anyone on your WiFi can open the board's page and pictures, and anyone who can publish on your MQTT broker can switch the outputs: keep the WiFi private and use a broker with a login (for example HiveMQ Cloud), never a public test broker, for anything that matters.",
+  "safety": "The outputs give 3.3 V and at most about 12 mA: drive relays, motors and lamps through a relay module or a driver board, never directly. Never put more than 3.3 V on an input. If an output's relay switches mains voltage, wire it with the power off and let a qualified person do mains wiring. Anyone on your WiFi can open the board's page and pictures, and anyone who can publish on your MQTT broker can switch the outputs: keep the WiFi private and use a broker with a login (for example EMQX Cloud Serverless), never a public test broker, for anything that matters.",
   "flow": {
     "name": "Freenove ESP32-S3 WROOM CAM · control panel (MQTT)",
     "board": "freenove-s3cam",
