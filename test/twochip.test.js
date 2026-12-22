@@ -241,3 +241,34 @@ test("JSON over ESP-NOW, returned by ESP-NOW and MQTT: both chips build; on the 
     sims.stop();
   }
 });
+
+// #76: two Freenove ESP32-S3 boards, nothing wired: say, led and ping in the terminal of either.
+const chat = require("../examples/freenove-s3-two-board-chat.json");
+test("two-board chat: both boards build; say, led and ping reach the other board, both ways; no answer is reported", async () => {
+  const p = validate(structuredClone(chat.flow));
+  for (const c of p.chips) {
+    assert.deepEqual(analyze(partOf(p, c.id), c.board).errors, [], c.name);
+    build(partOf(p, c.id), { board: c.board, ssid: "net", password: "pw", host: "192.168.1.10", deviceId: c.deviceId });
+  }
+  const events = [];
+  const sims = new SimGroup((kind, message, extra = {}) => events.push(`${message} | ${extra.payload ?? ""}`));
+  sims.start({ mode: "host", chip: "c1", chips: p.chips.map((c) => ({ chip: c.id, name: c.name, deviceId: c.deviceId, flow: partOf(p, c.id) })) });
+  const type = async (chip, line, expected, ms = 2000) => {
+    events.length = 0;
+    sims.chips.get(chip).command(line);
+    for (let t = 0; t < ms && !events.some((e) => expected.test(e)); t += 20) await wait(20);
+    assert.ok(events.some((e) => expected.test(e)), `${chip} ${line}: ${events.join(" / ")}`);
+  };
+  try {
+    await wait(100);
+    for (const [chip, me, other] of [["c1", "A", "B"], ["c2", "B", "A"]]) {
+      await type(chip, "say hello", new RegExp(`^Board ${other} · Board ${me} says \\| hello$`));
+      await type(chip, "led red", new RegExp(`^Board ${other} · RGB LED.*#ff0000`));
+      await type(chip, "ping", new RegExp(`Board ${other} answered in \\d+ ms`));
+    }
+    sims.chips.get("c2").stop();
+    await type("c1", "ping", /No answer from Board B/, 5000);
+  } finally {
+    sims.stop();
+  }
+});
