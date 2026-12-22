@@ -1,0 +1,25 @@
+Microflow
+Copyright (c) 2026 Maxtron USA. All rights reserved.
+
+This software, its source code, documentation, examples, images and video (the
+"Software") are the property of Maxtron USA.
+
+No permission is granted to use, copy, modify, merge, publish, distribute,
+sublicense or sell the Software, in whole or in part, without the prior written
+permission of Maxtron USA. Being able to view the source code does not grant a
+license to it.
+
+You may use the Microflow website, https://micrologiclink.com, as it is offered
+there.
+
+Third-party components included with or used by the Software remain under their own
+licenses, which this notice does not change. Among them: esptool-js
+(public/vendor/esptool-js-LICENSE.txt), the QR code generator (MIT, in
+public/vendor/qrcode.js), MQTT.js (phone-panel/vendor/mqtt-LICENSE.md) and the npm
+packages listed in package.json.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL MAXTRON USA BE LIABLE FOR
+ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR ITS USE.

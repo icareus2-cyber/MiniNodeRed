@@ -5,6 +5,9 @@ boards, and runs flows on Linux boards (Luckfox) and in a PC simulator.
 
 - Tests: `npm test` (unit). Compile tests: set `ARDUINO_CLI` to Arduino CLI's path and
   run `npm run test:compile`.
+- Version: when a release changes what users see, raise it with the update date in `package.json`,
+  `package-lock.json`, `public/index.html`, `site/worker.js`, `site/assets/manual/index.html` and `README.md`
+  (`test/version.test.js` checks they agree). The manual and home page go live with `deploy-site.bat`.
 - Firmware generator: `lib/flow.js` (`build()`), with one `lib/*fw.js` module per feature.
 - Examples have fixed numbers (shown as green #N): a new one needs the next free number in
   `examples/numbers.json` (board designs as `"parts/<name>"`); never renumber existing ones.

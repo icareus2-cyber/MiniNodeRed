@@ -113,7 +113,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <div class="logo">&mu;</div>
     <div>
       <h1>Microflow operation manual</h1>
-      <p>Build a flow, simulate it, upload it to a board and test it. Updated 19 December 2026 (editor v2.0).</p>
+      <p>Build a flow, simulate it, upload it to a board and test it. Version 2.1.0 · updated 22 December 2026.</p>
       <p><a href="/">Open Microflow</a> · <a href="/pwa/">Phone panel</a></p>
       <p><a class="howto-link" href="/video/microflow-how-to.mp4">&#9654; How-to video (3 min)</a></p>
     </div>
@@ -148,7 +148,19 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 <!-- 1 -->
 <section id="new">
   <h2><span class="num">1</span>What's new in this update</h2>
-  <p class="lead">New since 5 December.</p>
+  <p class="lead">New since 19 December.</p>
+  <div class="cards">
+    <div class="card"><span class="tag">START</span><h3>Start page</h3><p>When Microflow opens, choose <b>Build from modules</b> (a bare board) or <b>Start from a ready-made board</b>. <a href="#start">How to use it</a></p></div>
+    <div class="card"><span class="tag">AI</span><h3>✦ AI assistant</h3><p>Chat to build or change the flow, in a window you can move to any monitor. Uses your own Claude, ChatGPT or Gemini key. <a href="#assistant">How to use it</a></p></div>
+    <div class="card"><span class="tag">UPLOAD</span><h3>The board on your own computer</h3><p>On the website, uploads and the terminal use the USB ports of the computer you are sitting at. The ports of the server PC are marked as such. <a href="#upload">How to use it</a></p></div>
+    <div class="card"><span class="tag">TEST</span><h3>⟲ Reboot</h3><p>Next to ▶ Start real: restarts the board from the beginning, and Start real carries on by itself.</p></div>
+    <div class="card"><span class="tag">TEST</span><h3>🔍 Test this board</h3><p>In the board map: reads the chip with no program on it, and says whether it is the board you chose.</p></div>
+    <div class="card"><span class="tag">PARTS</span><h3>Safer relays</h3><p>A relay changes only on a clear on or off. Any other text, such as a typing error, leaves it as it is.</p></div>
+    <div class="card"><span class="tag">PRODUCTS</span><h3>Simpler relay boards</h3><p>#63–#66 have no C/C++ code any more: each command and switch is wired straight to its relay. The commands are now <code>relay1 on</code> and <code>relay1 off</code>. <a href="#product">How to use it</a></p></div>
+    <div class="card"><span class="tag">PRODUCTS</span><h3>3D printer board</h3><p>#75 FYSETC E4: an ESP32 with four motor drivers on the board, driven from the terminal (<code>move x 10</code>).</p></div>
+    <div class="card"><span class="tag">MQTT</span><h3>Broker list</h3><p>Pick a public broker from a list. Username and Password are greyed out when the broker has no login.</p></div>
+  </div>
+  <h3>New since 5 December</h3>
   <div class="cards">
     <div class="card"><span class="tag">PANELS</span><h3>🎛 Control panels</h3><p>Operator screens for boards over MQTT: switches, sliders, lamps, gauges, trend charts, camera pictures and moving mimic symbols (tank, pump, valve, motor…). <a href="#panels">How to use it</a></p></div>
     <div class="card"><span class="tag">PANELS</span><h3>Machine panels</h3><p>Five ready-made machines (#70–#74) that run with no board and no broker, plus 🔌 I/O pins, a printable 🗺 Pin diagram and Make the program for a real one. <a href="#machines">How to use it</a></p></div>
@@ -186,7 +198,9 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li>Go to <a href="/">micrologiclink.com</a>.</li>
     <li>Choose <b>Try it as a guest</b> (no account) or <b>Log in</b>. There is no sign-up: the administrator creates accounts.</li>
     <li>The first time, a short welcome tour opens. <b>Skip ›</b> closes it.</li>
+    <li>On the start page, pick a bare board under <b>Build from modules</b>, or a wired one under <b>Start from a ready-made board</b>. <b>Continue with the flow on screen</b> closes it. Untick <b>Show this when Microflow opens</b> to skip it next time.</li>
   </ol>
+  <figure><a href="img/start-page.jpg"><img src="img/start-page.jpg" alt="The start page: a bare board to build on (left), or a ready-made board with its parts wired (right)." loading="lazy" width="1600" height="900" /></a><figcaption>The start page: a bare board to build on (left), or a ready-made board with its parts wired (right).</figcaption></figure>
   <div class="wrap"><table>
     <tr><th></th><th>Guest</th><th>Logged in</th></tr>
     <tr><td>Design and compile flows</td><td>✓</td><td>✓</td></tr>
@@ -226,11 +240,12 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <tr><td><b>PARTS</b></td><td>Add hardware: buttons, LEDs, relays, sensors, servos, displays, serial port, SD card. Each part gets its pins and an Input pin or Output pin node.</td></tr>
     <tr><td><b>NODES</b></td><td>Add logic: Inject, Timer, Map range, Template, C/C++, Radio in/out (MQTT, ESP-NOW, I2C), Web in/out, Debug, Status display…</td></tr>
     <tr><td><b>EXAMPLES</b></td><td>Load a ready-made flow or board test. Only the examples for the chosen board are listed; the others are folded under a button.</td></tr>
-    <tr><td><b>PRODUCTS</b></td><td>Start from a complete circuit: a board with its parts wired, wiring steps and a starter flow (<a href="#product">below</a>).</td></tr>
-    <tr><td><b>Device</b> tab</td><td>Product (or a bare board), serial port, WiFi, broker, Device ID, build type (Debug / Release), remote update, 🔍 Chip info, ✓ Verify board.</td></tr>
+    <tr><td><b>PRODUCTS</b></td><td>Start from a complete circuit: a board with its parts wired, wiring steps and a starter flow (<a href="#product">below</a>). Only those for the chosen chip are listed; tick <b>All chips</b> for the rest.</td></tr>
+    <tr><td><b>Device</b> tab</td><td>Product (or a bare board), serial port, WiFi, broker, Device ID, build type (Debug / Release), remote update, 🔍 Chip info, ✓ Verify board (grey until you have uploaded to the board).</td></tr>
     <tr><td><b>Node</b> tab</td><td>Properties of the selected node. ❓ Help example at the bottom shows a small working example.</td></tr>
     <tr><td><b>Console</b> tab</td><td>Messages from Simulation, Upload or All, the serial monitor strip and the ⌨ Terminal.</td></tr>
     <tr><td><b>Ask AI</b> tab</td><td>Suggested questions about the selected node, with a ready answer about how Microflow does it. Copy a question into Copilot, Gemini or another AI.</td></tr>
+    <tr><td><b>✦ AI</b> button</td><td>The AI assistant: chat to build or change the flow (<a href="#assistant">below</a>).</td></tr>
   </table></div>
   <figure><a href="img/ask-ai.jpg"><img src="img/ask-ai.jpg" alt="Ask AI with the C/C++ node selected: a suggested question and Microflow's own answer." loading="lazy" width="1600" height="900" /></a><figcaption>Ask AI with the C/C++ node selected: a suggested question and Microflow's own answer.</figcaption></figure>
 
@@ -240,15 +255,15 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 <section id="build">
   <h2><span class="num">4</span>Build a flow</h2>
   <h3 id="product">Start from a product <small>(new)</small></h3>
-  <p>A <b>product</b> is a complete circuit: a board with its parts already wired, step-by-step wiring and a starter flow. The first ones are <b>ESP8266 NodeMCU + 1-, 2-, 4- or 8-channel relay module</b> (#63–#66) and <b>Freenove ESP32-S3 WROOM CAM · 4 inputs, 4 outputs, camera</b> (#67).</p>
+  <p>A <b>product</b> is a complete circuit: a board with its parts already wired, step-by-step wiring and a starter flow. The first ones are <b>ESP8266 NodeMCU + 1-, 2-, 4- or 8-channel relay module</b> (#63–#66), <b>Freenove ESP32-S3 WROOM CAM · 4 inputs, 4 outputs, camera</b> (#67) and the <b>FYSETC E4</b> 3D printer board (#75).</p>
   <ol class="steps">
     <li>Open the <b>PRODUCTS</b> tab in the palette (left).</li>
     <li>Open <b>Wiring</b> under a product to see the connections and the safety notes, and wire the circuit.</li>
     <li>Click the product: it opens as a new flow on its board, with its parts in Peripheral devices and a working program.</li>
-    <li>Upload over USB, open the serial monitor (115200) and type <code>relay 1 on</code>, <code>relay 2 toggle</code>, <code>relay all off</code> or <code>relay status</code>. In ▶ Simulate, the switches on the screen work the relays too.</li>
+    <li>Upload over USB, open the serial monitor (115200) and type <code>relay1 on</code> or <code>relay1 off</code>, <code>relay2 on</code> and so on (with the 1-channel module: <code>relay on</code>, <code>relay off</code>). In ▶ Simulate, the switches on the screen work the relays too (#63–#65).</li>
   </ol>
   <figure><a href="img/products-wiring.jpg"><img src="img/products-wiring.jpg" alt="PRODUCTS tab: product #64 with its Wiring steps open." loading="lazy" width="1600" height="900" /></a><figcaption>PRODUCTS tab: product #64 with its Wiring steps open.</figcaption></figure>
-  <figure><a href="img/product-opened.jpg"><img src="img/product-opened.jpg" alt="Product #64 opened: the relays on D1 and D2 in Peripheral devices, the terminal command and two switches feeding the Relays C/C++ node." loading="lazy" width="1600" height="900" /></a><figcaption>Product #64 opened: the relays on D1 and D2 in Peripheral devices, the terminal command and two switches feeding the Relays C/C++ node.</figcaption></figure>
+  <figure><a href="img/product-opened.jpg"><img src="img/product-opened.jpg" alt="Product #64 opened: the relays on D1 and D2 in Peripheral devices; in the CPU program a command and a switch are wired to each relay." loading="lazy" width="1600" height="900" /></a><figcaption>Product #64 opened: the relays on D1 and D2 in Peripheral devices; in the CPU program a command and a switch are wired to each relay.</figcaption></figure>
   <p>In the <b>Device</b> tab, <b>Product</b> replaces Board. Choosing a product sets its board and adds the parts the board on screen still lacks; bare boards are in the same list. The board itself is under <b>Change board</b>, for another variant.</p>
   <div class="note"><b>For admins:</b> build a board with its parts and a flow, then <b>＋ Save this flow as a product</b> at the top of the PRODUCTS tab. Give it a title, a description, wiring steps (drafted from the parts' pins) and a safety note. <b>✎ Edit</b> and <b>Delete</b> are under each product. Products are kept in Microflow's database; everyone else can open them.</div>
   <div class="warn">Relay contacts may switch mains voltage. Wire them with the power off, keep them out of reach, and let a qualified person do mains wiring.</div>
@@ -262,13 +277,20 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li><b>Save</b> (or Open › Save in browser as a guest).</li>
   </ol>
   <figure><a href="img/node-properties.jpg"><img src="img/node-properties.jpg" alt="Switch 1 selected: its label, variable name and type in the Node tab, with an explanation and ❓ Help example below." loading="lazy" width="1600" height="900" /></a><figcaption>Switch 1 selected: its label, variable name and type in the Node tab, with an explanation and ❓ Help example below.</figcaption></figure>
+  <h3 id="assistant">✦ AI assistant <small>(new)</small></h3>
+  <ol class="steps">
+    <li>Press <b>✦ AI</b> in the toolbar. The assistant opens in a window of its own; allow pop-ups if the browser blocks it.</li>
+    <li>Under <b>⚙</b>, choose the AI company (Claude, ChatGPT or Gemini) and enter your own API key. The company bills your account.</li>
+    <li>Type what to build or change. The AI edits the flow on screen; <b>Undo</b> takes the whole change back.</li>
+  </ol>
+  <div class="note">Your key goes straight from the window to the AI company, not to Microflow's server. Without <b>Remember on this computer</b> it is forgotten when the window closes. The flow itself is sent to the AI company, with passwords and keys left out. The AI never uploads to a board: check the flow, then upload it yourself.</div>
   <h3>Editing</h3>
   <ul>
     <li><b>Select several:</b> <kbd>Ctrl</kbd>/<kbd>Shift</kbd>+click, or drag a box on empty canvas. Dragging one selected node moves them all.</li>
     <li><b>Copy, cut, paste, duplicate:</b> <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>X</kbd> / <kbd>V</kbd> / <kbd>D</kbd>, or right-click.</li>
     <li><b>Undo:</b> ↶ Undo or <kbd>Ctrl</kbd>+<kbd>Z</kbd>, up to 100 steps. There is no redo.</li>
     <li><b>Delete:</b> <b>Delete selected</b> or the <kbd>Delete</kbd> key. <b>Clear</b> empties the open tab.</li>
-    <li><b>New</b> starts an empty flow; the board and Device settings stay. It asks first if there are unsaved changes.</li>
+    <li><b>New</b> clears the parts and nodes; the board and Device settings stay. It asks first if there are unsaved changes.</li>
   </ul>
   <h3>Tabs, chips and links</h3>
   <ul>
@@ -280,7 +302,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <ul>
     <li>Per chip: 64 nodes, 128 connections, 16 tabs. Flows cannot loop back on themselves.</li>
     <li>Analog values cannot go straight into Logic or Timer: put a C/C++ <i>Threshold</i> between them. On/off values going to brightness, a servo or a stepper need a <b>Map range</b> (e.g. 0–1 → 0–255). The editor tells you when.</li>
-    <li>Output pins treat <code>0</code>, <code>false</code>, <code>off</code>, <code>no</code> (any capitals) as off, and anything else as on.</li>
+    <li>Output pins treat <code>0</code>, <code>false</code>, <code>off</code>, <code>no</code> (any capitals) as off, and anything else as on. A <b>relay</b> is stricter: it needs a clear on (<code>1</code>, <code>true</code>, <code>on</code>, <code>yes</code>) or off, and any other text leaves it as it is.</li>
   </ul>
 </section>
 
@@ -348,7 +370,8 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <h3>Before the first upload</h3>
   <ol class="steps">
     <li>Plug in the board and choose its port in the Device tab (refresh to detect ports). In the browser, Web Serial shows its own port picker.</li>
-    <li>Optional: <b>🔍 Chip info</b> confirms which chip is on the port and which boards fit it.</li>
+    <li>On the website, plug the board into the computer you are using, and use Chrome or Edge: the browser lists that computer's ports. COM ports marked <b>server PC</b> belong to the PC that runs Microflow.</li>
+    <li>Optional: <b>🔍 Chip info</b> confirms which chip is on the port and which boards fit it. <b>🔍 Test this board</b> in the board map does the same for the board you chose, with no program on it.</li>
     <li>Fill in WiFi and the firmware broker if the flow uses the network. For a single board without network, untick <b>WiFi and MQTT</b>.</li>
     <li>Choose the build: <b>Debug</b> (live values, terminal, tests) or <b>Release</b> (standalone, smaller).</li>
   </ol>
@@ -401,6 +424,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li>Press <b>▶ Start real</b>. It checks the port, baud, firmware and flow, and says what to fix if a check fails (<b>↻ Check again</b>).</li>
     <li>Boxes get a yellow outline and become controls: PUSH / OFF / ON on buttons, sliders on potentiometers, typed values for sensors. <b>REAL</b> hands an input back to its pin.</li>
     <li>Outputs are real and their boxes show HIGH / LOW / PWM as the board reports them. <b>■ Stop</b> returns all inputs to the pins.</li>
+    <li><b>⟲ Reboot</b> restarts the board, so its program starts from the beginning; Start real then goes on by itself. It is grey until the board is connected (↥ Upload to board → <b>🔌 Connect terminal</b>).</li>
   </ol>
   <h3>Other tools</h3>
   <ul>
@@ -468,7 +492,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <p>A relay normally starts <b>off</b> whenever the board restarts: after a firmware upload, a reset or a power cut. To keep it as it was, select the relay in PERIPHERAL DEVICES and set <b>At restart</b> to <b>As it was</b> (ESP32 and ESP8266 boards), then upload once.</p>
   <ul>
     <li>The board saves each relay's state in its flash a second after it changes, and sets it back at start-up before the pin is switched on as an output. The relay only drops out while the chip restarts, about a second.</li>
-    <li>The phone panel and the terminal's <code>relay status</code> show the restored state.</li>
+    <li>The phone panel shows the restored state.</li>
     <li>For your own C/C++ code: <code>keptOn("R1")</code> is true when the output named R1 keeps its state and was on.</li>
     <li>Leave it <b>Off</b> for loads that must not start by themselves after a power cut (heaters, motors, pumps without a float switch).</li>
     <li>For relays that switch every few seconds (blinking, timers), leave it Off: on the ESP8266 each change is a flash write.</li>
@@ -619,6 +643,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <tr><td>68</td><td>Freenove ESP32-S3 WROOM CAM · control panel (MQTT)</td><td>Goes with the ready-made <a href="#panels">control panel</a>: inputs as lamps, outputs as switches, the latest camera picture</td></tr>
     <tr><td>69</td><td>BLE phone, 4 outputs (ESP32)</td><td>Four outputs switched by a <a href="#phonedevice">phone</a> over Bluetooth</td></tr>
     <tr><td>70–74</td><td>Machine panels: auto loader and unloader, reflow oven, bottle filling line, batch mixing tank, lifting platform</td><td>The machines of the <a href="#machines">machine panels</a>, for a real WiFi board</td></tr>
+    <tr><td>75</td><td>FYSETC E4 3D printer board <small>(PRODUCTS tab)</small></td><td>Four motors from the terminal (<code>move x 10</code>, <code>move fan on</code>, <code>move status</code>), endstops and temperatures; the heater outputs stay off</td></tr>
   </table></div>
   <p>Every node also has a <b>❓ Help example</b> at the bottom of its properties: a small flow you can simulate, then <b>⧉ Copy into my flow</b> or <b>✕ Back to my flow</b>.</p>
 </section>
@@ -663,6 +688,6 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 </main>
 </div>
 
-<footer>Microflow · Small chip. Big ideas. · <a href="/">micrologiclink.com</a> · <a href="/video/microflow-how-to.mp4">How-to video</a></footer>
+<footer>Microflow · Small chip. Big ideas. · <a href="/">micrologiclink.com</a> · <a href="/video/microflow-how-to.mp4">How-to video</a><br />© 2026 Maxtron USA. All rights reserved.</footer>
 </body>
 </html>

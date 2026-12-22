@@ -129,7 +129,7 @@ function intro(up) {
       <p>ESP8266 (NodeMCU, D1 mini, ESP-01) · ESP32, S3, C3, C6, P4 · ESP32-CAM · TTGO T-Display · Heltec · Realtek BW16</p>
       <p class="muted">Each board comes with ready-made input, output and analog tests in the Examples tab.</p>
     </section>
-    <footer>Microflow · Small chip. Big ideas.</footer>`,
+    <footer>Microflow v2.1.0 · updated 22 December 2026 · Small chip. Big ideas.<br />© 2026 Maxtron USA. All rights reserved.</footer>`,
   );
 }
 

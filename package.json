@@ -1,6 +1,7 @@
 {
   "name": "mininodered-2",
-  "version": "2.0.0",
+  "version": "2.1.0",
+  "private": true,
   "main": "server.js",
   "scripts": {
     "test": "node --test",
@@ -10,8 +11,8 @@
     "dev": "node tools/mfdev.js"
   },
   "keywords": [],
-  "author": "",
-  "license": "ISC",
+  "author": "Maxtron USA",
+  "license": "UNLICENSED",
   "description": "Visual embedded flow studio for ESP8266 and ESP32 with MQTT testing",
   "dependencies": {
     "better-sqlite3": "^13.2.0",
