@@ -122,6 +122,34 @@ async function emuBoardRestarted() {
   for (const [id, value] of emuDevices)
     if (value !== null) await emuSend(`emu node ${id} ${value}`).catch(() => {});
 }
+// The board was restarted from here (⟲ Reboot, Reset board) during ▶ Start real: it goes
+// on by itself. The board is asked for its node reports again as soon as it listens
+// (every 0.15 s: a flow's first pulses come right after the start),
+// then gets the PC's input values. True when it answered.
+let emuResuming = 0;
+async function emuResume(ms = 15000) {
+  if (!emuActive) return false;
+  const run = ++emuResuming; // a second reset meanwhile: only the latest goes on
+  emuLevels.clear();
+  emuPulsing.clear();
+  nodeValues.clear();
+  updatePinLeds();
+  $("runtimeStatus").textContent = "Real board · restarting…";
+  const end = Date.now() + ms;
+  let heard = false;
+  while (!heard && emuActive && run === emuResuming && Date.now() < end) {
+    const reply = waitForSerial(/sim on: node reports on/, 150);
+    // The empty line first ends whatever half a line the starting board caught.
+    const sent = await emuSend("\nsim on").then((r) => r ?? "", () => null);
+    heard = (await reply) || /sim on: node reports on/.test(String(sent ?? "")); // the LAN answers directly
+  }
+  if (!emuActive || run !== emuResuming) return false;
+  if (heard) await emuBoardRestarted();
+  $("runtimeStatus").textContent = heard
+    ? serialConnected() ? "Real board · PC inputs over USB" : `Real board · PC inputs over the LAN (${lanHost})`
+    : "Real board · no answer after the restart: press ▶ Start real";
+  return heard;
+}
 async function emuSet(pin, value) {
   const info = emuInputs.get(pin);
   await emuSend(`emu ${pin} ${value === null ? "off" : value}`);

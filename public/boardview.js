@@ -915,18 +915,18 @@ function boardViewContent(b) {
   );
   // 🔍 Test this board: reads the chip on the USB port (type, flash, PSRAM, MAC …)
   // through its boot ROM, with no program on it, and says whether it is this board
-  // (chipinfo.js: the same as 🔍 Detect chip in the Device panel).
-  if ((b.family === "esp32" || b.family === "esp8266") && typeof chipInfoClick === "function") {
+  // (chipinfo.js: as 🔍 in the Device panel, but the port is chosen first).
+  if ((b.family === "esp32" || b.family === "esp8266") && typeof boardTestClick === "function") {
     const test = el("div", "board-test");
     const go = el("button", "primary", "🔍 Test this board (no program needed)");
     go.title = "Plug the board into USB and choose its port: reads the chip type, flash and PSRAM size and MAC, and checks that they match this board";
-    go.onclick = attempt(chipInfoClick);
+    go.onclick = attempt(boardTestClick);
     test.append(
       go,
       el(
         "p",
         "muted",
-        "Plug the board in by USB and choose its port in the Device panel (or pick it in the browser). Reads the chip itself: the model (e.g. ESP32-S3), its flash and PSRAM sizes and MAC, and whether it matches this board. Nothing is written to the board.",
+        "Plug the board in by USB, click, then choose its port (e.g. COM12). Reads the chip itself: the model (e.g. ESP32-S3), its flash and PSRAM sizes and MAC, and whether it matches this board. Nothing is written to the board.",
       ),
     );
     box.append(test);

@@ -1291,6 +1291,24 @@ async function phoneSecurity() {
 
 $("periPwa").onclick = attempt(phoneControl);
 $("periSecurity").onclick = attempt(phoneSecurity);
+// Why phone control is not for this circuit ("" when it is): the buttons are greyed out
+// then, e.g. an example with only a sensor.
+function phoneNotHere(board, outputs) {
+  if (board && !board.features?.includes("wifi")) return "This board has no WiFi, so a phone cannot reach it.";
+  if (!outputs) return "Nothing here for a phone to switch: add a relay, LED or GPIO output from PARTS first.";
+  return "";
+}
+function phoneButtons() {
+  if (!boards.length) return;
+  const why = phoneNotHere(periBoard(), phoneOutputs().length);
+  for (const id of ["periPwa", "periSecurity"]) {
+    const b = $(id);
+    b.dataset.title ??= b.title;
+    b.disabled = !!why;
+    b.title = why || b.dataset.title;
+  }
+}
+phoneButtons();
 
 // ── Before ↥ Upload: is the phone control set up? ──
 // A flow made to be switched from a phone (a BLE phone node, as product #69, or a

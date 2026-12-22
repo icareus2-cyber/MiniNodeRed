@@ -120,3 +120,63 @@ test("another project: the open connection goes to the chip on screen, the other
   assert.equal(ctx.browserSerial.chipId, "n1");
   assert.equal(second.port, null);
 });
+
+test("opened from another computer: the server PC's open port is not this chip's", () => {
+  const { ctx, els } = page([{ id: "c1" }]);
+  els.serialTransport.value = "browser";
+  ctx.localSerialConnected = true;
+  ctx.localSerialPath = "COM29";
+  ctx.usbIsHere = () => true;
+  assert.equal(vm.runInContext('localSerialFor("c1")', ctx), false);
+  vm.runInContext("syncSerialLink()", ctx);
+  assert.equal(els.serialTransport.value, "browser", "not switched to the server's port");
+  ctx.usbIsHere = () => false;
+  assert.equal(vm.runInContext('localSerialFor("c1")', ctx), true, "on the server PC as before");
+});
+
+test("a framing error (ESP8266 boot text at 74880 baud) does not end the connection; unplugging does", async () => {
+  const { BrowserSerialMonitor } = require("../public/serial");
+  const got = [], states = [];
+  let push;
+  const stream = () => new ReadableStream({ start: (c) => (push = c) });
+  const port = { getInfo: () => ({ usbVendorId: 0x1a86 }), setSignals: async () => {}, close: async () => {} };
+  port.open = async () => void (port.readable = stream());
+  const link = new BrowserSerialMonitor({}, (t) => got.push(t), (on, m) => states.push([on, m]));
+  await link.connect(115200, port);
+  const fail = (name, gone) => {
+    const old = push;
+    port.readable = gone ? null : stream(); // the browser gives a new stream, or null when it is gone
+    old.error(Object.assign(Error(name), { name }));
+  };
+  for (const name of ["FramingError", "BreakError", "FramingError"]) {
+    fail(name);
+    await tick();
+  }
+  push.enqueue(new TextEncoder().encode("Microflow debug\n"));
+  await tick();
+  assert.equal(link.port, port, "still connected");
+  assert.deepEqual(got, ["Microflow debug\n"]);
+  assert.deepEqual(states.map((s) => s[0]), [true]);
+  port.connected = false; // unplugged
+  fail("NetworkError", true);
+  await tick();
+  assert.equal(link.port, null, "unplugged: disconnected");
+  assert.deepEqual(states.at(-1), [false, "Serial read failed: NetworkError (NetworkError)"], "says why");
+  // Lost while still plugged in: opened again by itself, three times at most.
+  port.connected = true;
+  await link.connect(115200, port);
+  for (let i = 0; i < 3; i++) {
+    fail("NetworkError", true);
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(link.port, port, `opened again (${i + 1})`);
+  }
+  fail("NetworkError", true);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(link.port, null);
+  // Disconnect after an error still closes at once.
+  await link.connect(115200, port);
+  fail("FramingError");
+  await tick();
+  await link.disconnect();
+  assert.equal(link.port, null);
+});

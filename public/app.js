@@ -5602,6 +5602,7 @@ function serialBadge() {
   if (!badge) return;
   const web = $("serialTransport").value === "browser";
   const on = serialConnected();
+  if (typeof rebootButton === "function") rebootButton(); // panels.js
   // Over the LAN only (Connect LAN, no USB serial): its address.
   if (!on && typeof lanConnected === "function" && lanConnected()) {
     const chips = chipsOf();
@@ -5683,6 +5684,11 @@ function updateSerialUI(connected, message) {
   $("baudAuto").disabled = !connected || serialBusy;
   baudControls();
   $("serialPort").disabled = connected || serialBusy;
+  // Web site on another computer: the field names a port of the server PC, not this one's.
+  $("serialPort").hidden = usbIsHere(); // serverpc.js
+  $("serialPortHere").hidden = !usbIsHere();
+  $("scan").hidden = usbIsHere(); // ↻ lists the server PC's ports; Connect serial lists this computer's
+  if (typeof usbChipShow === "function") usbChipShow(); // usbsection.js
   $("scan").disabled = connected || serialBusy;
   if ($("chipInfo")) $("chipInfo").disabled = serialBusy; // chipinfo.js closes the monitor itself
 }
@@ -5793,10 +5799,23 @@ $("serialSendForm").onsubmit = (event) => {
 if (!webSerialSupported)
   $("serialStatus").textContent =
     "Web Serial is unavailable here. Local serial is ready.";
+// Opened as a web site from another computer: the board is on that computer's USB, so
+// Web Serial comes first; Local serial means the server PC's ports, and says so.
+if (awayFromServer()) {
+  $("serialTransport").querySelector('option[value="local"]').textContent = "Server PC's port";
+  if (webSerialSupported) {
+    $("serialTransport").value = "browser";
+    // After the other scripts: the UI update uses them (panels.js, usbsection.js).
+    document.addEventListener("DOMContentLoaded", () => $("serialTransport").onchange());
+  }
+}
 // Guests cannot use this server's ports (lib/auth.js): their board is on their own
 // computer, which only Web Serial reaches.
-isGuest().then((guest) => {
+isGuest().then(async (guest) => {
   if (!guest) return;
+  // The answer can come before the other scripts are in: the UI update uses them.
+  if (document.readyState === "loading")
+    await new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true }));
   const local = $("serialTransport").querySelector('option[value="local"]');
   local.disabled = true;
   local.textContent = "Local serial (log in)";
@@ -5817,7 +5836,7 @@ function syncSerialStatus() {
       const was = localSerialConnected;
       localSerialConnected = status.connected;
       localSerialPath = status.path || null;
-      if (status.connected) {
+      if (status.connected && !usbIsHere()) {
         $("serialPort").value = status.path;
         $("baudRate").value = String(status.baudRate);
         if ($("serialTransport").value === "local")
@@ -5871,7 +5890,8 @@ $("newFlow").onclick = () => {
   )
     return;
   resetDeletedFlow();
-  toast("New flow: drag nodes from the left onto the canvas. Saved flows are under ▤.");
+  if (typeof syncProduct === "function") syncProduct(); // a ready-made board becomes the bare board
+  toast("New flow: the parts and nodes are cleared, the board stays. Saved flows are under ▤.");
 };
 $("import").onclick = () => $("fileInput").click();
 $("fileInput").onchange = attempt(async () => {

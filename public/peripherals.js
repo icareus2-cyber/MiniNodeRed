@@ -887,6 +887,7 @@ const usbPins = () => [{ key: "pin", pin: USB_ROW, use: "in", shared: "usb" }];
 function renderPeripherals() {
   if (!peri.stage || !Object.keys(catalog).length) return; // types not loaded yet
   syncPinKinds();
+  if (typeof phoneButtons === "function") phoneButtons(); // greyed out without an output (phonecontrol.js)
   const board = periBoard();
   const items = [
     ...chipParts().map((p) => {

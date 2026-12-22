@@ -960,8 +960,13 @@ async function verifyInto(container, options, { usb = true } = {}) {
   }
 }
 $("verifyBoard").onclick = attempt(async () => {
-  const serialPort = $("serialPort").value.trim();
+  // The server checks its own ports: not those of another computer (serverpc.js).
+  const serialPort = usbIsHere() ? "" : $("serialPort").value.trim();
   const deviceId = $("deviceId").value.trim();
+  if (usbIsHere() && !deviceId)
+    throw Error(
+      "Verify board runs on the server PC, which cannot reach this computer's USB. Enter the Device ID to check the board over MQTT, or use 🔍 Detect chip and the terminal below for the board on this computer.",
+    );
   if (!serialPort && !deviceId)
     throw Error(
       "Enter the board's serial port (or a Device ID to ping it over MQTT).",
@@ -1292,7 +1297,34 @@ async function resetBoard() {
   chipQuietUntil = Date.now() + 3000;
   chipParser.samples = [];
   renderChip();
+  emuResume().catch(() => {}); // ▶ Start real goes on after the restart (emulate.js)
 }
+// ⟲ Reboot beside ▶ Start real: the program on the board starts from the beginning. The
+// reset line over USB (works on a hung board too); the chip's own USB without one, or
+// the LAN: the "reboot" command.
+function rebootButton() {
+  const linked = boardLinked();
+  $("reboot").disabled = !linked;
+  $("reboot").title = linked
+    ? "Restart the board: its program starts from the beginning"
+    : "Connect the board first (↥ Upload to board → 🔌 Connect terminal)";
+}
+$("reboot").onclick = attempt(async () => {
+  if (!boardLinked()) throw Error("Connect the board first: ↥ Upload to board → 🔌 Connect terminal.");
+  const native = $("serialTransport").value === "browser" && browserSerial.port?.native;
+  if (serialConnected() && !native) await resetBoard();
+  else {
+    await chipSend("reboot\n");
+    // It answers once more before it restarts (0.3 s later).
+    setTimeout(() => emuResume(30000).catch(() => {}), 600);
+  }
+  toast(
+    emuActive
+      ? "Board restarted: its program starts from the beginning, and ▶ Start real goes on showing it."
+      : "Board restarted: its program starts from the beginning. Press ▶ Start real to see it on the screen.",
+  );
+});
+rebootButton();
 $("chipReset").onclick = attempt(async () => {
   await resetBoard();
   toast("Board reset (RTS pulse). Boot output appears in the console.");
@@ -1405,6 +1437,7 @@ $("upload").onclick = attempt(async () => {
 // (returned, not shown in a window): the method, ↥ Upload, progress and the result;
 // warnings, nodes, sizes and the code only under "Program details". Its MQTT broker
 // section is brokerChooser() in brokerboard.js.
+let uploadOnServerPc = false; // away from the server: the board is on that PC after all
 async function uploadArea(compact = false) {
   const details = el("details", "upload-details");
   details.append(el("summary", "", "Program details (warnings, nodes, size, code)"));
@@ -1438,9 +1471,8 @@ async function uploadArea(compact = false) {
           throw e;
         }
         status("done", "✓ Upload completed");
-        go.textContent = "↥ Upload again (USB, this computer)";
       });
-      go.textContent = ["done", "warn"].includes(testWin.status?.get(chipAt)?.kind) ? "↥ Upload again (USB, this computer)" : "↥ Upload (USB, this computer)";
+      go.textContent = "↥ Upload (USB, this computer)";
       go.disabled = !webFlashSupported();
       details.append(
         el("p", "muted", `${$("board").selectedOptions[0].text}. Upload replaces the board's current program; pick the board's port in the browser's list.`),
@@ -1522,7 +1554,7 @@ async function uploadArea(compact = false) {
       "p",
       compact ? "upload-line" : "",
       compact
-        ? `${shortBoard(s.board) || $("board").selectedOptions[0].text} · ${s.profile === "release" ? "Release" : "Debug"}${features?.ota ? ` + remote update (${features.otaLan ? "WiFi" : "MQTT"})` : ""}${s.usbTest ? " · USB test" : features?.eth ? " · Ethernet" : features?.online ? ` · WiFi “${s.ssid || "(none)"}”${features.net ? "" : " (no MQTT)"}` : " · WiFi off"}${s.serialPort ? ` · ${s.serialPort}` : ""}`
+        ? `${shortBoard(s.board) || $("board").selectedOptions[0].text} · ${s.profile === "release" ? "Release" : "Debug"}${features?.ota ? ` + remote update (${features.otaLan ? "WiFi" : "MQTT"})` : ""}${s.usbTest ? " · USB test" : features?.eth ? " · Ethernet" : features?.online ? ` · WiFi “${s.ssid || "(none)"}”${features.net ? "" : " (no MQTT)"}` : " · WiFi off"}${s.serialPort && !usbIsHere() ? ` · ${s.serialPort}` : ""}`
         : `${$("board").selectedOptions[0].text} · flow “${flow.name}” · ${s.profile === "release" ? "RELEASE" : "DEBUG"} build${features?.ota ? ` with remote update via ${features.otaLan ? "WiFi" : "MQTT"}` : ""}${s.usbTest ? " · USB test (WiFi off, status on serial)" : features?.eth ? " · Ethernet (W5500)" : features?.online ? ` · WiFi “${s.ssid || "(none)"}”${features.net ? "" : " (no MQTT)"}` : " · offline (WiFi off)"}. Upload replaces the board’s current program.`,
     ),
   );
@@ -1566,8 +1598,8 @@ async function uploadArea(compact = false) {
     ],
     [
       "usb",
-      "USB cable on the server PC",
-      `Serial port ${s.serialPort || "(not set)"} of the PC running Microflow. Always works there; needed for the first install.`,
+      awayFromServer() ? `USB on the server PC${s.serialPort ? ` (its ${s.serialPort})` : ""}, not this computer` : "USB cable on the server PC",
+      `Serial port ${s.serialPort || "(not set)"} of the PC running Microflow. Always works there; needed for the first install.${awayFromServer() ? " Not for a board plugged into the computer you are using now." : ""}`,
     ],
     [
       "mqtt",
@@ -1579,7 +1611,32 @@ async function uploadArea(compact = false) {
       "Over LAN (ArduinoOTA)",
       "Direct to the board's IP on this network; the board must run firmware built with Remote update via WiFi. Windows Firewall must allow espota/python to accept the board's connection.",
     ],
-  ].filter(([m]) => (m === "usb" || !usbOnly) && (m !== "web" || webFlashSupported()));
+  ].filter(
+    ([m]) =>
+      (m === "usb" || !usbOnly || (m === "web" && awayFromServer() && boards.find((b) => b.id === s.board)?.family === "rp2040")) &&
+      (m !== "web" || webFlashSupported()),
+  );
+  // Another computer whose browser reaches its USB: the server PC's cable (its COM
+  // number) is not in the list, so it is not taken for this computer's; Program details
+  // has a button for it.
+  if (awayFromServer() && methods.some(([m]) => m === "web")) {
+    if (!uploadOnServerPc) methods.splice(methods.findIndex(([m]) => m === "usb"), 1);
+    details.append(
+      button(uploadOnServerPc ? "The board is on this computer" : "The board is plugged into the server PC, not this computer…", () => {
+        uploadOnServerPc = !uploadOnServerPc;
+        testWinUploads(true).catch((e) => toast(e.message));
+      }),
+    );
+  } else if (awayFromServer())
+    area.append(
+      el(
+        "p",
+        "result-head fail",
+        usbOnly && webFlashSupported()
+          ? "⚠ This board type uploads only from the PC that runs Microflow: plug it into that PC. The port below is that PC's, not this computer's."
+          : `⚠ This page cannot use this computer's USB ports: ${window.isSecureContext ? "open it in Chrome or Edge on a computer" : "open it by its https:// address (https://micrologiclink.com) in Chrome or Edge"}. The port below is that of the PC running Microflow, not this computer's.`,
+      ),
+    );
   const choice = el("div", "method-list");
   const targetBox = el("div", "two");
   const idInput = Object.assign(el("input"), {
@@ -1595,8 +1652,10 @@ async function uploadArea(compact = false) {
   const ipLabel = el("label", "", "Board IP address");
   ipLabel.append(ipInput);
   targetBox.append(idLabel, ipLabel);
-  let method = localStorage.getItem("microflow.uploadMethod") || "usb";
-  if (!methods.some(([m]) => m === method)) method = methods[0][0];
+  // Away from the server: this computer's USB, also when the server PC's was used last.
+  let method = uploadOnServerPc && methods.some(([m]) => m === "usb")
+    ? "usb"
+    : firstUploadMethod(localStorage.getItem("microflow.uploadMethod"), methods.map(([m]) => m), awayFromServer()); // serverpc.js
   const sync = () => {
     idLabel.hidden = method !== "mqtt";
     ipLabel.hidden = method !== "lan";
@@ -1654,10 +1713,9 @@ async function uploadArea(compact = false) {
   const status = (kind, text, detail = "") => {
     if (compact && typeof twUploadStatus === "function") twUploadStatus(chipAt, kind, text, detail);
   };
-  const uploadedBefore = () =>
-    typeof testWin !== "undefined" && ["done", "warn"].includes(testWin.status?.get(chipAt)?.kind);
+  // (Always "Upload": the chip's header says whether, and when, the last one completed.)
   const approveText = () =>
-    compact ? (uploadedBefore() ? "↥ Upload again" : "↥ Upload") : `Compile and upload for ${buildFor()}`;
+    compact ? "↥ Upload" : `Compile and upload for ${buildFor()}`;
   const approve = el("button", "primary", approveText());
   const resultBox = el("div", "upload-result");
   approve.title =

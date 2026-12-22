@@ -496,17 +496,22 @@ async function testWinRelease(port) {
 // After a browser upload: the window (when open) watches the restarted board.
 async function testWinAfterUpload(chipId, port) {
   testRememberPort(chipId, port);
+  // The program just written talks at 115200, whatever rate was set for another one.
+  if ($("baudRate").value !== "115200") {
+    $("baudRate").value = "115200";
+    if (typeof saveSettings === "function") saveSettings();
+  }
   const pane = testWin.panes.find((p) => p.chip.id === chipId);
   if (pane) pane.uploading = false;
   if (!testWinOpen() || !pane) return false;
   pane.say("— uploaded; waiting for the board to restart —\n");
   const t0 = Date.now();
-  while (Date.now() - t0 < 6000) {
+  while (Date.now() - t0 < 10000) {
     await twSleep(800);
     const ok = await pane.connect(port).then(() => true, () => false);
     if (ok) return true;
   }
-  pane.say("— the port did not open again: click Connect —\n");
+  pane.say("— the port did not open again: click Connect terminal —\n");
   return false;
 }
 
@@ -586,6 +591,25 @@ async function twFindCom(link) {
   }
 }
 
+// What the empty black box (the board's messages) says: what it is, and what to do when
+// it stays empty.
+function twLogHint(on, vendorId, board) {
+  if (!on)
+    return (
+      "The board's serial messages show here.\nNot connected yet: press “🔌 Connect terminal” and choose the board's port. No upload needed." +
+      // Its boot ROM prints at 74880 baud, which the browser's Web Serial reports as errors.
+      (board?.family === "esp8266"
+        ? "\n\n⚠ ESP8266: this terminal may not stay connected in the browser (Web Serial). If it does not, use PuTTY at 115200 baud; close PuTTY before you upload."
+        : "")
+    );
+  const two = typeof testSockets === "function" && testSockets(board?.look?.ports); // chipinfo.js
+  return [
+    "Connected: waiting for the board's messages.",
+    "Nothing? Press ⟲ Reset, or type help below and press Enter.",
+    ...(two && isJtagPort(vendorId) ? [`This is the JTAG port (socket marked ${two.jtag}): a program uploaded through the other socket prints on ${two.uart}, not here.`] : []),
+    "It answers only to a program uploaded by Microflow, at 115200 baud.",
+  ].join("\n");
+}
 function testPane(chip, index) {
   const pane = { chip, index, seen: "", cursor: 0, shown: "", buttons: [], uploading: false };
   const box = el("section", "test-pane");
@@ -603,7 +627,43 @@ function testPane(chip, index) {
   // The chip's last upload (twUploadStatus): ⏳ uploading, ✓ completed, ✗ failed.
   const upState = el("span", "tw-upstate");
   upState.hidden = true;
-  head.append(dot, name, com, upState, state, connect, reset, clear);
+  head.append(dot, name, com, upState, state);
+  // The terminal's own bar, above the black box: connect and talk to the chip without
+  // uploading anything.
+  const bar = el("div", "tw-termbar");
+  const barName = el("strong", "", "⌨ Terminal");
+  barName.title = "Serial messages from the chip, and commands to it. No upload needed.";
+  // Connected or not (or why not), and the baud rate: the same one as in the USB section.
+  const link = el("span", "tw-link");
+  link.setAttribute("role", "status");
+  const rate = el("select", "tw-baud");
+  rate.setAttribute("aria-label", "Baud rate");
+  rate.append(...[...$("baudRate").options].map((o) => Object.assign(el("option", "", `${o.value || o.textContent} baud`), { value: o.value || o.textContent })));
+  rate.onchange = twAttempt(async () => {
+    $("baudRate").value = rate.value;
+    $("baudRate").dispatchEvent(new Event("change")); // the chip on screen (panels.js applyBaud)
+    if (pane.mon !== browserSerial && pane.mon.port) await pane.mon.setBaud(Number(rate.value));
+    pane.showConnect();
+  });
+  bar.append(barName, link, rate, connect, reset, clear);
+  pane.showLink = (on, port) => {
+    const baud = $("baudRate").value || "115200";
+    rate.value = baud;
+    rate.disabled = !!pane.usbBusy || !!pane.linking || $("baudRate").disabled;
+    rate.title = $("baudRate").title || "Programs uploaded by Microflow talk at 115200 baud";
+    const usb = port ? port.comName || (typeof UART_BRIDGES !== "undefined" && UART_BRIDGES[port.getInfo?.().usbVendorId]) || (port.getInfo?.().usbVendorId === 0x303a ? "native USB" : "USB") : localSerialPath || "";
+    const [kind, text] = pane.usbBusy
+      ? ["busy", "Uploading: connects again when it has finished"]
+      : pane.linking
+        ? ["busy", "Connecting…"]
+        : on
+          ? ["on", `✓ Connected · ${usb} · ${baud} baud${baud === "115200" ? "" : " (Microflow programs use 115200)"}`]
+          : pane.linkError
+            ? ["fail", `✗ Not connected: ${pane.linkError}`]
+            : ["", "Not connected"];
+    link.className = `tw-link ${kind}`;
+    link.textContent = text;
+  };
   pane.showStatus = () => {
     const s = testWin.status.get(pane.chip.id);
     upState.hidden = !s;
@@ -622,11 +682,7 @@ function testPane(chip, index) {
   // The Connect button says what it is connected to ("Connected COM19").
   pane.showConnect = () => {
     const port = pane.mon.port;
-    // The chip on screen: the USB connection section above (Connect serial) connects it,
-    // so its own Connect would be the same button twice. Other chips keep theirs.
-    const section = $("usbSection");
-    connect.hidden = !!section && !!testWin.body?.contains(section) && pane.chip.id === currentChipId();
-    connect.disabled = !!pane.usbBusy;
+    connect.disabled = !!pane.usbBusy || !!pane.linking;
     if (pane.usbBusy) {
       const method = pane.upload?.querySelector(".method-select")?.value;
       const where = method === "usb" ? $("serialPort")?.value.trim() || "" : port?.comName || "";
@@ -637,10 +693,13 @@ function testPane(chip, index) {
       state.textContent = "uploading…";
       input.disabled = send.disabled = reset.disabled = true;
       for (const b of quick.querySelectorAll("button")) b.disabled = true;
+      pane.showLink(true, port);
       pane.shownBusy = true;
       return;
     }
     const on = pane.live();
+    if (on) pane.linkError = "";
+    pane.showLink(on, port);
     if (pane.shownBusy) {
       // The upload has ended: until the pane connects again (testWinAfterUpload).
       pane.shownBusy = false;
@@ -649,7 +708,7 @@ function testPane(chip, index) {
     }
     const where = port ? port.comName || "" : on ? localSerialPath || "" : "";
     connect.classList.toggle("tw-connected", on);
-    connect.textContent = on ? `Connected${where ? " " + where : ""}` : "Connect";
+    connect.textContent = on ? `Connected${where ? " " + where : ""}` : "🔌 Connect terminal";
     connect.title = on
       ? `Connected to ${where || "its port"}: click to disconnect (the Console and the Device panel use the same connection)`
       : "Open this chip's USB port (its messages, commands and tests; the Console and the Device panel use it too)";
@@ -659,6 +718,9 @@ function testPane(chip, index) {
     else if (!on && /^Local serial/.test(state.textContent)) state.textContent = pane.uploading ? "uploading…" : "disconnected";
     input.disabled = send.disabled = reset.disabled = !on;
     for (const b of quick.querySelectorAll("button")) b.disabled = !on;
+    // The chip on screen: the Device panel's board; another chip: its own.
+    const boardId = pane.chip.id === currentChipId() ? $("board").value : pane.chip.board;
+    out.dataset.hint = twLogHint(on, port?.getInfo?.().usbVendorId, boards.find((b) => b.id === boardId));
   };
   pane.showCom = () => {
     const port = pane.mon.port;
@@ -685,9 +747,11 @@ function testPane(chip, index) {
   row.append(input, send);
   // Its upload section (panels.js uploadArea): filled by testWinUploads().
   pane.upload = el("div", "tw-upload");
-  box.append(head, pane.upload, quick, out, row);
+  box.append(head, pane.upload, bar, quick, out, row);
   pane.box = box;
   pane.showState = (on, message) => {
+    // The connection was lost by itself: the terminal bar says why.
+    if (!on && /^Serial read failed: /.test(message)) pane.linkError = `the connection was lost: ${message.slice(20)}`;
     if (on && typeof clearPortMissing === "function") clearPortMissing(); // panels.js
     state.textContent = !on && (pane.uploading || pane.usbBusy) ? "uploading…" : message.replace(/^Web Serial /, "");
     pane.showCom(); // and the Connect button: "Connected COM19" or Connect
@@ -792,19 +856,25 @@ function testPane(chip, index) {
   connect.onclick = twAttempt(async () => {
     if (pane.mon.port) return pane.mon.disconnect();
     if (pane.local()) return void (await api("serial/disconnect", {})); // its event updates every place
-    // The chip's last upload port first (no port list), else the browser's list.
-    const known = testWin.ports.get(chip.id);
-    if (known && ![...serialLinks.values()].some((l) => l.port === known)) {
-      try {
-        return await pane.connect(known);
-      } catch (e) {
-        testWin.ports.delete(chip.id);
-        pane.say(`— the last port did not open (${e.message}); choose it —\n`);
-      }
+    // Always the browser's list: the port used last can be another board's (an ESP32-S3
+    // tested before this ESP8266, both still plugged in), and that would not show.
+    pane.linkError = "";
+    pane.linking = true;
+    pane.showConnect();
+    try {
+      await pane.connect(null);
+    } catch (e) {
+      pane.linkError = e.name === "NotFoundError" ? "no port was chosen." : `${e.message} If PuTTY or the Arduino Serial Monitor is open, close it: a port serves one program at a time.`;
+    } finally {
+      pane.linking = false;
+      pane.showConnect();
     }
-    await pane.connect(null);
   });
-  reset.onclick = twAttempt(() => (pane.local() ? api("serial/reset", {}) : pane.mon.reset()));
+  reset.onclick = twAttempt(async () => {
+    await (pane.local() ? api("serial/reset", {}) : pane.mon.reset());
+    // ▶ Start real of the chip on screen goes on after it (emulate.js).
+    if (pane.chip.id === currentChipId() && typeof emuResume === "function") emuResume().catch(() => {});
+  });
   clear.onclick = () => {
     pane.shown = "";
     out.textContent = "";

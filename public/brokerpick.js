@@ -2,7 +2,17 @@
 // A drop-down above Broker URL: the public test brokers, this PC's own broker, or
 // Custom (type the URL). A choice fills Broker URL (the PC side) and the firmware's
 // host and port, as "Use public test broker" did for test.mosquitto.org.
+// A public broker without a login: Username and Password are greyed out and empty, so
+// nobody fills them in for nothing. test.mosquitto.org has ports with a login too.
+function brokerNeedsNoLogin(url) {
+  const m = /^(?:mqtts?|wss?):\/\/([^/:@]+)(?::(\d+))?(?:\/.*)?$/i.exec(String(url || "").trim());
+  if (!m) return false;
+  const host = m[1].toLowerCase();
+  if (host === "test.mosquitto.org") return [undefined, "1883", "8883"].includes(m[2]);
+  return host === "broker.emqx.io" || host === "broker.hivemq.com";
+}
 (() => {
+  if (typeof document === "undefined") return; // tests
   const CHOICES = [
     { id: "local", label: "This PC (Microflow's own broker, 127.0.0.1)", url: "mqtt://127.0.0.1:1883", host: null, port: 1883 },
     { id: "mosquitto", label: "test.mosquitto.org (public, free, no login)", url: "mqtt://test.mosquitto.org:1883", host: "test.mosquitto.org", port: 1883 },
@@ -23,7 +33,34 @@
   label.after(note);
 
   const norm = (u) => String(u || "").trim().replace(/\/+$/, "").toLowerCase();
+  // The login typed for a broker that needs one: put back when that same broker is set
+  // again (kept in this page only), never given to another one.
+  let login = null; // { url, user, pass }
+  let ownUrl = ""; // the last broker with login fields in use
+  function showLogin() {
+    const user = $("username"),
+      pass = $("mqttPassword");
+    // The board may be set to another broker than the PC (Firmware broker host).
+    const host = $("host").value.trim();
+    const free = brokerNeedsNoLogin(url.value) && (!host || brokerNeedsNoLogin(`mqtt://${host}:${$("mqttPort").value || 1883}`));
+    if (free) {
+      if (user.value || pass.value) login = { url: ownUrl, user: user.value, pass: pass.value };
+      user.value = pass.value = "";
+    } else {
+      ownUrl = norm(url.value);
+      if (login?.url === ownUrl && user.disabled && !user.value && !pass.value) {
+        user.value = login.user;
+        pass.value = login.pass;
+      }
+    }
+    for (const input of [user, pass]) {
+      input.disabled = free;
+      input.placeholder = free ? "Not needed" : "Only if the broker asks for it";
+      input.title = free ? "This public broker has no login" : "The login of your broker; the board uses it too, so upload again after a change";
+    }
+  }
   function show() {
+    if (document.activeElement !== url) showLogin(); // not while the URL is being typed
     const c = CHOICES.find((x) => norm(x.url) === norm(url.value));
     pick.value = c ? c.id : "custom";
     note.textContent =
@@ -41,13 +78,15 @@
       url.select();
       return show();
     }
+    if ($("username").value || $("mqttPassword").value)
+      login = { url: norm(url.value), user: $("username").value, pass: $("mqttPassword").value };
+    $("username").value = "";
+    $("mqttPassword").value = "";
     url.value = c.url;
     if (c.host) $("host").value = c.host;
     $("mqttPort").value = String(c.port);
-    $("username").value = "";
-    $("mqttPassword").value = "";
+    show(); // greys out and empties the login of a public broker
     if (typeof saveSettings === "function") saveSettings();
-    show();
     toast(`Broker: ${c.url}. Upload again so the board uses it.`);
   };
   url.addEventListener("input", show);
@@ -67,3 +106,4 @@
     if (document.activeElement !== url && document.activeElement !== pick) show();
   }, 1500); // Broker URL also changes by code (settings loaded, PWA button)
 })();
+if (typeof module !== "undefined") module.exports = { brokerNeedsNoLogin };

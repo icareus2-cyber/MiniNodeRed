@@ -20,12 +20,14 @@ function usbPlace() {
     if (section.parentElement !== testWin.body) testWin.body.prepend(section);
     else if (testWin.body.firstElementChild !== section) testWin.body.prepend(section);
   } else if (section.parentElement !== $("usbHome")) $("usbHome").append(section);
-  // Its chip's pane hides its own Connect while the section is in the window.
+  // The panes' Connect terminal buttons show the same connection.
   for (const p of testWin.panes || []) p.showConnect?.();
 }
 // What 🔍 Detect chip found on the port, under it: chip, memory, MAC and the boards it
 // fits. Kept per port (the next detection, or the server's record, replaces it).
 const usbChips = new Map(); // port → text
+// The port the section is about: the field's, or this computer's (chosen in the browser).
+const usbPortName = () => (usbIsHere() ? "This computer's board" : $("serialPort").value.trim());
 function usbChipText(r) {
   return [
     r.name || r.chip,
@@ -40,15 +42,15 @@ function usbChipText(r) {
 function usbChipShow() {
   const line = $("usbChip");
   if (!line) return;
-  const port = $("serialPort").value.trim();
+  const port = usbPortName();
   const text = usbChips.get(port);
   line.textContent = text ? `${port}: ${text}` : port ? `${port}: chip not detected yet (🔍 Detect chip)` : "";
 }
 // The server's record of the chip last found on a port (an upload, or Detect chip from
 // another window): shown when this page has none.
 async function usbChipFromServer() {
-  const port = $("serialPort").value.trim();
-  if (!port || usbChips.has(port) || (await isGuest())) return usbChipShow();
+  const port = usbPortName();
+  if (!port || usbIsHere() || usbChips.has(port) || (await isGuest())) return usbChipShow();
   try {
     const { ports } = await api("serial/connections");
     const c = ports.find((p) => p.path === port)?.chip;
@@ -92,7 +94,7 @@ async function usbChipFromServer() {
   showChipInfo = function (area, r) {
     shown.apply(this, arguments);
     if (r?.chip) {
-      usbChips.set(r.port || $("serialPort").value.trim(), usbChipText(r));
+      usbChips.set(r.port || usbPortName(), usbChipText(r));
       usbChipShow();
     }
   };

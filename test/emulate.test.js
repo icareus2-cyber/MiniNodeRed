@@ -415,3 +415,28 @@ test("a Screen node shows on the PC what reaches it on the real board", () => {
   ctx.emuTrace("scr", "hello");
   assert.deepEqual(plain(calls.at(-1)), ["screen", "scr", "hello"]);
 });
+
+test("a restart from the editor (⟲ Reboot): Start real goes on, with the PC's values, as soon as the board listens", async () => {
+  const { ctx, sent } = editor();
+  ctx.nodeValues.set("led", "1");
+  await ctx.startEmulation();
+  await ctx.emuSet(5, 1);
+  sent.length = 0;
+  // Still starting for the first tries, then it answers.
+  let tries = 0;
+  const send = ctx.chipSend;
+  ctx.chipSend = async (text) => {
+    await send(text);
+    if (text === "\nsim on\n" && ++tries === 3) setTimeout(() => ctx.emuSerialText("» sim on: node reports on, inputs take PC values\r\n"), 5);
+  };
+  assert.equal(await ctx.emuResume(3000), true);
+  assert.equal(tries, 3);
+  assert.equal(ctx.emu.active, true);
+  assert.equal(ctx.nodeValues.size, 0, "the values from before the restart are gone");
+  assert.ok(sent.includes("emu 5 1\n"), "the PC's input value is sent again");
+  // Without Start real nothing is sent.
+  await ctx.stopEmulation();
+  sent.length = 0;
+  assert.equal(await ctx.emuResume(300), false);
+  assert.deepEqual(sent, []);
+});

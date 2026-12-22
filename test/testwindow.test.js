@@ -181,12 +181,12 @@ test("↥ Upload opens the Upload & Test window: chips side by side, program det
   // Each upload section shows its own failures.
   assert.match(area, /const showFailure = \(showUploadFailure = /);
   // The chip's upload status in its pane header: uploading, completed or failed;
-  // the button then says Upload again.
+  // the button stays Upload (the header says when the last one completed).
   assert.match(area, /status\("busy", `⏳ Uploading… \$\{Math\.round\(pct\)\} %`\)/);
   assert.match(area, /ended = true;\n      status\("done", "✓ Upload completed"/);
   assert.match(area, /if \(!ended\) status\("fail", "✗ Upload failed"/);
   assert.match(area, /status\("warn", "⚠ Uploaded · board check failed"/);
-  assert.match(area, /"↥ Upload again"/);
+  assert.doesNotMatch(area, /Upload again"/);
   assert.match(js, /function twUploadStatus\(chipId, kind, text, detail = ""\)/);
   // Two chips: left and right.
   assert.match(js, /gridTemplateColumns = `repeat\(\$\{Math\.min\(2, testWin\.panes\.length\)\}, minmax\(0, 1fr\)\)`/);
@@ -290,10 +290,18 @@ test("a pane's Connect button says what its chip is connected to, wherever it wa
   const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
   const fn = /pane\.showConnect = \(\) => \{[\s\S]*?\n  \};\n/.exec(js)[0];
   assert.match(fn, /const on = pane\.live\(\);/);
-  assert.match(fn, /on \? `Connected\$\{where \? " " \+ where : ""\}` : "Connect"/);
+  assert.match(fn, /on \? `Connected\$\{where \? " " \+ where : ""\}` : "🔌 Connect terminal"/);
+  // The terminal bar says connected (with the baud rate), connecting, or why not; the
+  // port is always chosen, never the last one by itself (it can be another board's).
+  assert.match(js, /`✓ Connected · \$\{usb\} · \$\{baud\} baud/);
+  const click = /connect\.onclick = [\s\S]*?\n  \}\);\n/.exec(js)[0];
+  assert.match(click, /pane\.connect\(null\)/);
+  assert.doesNotMatch(click, /testWin\.ports/);
+  // Always there: the terminal is used without an upload.
+  assert.doesNotMatch(fn, /connect\.hidden/);
   // Local serial (the server's port) is used by the pane, not greyed out: Connect is off
   // only while a USB upload has the port, and then says "Connected COM…".
-  assert.deepEqual(fn.match(/connect\.disabled = [^;]*;/g), ["connect.disabled = !!pane.usbBusy;"]);
+  assert.deepEqual(fn.match(/connect\.disabled = [^;]*;/g), ["connect.disabled = !!pane.usbBusy || !!pane.linking;"]);
   assert.match(fn, /if \(pane\.usbBusy\) \{[\s\S]*?connect\.textContent = `Connected\$\{where \? " " \+ where : ""\}`;[\s\S]*?state\.textContent = "uploading…";[\s\S]*?return;/);
   const status = /function twUploadStatus\([\s\S]*?\n\}\n/.exec(js)[0];
   assert.match(status, /p\.usbBusy = kind === "busy" && \(method === "usb" \|\| method === "web"\);/);

@@ -385,6 +385,39 @@ async function watchStart(port, note, ms = 12000) {
   }
 }
 
+// The top bar during a browser upload: its steps, then the % written, then the result.
+function uploadTopBar(show = (p) => buildBar(p), now = () => Date.now()) {
+  let writing = 0; // when the first bytes went to the chip
+  let on = false; // the compile is over: the bar is the upload's
+  let pct = 0;
+  const tell = (label, more = {}) => {
+    const elapsed = writing ? (now() - writing) / 1000 : 0;
+    const left = writing && pct > 2 && pct < 100 ? Math.round((elapsed * (100 - pct)) / pct) : null;
+    show({ action: "upload", pct, label, elapsed: Math.round(elapsed), left, ...more });
+  };
+  return {
+    stage(text) {
+      if (/^Compiling/.test(text)) return; // the server's own events move the bar
+      on = true;
+      tell(text.replace(/…$/, ""));
+    },
+    progress(value) {
+      pct = value;
+      if (!value) return void (writing = 0); // connecting, or a second try at the slower speed
+      on = true;
+      writing ||= now();
+      tell("Uploading to the board");
+    },
+    end(ok) {
+      // Stopped before the upload: the compile's own message stays. Uploaded already: an
+      // error while showing the result does not make it a failed upload.
+      if (!on) return;
+      on = false;
+      if (ok) pct = 100;
+      tell(ok ? "Uploaded" : "Upload failed", { left: 0, done: true, ok });
+    },
+  };
+}
 // Runs uploadInBrowser inside a window: go = its button, progress = a bar
 // (.ota-progress), result = where the outcome shows. For guests and logged-in users.
 async function browserUploadInto({ go, progress, result, compact = false, details = null }) {
@@ -393,6 +426,9 @@ async function browserUploadInto({ go, progress, result, compact = false, detail
     return picoUploadInto({ go, progress, result });
   showConsole("upload"); // the console follows the upload
   const text = go.textContent;
+  // The bar at the top of the page (app.js buildBar) follows the server's compile; the
+  // browser writes the chip itself, so it is told here: the same % as the button.
+  const top = uploadTopBar();
   const bar = (pct) => progress.style.setProperty("--pct", pct + "%");
   go.disabled = true;
   $("upload").disabled = true;
@@ -403,12 +439,17 @@ async function browserUploadInto({ go, progress, result, compact = false, detail
     const r = await uploadInBrowser({
       flow: structuredClone(chipFlow()),
       settings: settings(),
-      stage: (t) => (go.textContent = t),
+      stage: (t) => {
+        go.textContent = t;
+        top.stage(t);
+      },
       progress: (pct) => {
         bar(pct);
+        top.progress(pct);
         go.textContent = `Uploading to the board… ${pct} %`;
       },
     });
+    top.end(true);
     lastUploadedBuild = r.build;
     markUploaded(); // the board now runs this flow (runcheck.js)
     toast(`Firmware ${r.build} uploaded`);
@@ -449,6 +490,7 @@ async function browserUploadInto({ go, progress, result, compact = false, detail
     // (panels.js autoCloseUpload; Keep open or a click stops it).
     if (typeof autoCloseUpload === "function" && !compact) autoCloseUpload(result);
   } catch (e) {
+    top.end(false);
     result.replaceChildren(el("p", "result-head fail", "✗ " + e.message));
     throw e;
   } finally {

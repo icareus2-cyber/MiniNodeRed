@@ -45,40 +45,52 @@ test("a flow keeps the product it was made for; a multi-chip flow keeps it per c
   assert.equal(two.chips[1].product, undefined);
 });
 
-// The relay products: the terminal and the on-screen switches set exactly the relays
-// asked for (active LOW: on = 0 V), a wrong command changes none, and the report text
-// never reaches the relay pins (send() would: any text is "on").
+// The relay products: boxes wired straight to the relays, no C/C++. A command or an
+// on-screen switch moves its own relay only (active LOW: on = 0 V), and a word that is
+// not on or off moves none.
 for (const n of [1, 2, 4, 8]) {
-  test(`ESP8266 + ${n}-channel relay module: commands switch the right relays`, async () => {
+  test(`ESP8266 + ${n}-channel relay module: each command switches its own relay`, () => {
     const { FlowRuntime } = require("../lib/runtime");
     const p = products.find((x) => x.name === `esp8266-relay-${n}ch`);
-    assert.ok(p, `esp8266-relay-${n}ch`);
+    assert.deepEqual([...new Set(p.flow.nodes.map((x) => x.type))].filter((x) => !["terminal", "test-switch", "pin-out"].includes(x)), []);
     const gpio = p.flow.parts.map((x) => x.pins.pin);
-    const reports = [];
-    const rt = new FlowRuntime((kind, _m, extra) => kind === "debug" && reports.push(extra?.payload));
-    rt.start({ flow: validate(structuredClone(p.flow)), deviceId: "sim", offline: true });
+    const flow = validate(structuredClone(p.flow));
+    assert.deepEqual(flow.nodes.map((x) => x.y), p.flow.nodes.map((x) => x.y), "fits the canvas");
+    const rt = new FlowRuntime(() => {});
+    rt.start({ flow, deviceId: "sim", offline: true });
     try {
-      // 1 = off (HIGH on an active LOW module), 0 = on.
       const levels = () => gpio.map((g) => rt.readPin(g));
-      const off = gpio.map(() => 1);
-      const run = (line) => (rt.terminal(line), levels());
-      assert.deepEqual(run("relay all off"), off);
-      assert.deepEqual(run("relay 1 on"), [0, ...off.slice(1)]);
-      assert.deepEqual(run(`relay ${n + 1} on`), [0, ...off.slice(1)], "a relay the module lacks: nothing changes");
-      assert.deepEqual(run("relay 1 maybe"), [0, ...off.slice(1)], "an unknown action: nothing changes");
-      assert.deepEqual(run("relay 1 toggle"), off);
-      if (n > 1) {
-        assert.deepEqual(run("relay all on"), gpio.map(() => 0));
-        assert.deepEqual(run(`relay ${n} off`), [...gpio.slice(1).map(() => 0), 1]);
-        rt.run("sw1", "0");
-        assert.deepEqual(levels(), [1, ...gpio.slice(2).map(() => 0), 1], "Switch 1 off");
-      }
-      assert.match(reports.at(-1), /^relays: 1 /);
+      const only = (i, on) => gpio.map((_, k) => (k === i && on ? 0 : 1));
+      assert.deepEqual(levels(), only(0, false), "all off at the start, as on the board");
+      gpio.forEach((_, i) => {
+        const word = n === 1 ? "relay" : `relay${i + 1}`;
+        const run = (what) => (rt.terminal(`${word} ${what}`), levels());
+        assert.deepEqual(run("off"), only(i, false));
+        assert.deepEqual(run("maybe"), only(i, false), "an unknown word never switches it on");
+        assert.deepEqual(run("ON"), only(i, true));
+        assert.deepEqual(run("offf"), only(i, true), "nor off");
+        assert.deepEqual(run("0"), only(i, false));
+        if (!p.flow.nodes.some((x) => x.type === "test-switch")) return;
+        rt.run(`sw${i + 1}`, "1");
+        assert.deepEqual(levels(), only(i, true), "its switch");
+        rt.run(`sw${i + 1}`, "0");
+        assert.deepEqual(levels(), only(i, false));
+      });
     } finally {
       rt.stop();
     }
   });
 }
+test("only a Relay is strict: an LED or GPIO output still takes any text as on", () => {
+  const { build } = require("../lib/flow");
+  const src = (type) =>
+    build(
+      { board: "esp8266", parts: [{ id: "p", type, name: "X", pins: { pin: 5 }, config: {} }], nodes: [{ id: "i", type: "terminal", config: { command: "x" } }, { id: "o", type: "pin-out", config: { pin: 5, signal: "on" } }], edges: [{ from: "i", to: "o" }] },
+      { board: "esp8266", profile: "release", network: false },
+    ).source;
+  assert.match(src("relay"), /\{ bool on; if \(mfOnOff\(value, on\)\) digitalWrite\(5, on \? HIGH : LOW\); \}/);
+  for (const type of ["led", "gpio-out"]) assert.match(src(type), /digitalWrite\(5, mfOff\(value\) \? LOW : HIGH\);/);
+});
 
 // Freenove ESP32-S3 WROOM CAM · 4 inputs, 4 outputs, camera: the terminal sets the
 // outputs, the inputs read closed on 0 V, the page's state follows, and the camera

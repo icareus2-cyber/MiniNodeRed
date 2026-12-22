@@ -58,6 +58,8 @@ class BrowserSerialMonitor {
     const info = port.getInfo?.() || {};
     port.native = info.usbVendorId === 0x303a && info.usbProductId !== 0x1001;
     await quietLines(port);
+    this.rate = baudRate;
+    this.reopened = [];
     this.port = port;
     this.closing = false;
     this.onStatus(true, `Web Serial connected · ${baudRate} baud`);
@@ -66,31 +68,66 @@ class BrowserSerialMonitor {
   async readLoop(port) {
     const decoder = new TextDecoder();
     try {
-      this.reader = port.readable.getReader();
-      while (!this.closing) {
-        const { value, done } = await this.reader.read();
-        if (done) break;
-        if (this.tap?.(value)) continue; // baud detection captures raw bytes
-        const text = decoder.decode(value, { stream: true });
-        if (text) this.onData(text);
+      // A receive error (framing, parity, break, overrun) ends the browser's stream, but
+      // the port stays open and gives a new one: read on, as PuTTY does. An ESP8266
+      // makes such errors at every start: its boot ROM prints at 74880 baud, not 115200.
+      // Unplugged, the port has no new stream: that error ends the connection.
+      for (let done = false; !done && !this.closing; ) {
+        const stream = port.readable;
+        this.reader = stream.getReader();
+        try {
+          while (!this.closing) {
+            const got = await this.reader.read();
+            if ((done = got.done)) break;
+            if (this.tap?.(got.value)) continue; // baud detection captures raw bytes
+            const text = decoder.decode(got.value, { stream: true });
+            if (text) this.onData(text);
+          }
+        } catch (error) {
+          this.reader.releaseLock();
+          this.reader = null;
+          if (this.closing || !port.readable || port.readable === stream) throw error;
+        }
       }
       const tail = decoder.decode();
       if (tail) this.onData(tail);
     } catch (error) {
-      if (!this.closing)
-        this.onStatus(false, `Serial read failed: ${error.message}`);
+      if (!this.closing) this.lost = `${error.message} (${error.name})`;
     } finally {
       this.reader?.releaseLock();
       this.reader = null;
       if (!this.closing) {
+        const why = this.lost || "the port ended the connection";
+        this.lost = "";
         try {
           await this.writeTask;
+        } catch {}
+        try {
           await port.close();
         } catch {}
+        // Still plugged in: opened again by itself (3 times in 20 s at most).
+        if (!this.closing && this.port === port && (await this.reopen(port))) return;
         if (this.port === port) this.port = null;
-        this.onStatus(false, "Web Serial disconnected");
+        this.onStatus(false, `Serial read failed: ${why}`);
       }
     }
+  }
+  async reopen(port) {
+    const now = Date.now();
+    this.reopened = (this.reopened || []).filter((t) => now - t < 20000);
+    if (port.connected === false || this.reopened.length >= 3) return false;
+    this.reopened.push(now);
+    await new Promise((r) => setTimeout(r, 300));
+    if (this.closing || this.port !== port || port.connected === false) return false;
+    try {
+      await port.open({ baudRate: this.rate || 115200, dataBits: 8, stopBits: 1, parity: "none", flowControl: "none" });
+      await quietLines(port);
+    } catch {
+      return false;
+    }
+    if (this.closing) return false;
+    this.readTask = this.readLoop(port);
+    return true;
   }
   async disconnect() {
     const port = this.port;
@@ -157,7 +194,7 @@ BrowserSerialMonitor.prototype.setBaud = async function (baudRate) {
   });
   await quietLines(port);
   this.closing = false;
-  this.baudRate = baudRate;
+  this.baudRate = this.rate = baudRate;
   this.readTask = this.readLoop(port);
   this.onStatus(true, `Web Serial connected · ${baudRate} baud`);
 };

@@ -38,6 +38,7 @@
       </div>
       <div class="way new"><span class="hint">New board? Put the program on it first:</span><button data-go="update">Install Board Doctor</button></div>
     </section>
+    <p class="hint" id="awayNote" hidden>⚠ The USB ports here are those of the PC that runs Microflow, not of this computer. Plug the board into that PC, or use MQTT or Bluetooth.</p>
     <nav class="tabs" role="tablist" id="tabs">
       <button role="tab" data-tab="auto">Auto test</button>
       <button role="tab" data-tab="menu">Menu test</button>
@@ -120,6 +121,7 @@
     <dialog id="dialog"><form method="dialog"><h3 id="dTitle"></h3><p id="dText"></p><div class="row"><button value="yes" class="primary" id="dYes">Yes</button><button value="no" id="dNo">Cancel</button></div></form></dialog>
     <div id="toast" role="alert" hidden></div>
     <script src="/api.js"></script>
+    <script src="/serverpc.js"></script>
     <script src="/diagnostic/core.js"></script>
     <script src="/diagnostic/links.js"></script>
     <script src="/diagnostic/doctor.js"></script>

@@ -119,7 +119,15 @@ async function connectionsWindow() {
     }),
   );
   area.append(
-    el("p", "muted", "Every serial port of this PC and this browser: what uses it, the chip of your flow it belongs to and the board found on it. Disconnect any of them here."),
+    el(
+      "p",
+      awayFromServer() && !usbIsHere() ? "" : "muted",
+      usbIsHere()
+        ? "What this browser is connected to on this computer. Press ＋ Connect to choose the board's port: the browser lists this computer's ports."
+        : awayFromServer()
+        ? "⚠ The COM ports marked “server PC” are those of the PC that runs Microflow, not of this computer. For a board on this computer press ＋ Connect: the browser then lists this computer's ports."
+        : "Every serial port of this PC and this browser: what uses it, the chip of your flow it belongs to and the board found on it. Disconnect any of them here.",
+    ),
     table,
     note,
     actions,
@@ -133,7 +141,8 @@ async function connectionsWindow() {
       let server = { ports: [], monitor: {} };
       let failed = "";
       const guest = await isGuest();
-      if (!guest)
+      // Another computer using its own USB: the server PC's ports are not listed at all.
+      if (!guest && !usbIsHere())
         try {
           server = await api("serial/connections");
         } catch (e) {
@@ -144,7 +153,7 @@ async function connectionsWindow() {
       // Web Serial links: this browser's own connections, one per chip.
       const links = typeof serialLinks !== "undefined" ? [...serialLinks.values()].filter((l) => l.port) : [];
       for (const port of server.ports) {
-        const link = links.find((l) => l.port.comName === port.path);
+        const link = awayFromServer() ? null : links.find((l) => l.port.comName === port.path);
         if (link) shown.add(link);
         const mine = server.monitor.connected && server.monitor.path === port.path;
         const owner = connChipOf(port.path, link);
@@ -154,7 +163,8 @@ async function connectionsWindow() {
         else [use, kind] = ["free", "free"];
         if (link?.peeking) [use, kind] = ["⇪ Upload (Web Serial)", "job"];
         rows.push({
-          path: port.path,
+          path: awayFromServer() ? `${port.path} · server PC` : port.path,
+          port: port.path,
           usb: port.usb || port.manufacturer || "",
           use: link && kind !== "job" ? `${use} · Web Serial` : mine && kind !== "job" ? `${use} · ${server.monitor.baudRate} baud` : use,
           kind,
@@ -216,7 +226,7 @@ async function connectionsWindow() {
             button(`Use for ${chipsOf().find((c) => c.id === currentChipId())?.name || "this chip"}`, () => {
               $("serialTransport").value = "local";
               $("serialTransport").onchange();
-              $("serialPort").value = r.path;
+              $("serialPort").value = r.port;
               saveSettings();
               $("modal").close();
               usbShowPage();
@@ -232,12 +242,14 @@ async function connectionsWindow() {
       if (!rows.length)
         table.append(
           Object.assign(el("tr"), {
-            innerHTML: `<td colspan="5" class="muted">No serial ports found. Check the USB data cable (some cables only charge) and the driver.</td>`,
+            innerHTML: usbIsHere() ? `<td colspan="5" class="muted">Nothing is connected yet.</td>` : `<td colspan="5" class="muted">No serial ports found. Check the USB data cable (some cables only charge) and the driver.</td>`,
           }),
         );
       note.textContent =
         failed ||
-        (guest
+        (usbIsHere()
+          ? ""
+          : guest
           ? "As a guest, only this browser's Web Serial connections show here."
           : "“Board found on it” is what 🔍 Chip info or the last upload read on that port.");
     } finally {

@@ -78,3 +78,35 @@ test("the Compile button's own compile counts along, and a stuck label is put ba
   p.buildBar({ action: "compile", pct: 100, label: "Compiled", elapsed: 15, left: 0, done: true, ok: true });
   assert.equal(p.compile.textContent, "✓ Compile");
 });
+
+test("a browser upload moves the top bar too: steps, %, then the result", () => {
+  const src = fs.readFileSync(path.join(__dirname, "../public/webflash.js"), "utf8").replace(/\r\n/g, "\n");
+  const uploadTopBar = new Function(`${/function uploadTopBar\([\s\S]*?\n\}\n/.exec(src)[0]}; return uploadTopBar;`)();
+  let t = 1000;
+  const p = page();
+  const top = uploadTopBar(p.buildBar, () => t);
+  p.buildBar({ action: "compile", pct: 100, label: "Compiled", elapsed: 15, left: 0, done: true, ok: true });
+  top.stage("Compiling on the server…");
+  assert.match(p.bar().querySelector("b").textContent, /^Compile/);
+  top.progress(0);
+  top.stage("Connecting to the chip (460800 baud)…");
+  assert.equal(p.bar().querySelector("b").textContent, "Upload · Connecting to the chip (460800 baud)");
+  assert.equal(p.bar().querySelector(".build-bar-fill").style.width, "0%");
+  assert.ok(!p.bar().classes.has("finished"));
+  top.progress(1);
+  t += 10000;
+  top.progress(50);
+  assert.equal(p.bar().querySelector(".build-bar-fill").style.width, "50%");
+  assert.equal(p.bar().querySelector("span").textContent, "50 % · 10 s · about 10 s left");
+  top.end(true);
+  assert.ok(p.bar().classes.has("finished"));
+  assert.match(p.bar().querySelector("b").textContent, /Uploaded/);
+  top.end(false);
+  assert.ok(!p.bar().classes.has("failed"), "uploaded stays uploaded");
+  const bad = uploadTopBar(p.buildBar, () => t);
+  bad.stage("Uploading to the board…");
+  bad.progress(30);
+  bad.end(false);
+  assert.ok(p.bar().classes.has("failed"));
+  assert.match(p.bar().querySelector("span").textContent, /^30 %/);
+});

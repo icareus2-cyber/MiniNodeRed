@@ -1,6 +1,7 @@
 // Start page: how to begin a flow. Shown once the intro (splash.js) has gone, unless a
-// flow is opened by its link (?flow=) or "Show this when Microflow opens" is unticked,
-// and again from the toolbar's New button.
+// flow is opened by its link (?flow=) or "Show this when Microflow opens" is unticked.
+// The toolbar's New button does not come here: it empties the flow and stays in the
+// editor, on the same board (app.js).
 // - Build from modules: pick a bare board; you add parts (PARTS tab) and nodes yourself.
 // - Ready-made board: a product (products.js): a board with its parts wired and a starter flow.
 (() => {
@@ -85,14 +86,14 @@
     );
   }
 
-  async function open(reason) {
+  async function open() {
     if (page) return;
     page = el("div", "startpage");
     page.setAttribute("role", "dialog");
     page.setAttribute("aria-label", "How do you want to start?");
     const card = el("div", "startpage-card");
     card.append(
-      el("h2", "", reason === "new" ? "Start a new flow" : "How do you want to start?"),
+      el("h2", "", "How do you want to start?"),
       el("p", "sp-sub", "Build your own circuit from modules, or start from a ready-made board that already has its parts wired."),
     );
     const cols = el("div", "sp-cols");
@@ -125,7 +126,7 @@
     const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: show() });
     box.onchange = () => localStorage.setItem(KEY, box.checked ? "1" : "0");
     keep.append(box, document.createTextNode("Show this when Microflow opens"));
-    const stay = el("button", "", reason === "new" ? "Cancel" : "Continue with the flow on screen");
+    const stay = el("button", "", "Continue with the flow on screen");
     stay.onclick = close;
     foot.append(keep, el("span", "sp-spacer"), stay);
 
@@ -164,10 +165,6 @@
     }
   }
 
-  // The toolbar's New button opens the start page.
-  $("newFlow").title = "Start a new flow: from a board and modules, or from a ready-made board";
-  $("newFlow").onclick = () => open("new");
-
   // At start: after the intro has gone and the board list is in.
   const opened = new URLSearchParams(location.search).has("flow");
   if (opened || !show()) return;
@@ -176,7 +173,7 @@
     const ready = !document.getElementById("splash") && Array.isArray(boards) && boards.length;
     if (ready || Date.now() - t0 > 20000) {
       clearInterval(wait);
-      if (ready) open("start");
+      if (ready) open();
     }
   }, 200);
 })();

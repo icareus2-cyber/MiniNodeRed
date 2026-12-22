@@ -179,6 +179,7 @@ $("disconnect").onclick = attempt(async () => {
   sessionStorage.removeItem(USB_KEY);
   await Links.close();
 });
+$("awayNote").hidden = !awayFromServer(); // serverpc.js
 async function loadPorts() {
   ports = await api("serial/ports");
   for (const id of ["port", "f-serialPort"]) {

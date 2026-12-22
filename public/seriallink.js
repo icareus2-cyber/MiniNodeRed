@@ -48,7 +48,10 @@ function localSerialChip() {
   if ($("serialPort").value.trim() === localSerialPath) return currentChipId();
   return chips.find((c) => (c.serialPort || "").trim() === localSerialPath)?.id ?? null;
 }
-const localSerialFor = (chipId) => localSerialConnected && localSerialChip() === chipId;
+// Never while this page uses another computer's USB (serverpc.js): the server PC's open
+// port ("Connected COM29") is not the board in front of the person.
+const localSerialFor = (chipId) =>
+  localSerialConnected && !(typeof usbIsHere === "function" && usbIsHere()) && localSerialChip() === chipId;
 
 // The chip on screen changed (or the project): the Console and the Device panel show
 // its connection. Waits while a port is being opened, an upload or ▶ Start real works

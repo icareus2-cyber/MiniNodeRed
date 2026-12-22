@@ -150,3 +150,52 @@ test("the I2C pins of a board: any pair, strapping pins with care, none that sto
   assert.deepEqual(e8266.avoid.map(([p]) => p), [15]);
   assert.equal(i2cPinInfo(pb("pico")), null);
 });
+
+test("🔍 Test this board asks for the port first: USB ports first, COM9 before COM12", () => {
+  const { testPortOrder } = require("../public/chipinfo");
+  const ports = [{ path: "COM1" }, { path: "COM12", vendorId: "303a" }, { path: "COM9", vendorId: "1a86" }];
+  assert.deepEqual(testPortOrder(ports).map((p) => p.path), ["COM9", "COM12", "COM1"]);
+  assert.equal(ports[0].path, "COM1", "the list given is not changed");
+  const view = fs.readFileSync(path.join(__dirname, "../public/boardview.js"), "utf8");
+  assert.match(view, /attempt\(boardTestClick\)/);
+});
+
+test("🔍 Test this board: from another computer the server's ports are not the board's", () => {
+  const { testNoAnswerHelp } = require("../public/chipinfo");
+  const { onServerPc } = require("../public/serverpc");
+  for (const h of ["localhost", "127.0.0.1", "[::1]"]) assert.ok(onServerPc(h), h);
+  for (const h of ["micrologiclink.com", "192.168.1.20", "localhost.example.com"]) assert.ok(!onServerPc(h), h);
+  const c3 = testNoAnswerHelp("ESP32-C3", [{ label: "USB" }, { label: "UART" }]).join(" ");
+  assert.match(c3, /ESP32-C3/);
+  assert.match(c3, /2 USB sockets/);
+  assert.doesNotMatch(c3, /ESP8266|FLASH/);
+});
+
+test("🔍 Test this board knows the JTAG socket of a board with two USB sockets", () => {
+  const { testSockets, isJtagPort, testNoAnswerHelp } = require("../public/chipinfo");
+  const { publicBoards } = require("../lib/boards");
+  const ports = (id) => publicBoards().find((b) => b.id === id).look.ports;
+  for (const id of ["freenove-s3cam", "freenove-s3cam-n16r8", "esp32c3-dual"])
+    assert.deepEqual(testSockets(ports(id)), { jtag: "USB", uart: "UART" }, id);
+  assert.equal(testSockets(ports("esp32c6-mini")), null, "one socket only");
+  assert.equal(testSockets(undefined), null);
+  assert.ok(isJtagPort(0x303a) && isJtagPort("303A") && isJtagPort("303a"));
+  assert.ok(!isJtagPort(0x1a86) && !isJtagPort("1a86") && !isJtagPort(undefined));
+  assert.match(testNoAnswerHelp("ESP32-S3", ports("freenove-s3cam")).join(" "), /JTAG one \(marked USB\).*marked UART/);
+});
+
+test("after reading the chip its connection is opened again (the board is away for a moment)", async (t) => {
+  const { connectAfterRead } = require("../public/chipinfo");
+  let left = 2;
+  const said = [];
+  const link = { port: null, connect: async (baud, port) => { if (left-- > 0) throw Error("away"); link.port = port; } };
+  Object.assign(global, { serialLinkFor: () => link, $: () => ({ value: "115200" }), toast: (m) => said.push(m) });
+  t.after(() => { delete global.serialLinkFor; delete global.$; delete global.toast; });
+  assert.equal(await connectAfterRead("c1", "COM4", 5, async () => {}), true);
+  assert.equal(link.port, "COM4");
+  assert.deepEqual(said, []);
+  link.port = null;
+  left = 99;
+  assert.equal(await connectAfterRead("c1", "COM4", 3, async () => {}), false);
+  assert.match(said[0], /press Connect serial/);
+});

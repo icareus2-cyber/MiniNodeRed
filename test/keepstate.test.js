@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { validate, build, analyze } = require("../lib/flow");
-const relay2 = require("../examples/products/esp8266-relay-2ch.json");
+const relay2 = require("./fixtures/relay2-code.json"); // two relays switched by a C/C++ node;
 
 const flowWith = (board, keep) => {
   const flow = structuredClone(relay2.flow);

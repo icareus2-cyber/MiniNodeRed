@@ -93,7 +93,10 @@ $("brokerBoard").onclick = attempt(async () => {
       "",
       "Program an ESP32 or ESP32-S3 as this network's MQTT broker. Your other boards and this editor then connect to it on the LAN instead of a public server.",
     ),
-    two(bbField("Board", board), bbField("Serial port (USB)", serialPort)),
+    two(bbField("Board", board), bbField(awayFromServer() ? "Serial port (USB) of the server PC" : "Serial port (USB)", serialPort)),
+    ...(awayFromServer()
+      ? [el("p", "bad", "⚠ Plug this board into the PC that runs Microflow: the upload uses that PC's USB port, not this computer's.")]
+      : []),
     el(
       "p",
       ssid ? "muted" : "bad",

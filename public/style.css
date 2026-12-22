@@ -54,6 +54,12 @@ select {
   color: var(--ink);
   outline: none;
 }
+#username:disabled,
+#mqttPassword:disabled {
+  background: #e6e9e6;
+  color: #7b857e;
+  cursor: not-allowed;
+}
 input:focus,
 select:focus {
   border-color: #459577;
@@ -4691,6 +4697,39 @@ dialog.test-dialog:not([open]) {
   border-radius: 6px;
   padding: 6px 8px;
 }
+.tw-termbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.tw-link {
+  flex: 1;
+  min-width: 150px;
+  font-size: 13px;
+  color: #5d6b62;
+}
+.tw-link.on {
+  color: #1e6b40;
+  font-weight: 700;
+}
+.tw-link.busy {
+  color: #8a5a00;
+}
+.tw-link.fail {
+  color: #b3261e;
+  font-weight: 600;
+}
+.tw-termbar .tw-baud {
+  width: auto;
+  flex: none;
+}
+/* The board's messages, empty: says what to do (testwindow.js twLogHint). */
+.test-log:empty::before {
+  content: attr(data-hint);
+  white-space: pre-wrap;
+  opacity: 0.8;
+}
 .test-line {
   display: flex;
   gap: 6px;
@@ -5411,4 +5450,15 @@ button.tw-connected {
   gap: 6px;
   font-size: 12px;
   margin: 2px 0 8px;
+}
+
+/* While Upload & Test is open its own terminal bar says whether the chip is connected:
+   the top bar's "Chip 1 not connected" behind it would only confuse. */
+body:has(dialog.test-dialog[open]) #serialBadge {
+  visibility: hidden;
+}
+
+#periPwa:disabled,
+#periSecurity:disabled {
+  cursor: not-allowed;
 }
