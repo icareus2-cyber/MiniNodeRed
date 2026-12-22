@@ -179,6 +179,9 @@ std::string published;
 namespace colour {
 ${sketch({ size: "VGA" })}
 }
+// Each sketch has its own cameraPublish() and camtest.
+#undef MF_CAMERA_MQTT
+#undef MF_CAM_SPEED
 namespace grey {
 ${sketch({ color: "gray", size: "VGA" })}
 }
@@ -202,7 +205,7 @@ int main(int, char** argv) {
   grey::node0(String("0")); grey::node0(String("1"));
   grey::mfWeb.request("/camera/cam.png");
   save((out + "/grey.png").c_str(), grey::mfWeb.sent);
-  printf("%s", published.c_str());
+  printf("shots %u %u\\n", colour::mfStillShot1, grey::mfStillShot1);
 }
 `,
     );
@@ -232,19 +235,14 @@ int main(int, char** argv) {
       "before: 404 no picture yet: trigger the camera first",
     );
     const colourFile = fs.readFileSync(path.join(dir, "colour.png"));
+    // Two frames for one picture: the first may be from before the request, so it is dropped.
     assert.equal(
       lines[1],
-      `code 200 type image/png length ${colourFile.length} sent ${colourFile.length} taken 1`,
+      `code 200 type image/png length ${colourFile.length} sent ${colourFile.length} taken 2`,
     );
     assert.equal(lines[2], "settings 0 8 0"); // RGB565, VGA, PSRAM
-    assert.equal(
-      lines[3],
-      'q {"image":"http://1.2.3.4/camera/cam.png","width":7,"height":5,"shot":1}',
-    );
-    assert.equal(
-      lines[4],
-      'q {"image":"http://1.2.3.4/camera/cam.png","width":6,"height":3,"shot":1}',
-    );
+    // The Camera is an end point (nothing goes on to Radio out): its own shot counters.
+    assert.equal(lines[3], "shots 1 1");
     // Pixel by pixel: RGB565 → 8 bits per colour, low bits repeated (as esp32-camera).
     const colour = png.decode(colourFile);
     assert.deepEqual([colour.width, colour.height, colour.channels], [W, H, 3]);
@@ -321,7 +319,7 @@ std::string published;
 #include "WebServer.h"
 #include "esp_camera.h"
 ${source.replace(/^#include .*$/gm, "")}
-int main() { ${body} printf("%s\\n%s", mfStillInfo1.c_str(), published.c_str()); }
+int main() { ${body} printf("%s\\nshots %u\\n", mfStillInfo1.c_str(), mfStillShot1); }
 `,
       );
       const cc = spawnSync(
@@ -366,7 +364,7 @@ int main() { ${body} printf("%s\\n%s", mfStillInfo1.c_str(), published.c_str());
       `setup(); mfCamLargest = 12; node0(String("1")); printf("size %d\\n", mfCamConfig.frame_size);`,
     );
     assert.match(out, /auto: SXGA 1280 x 1024/);
-    assert.match(out, /"shot":1/);
+    assert.match(out, /^shots 1$/m);
   },
 );
 

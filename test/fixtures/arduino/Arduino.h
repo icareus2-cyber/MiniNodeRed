@@ -2,6 +2,7 @@
 // g++ (test/advanced.test.js). Only what release builds use; not a real core.
 #pragma once
 #include <string>
+#include <type_traits>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -47,6 +48,12 @@ struct String {
 inline String operator+(const String& a, const String& b) { return String(a.s + b.s); }
 inline String operator+(const char* a, const String& b) { return String(std::string(a) + b.s); }
 inline String operator+(const String& a, const char* b) { return String(a.s + b); }
+// Numbers join as text, as on the real core (a char stays a character).
+inline String operator+(const String& a, char b) { return String(a.s + b); }
+template <class T, class = std::enable_if_t<std::is_arithmetic_v<T>>> String operator+(const String& a, T b) {
+  if constexpr (std::is_floating_point_v<T>) return a + String((double)b);
+  else return String(a.s + std::to_string(b));
+}
 #include <cctype>
 #include <cstdarg>
 typedef uint8_t byte;
@@ -86,6 +93,8 @@ inline bool ledcAttach(uint8_t, uint32_t, uint8_t) { return true; }
 inline void ledcWrite(uint8_t ch, uint32_t duty) { mfLedc[ch] = duty; }
 struct SerialT {
   void begin(long) {}
+  size_t setRxBufferSize(size_t n) { return n; }
+  size_t printf(const char*, ...) { return 0; }
   int available() { return 0; }
   int read() { return -1; }
   template <class T> void print(const T&) {}
@@ -94,5 +103,9 @@ struct SerialT {
   void setTxTimeoutMs(int) {}
   void flush() {}
 } Serial;
+// ESP-IDF memory by kind: here all the same.
+#define MALLOC_CAP_8BIT 4
+#define MALLOC_CAP_SPIRAM 1024
+inline void* heap_caps_malloc(size_t n, uint32_t) { return malloc(n); }
 inline uint32_t mfPsramSize = 8388608, mfPsramFree = 8100000, mfFlashSize = 16777216;
 struct EspT { uint32_t getPsramSize() { return mfPsramSize; } uint32_t getFreePsram() { return mfPsramFree; } uint32_t getFlashChipSize() { return mfFlashSize; } uint32_t getFreeHeap() { return 1; } uint64_t getEfuseMac() { return 1; } void restart() {} uint32_t getChipId() { return 1; } } ESP;

@@ -7,12 +7,14 @@ const path = require("node:path");
 const { EventEmitter } = require("node:events");
 const ri = require("../lib/remoteinstaller");
 
-// A fake remote-installer folder: dist\RemoteInstaller.exe, app.py and luckfox_ui.py.
+const EXE = process.platform === "win32" ? "RemoteInstaller.exe" : "RemoteInstaller-linux-x86_64"; // this system's build
+
+// A fake remote-installer folder: the program in dist, app.py and luckfox_ui.py.
 function folder({ exe = true, py = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "mf-ri-"));
   const dir = path.join(root, "remote-installer");
   fs.mkdirSync(path.join(dir, "dist"), { recursive: true });
-  if (exe) fs.writeFileSync(path.join(dir, "dist", "RemoteInstaller.exe"), "MZ");
+  if (exe) fs.writeFileSync(path.join(dir, "dist", EXE), "MZ");
   if (py) {
     fs.writeFileSync(path.join(dir, "app.py"), "");
     fs.writeFileSync(path.join(dir, "luckfox_ui.py"), "");
@@ -22,9 +24,9 @@ function folder({ exe = true, py = true } = {}) {
 
 test("a path must be Remote Installer itself: the exe, its app.py, or its folder", () => {
   const dir = folder();
-  assert.deepEqual(ri.checkPath(path.join(dir, "dist", "RemoteInstaller.exe")), { path: path.join(dir, "dist", "RemoteInstaller.exe"), kind: "exe" });
+  assert.deepEqual(ri.checkPath(path.join(dir, "dist", EXE)), { path: path.join(dir, "dist", EXE), kind: "exe" });
   assert.equal(ri.checkPath(`"${path.join(dir, "app.py")}"`).kind, "py", "quotes from Copy as path are fine");
-  assert.equal(ri.checkPath(dir).path, path.join(dir, "dist", "RemoteInstaller.exe"), "a folder: its exe");
+  assert.equal(ri.checkPath(dir).path, path.join(dir, "dist", EXE), "a folder: its exe");
   assert.equal(ri.checkPath(folder({ exe: false })).kind, "py", "a folder without the exe: app.py");
   assert.throws(() => ri.checkPath(""), /Enter the path/);
   assert.throws(() => ri.checkPath("dist\\RemoteInstaller.exe"), /full path/);
@@ -75,7 +77,7 @@ test("open starts it detached in its folder, with the board link", async () => {
     setImmediate(() => child.emit("spawn"));
     return child;
   };
-  const exe = ri.checkPath(path.join(dir, "dist", "RemoteInstaller.exe"));
+  const exe = ri.checkPath(path.join(dir, "dist", EXE));
   const pid = await ri.open(exe, "remoteinstaller://ssh?host=192.168.2.109&user=pico&tab=microflow", { start });
   assert.equal(pid, 4242);
   assert.equal(calls[0].cmd, exe.path);
@@ -91,14 +93,20 @@ test("open starts it detached in its folder, with the board link", async () => {
   await assert.rejects(ri.open(exe, null, { start: failing }), /Could not start Remote Installer: spawn EACCES/);
 });
 
-test("close asks each copy, and reports one that is still open", async () => {
+test("close asks each copy, and reports one that is still open", async (t) => {
   let alive = [{ pid: 10, name: "RemoteInstaller.exe" }];
   const killed = [];
   const run = (cmd, args, opts, cb) => {
     killed.push([cmd, ...args].join(" "));
-    if (args.includes("/F") || cmd === "kill") alive = [];
+    if (args.includes("/F")) alive = [];
     cb(null, "");
   };
+  // Not Windows: close() signals the process itself. Never a real one here.
+  t.mock.method(process, "kill", (pid, signal) => {
+    killed.push(`${signal} ${pid}`);
+    if (signal === "SIGKILL") alive = [];
+    return true;
+  });
   // Not forced: it stays open (an operation is running and it asks first).
   let r = await ri.close({ wait: 400 }, { list: async () => alive, run });
   assert.deepEqual(r, { closed: 0, still: [{ pid: 10, name: "RemoteInstaller.exe" }] });
@@ -107,7 +115,7 @@ test("close asks each copy, and reports one that is still open", async () => {
   if (process.platform === "win32") {
     assert.equal(killed[0], "taskkill /PID 10 /T");
     assert.equal(killed[1], "taskkill /PID 10 /T /F");
-  }
+  } else assert.deepEqual(killed, ["SIGTERM 10", "SIGKILL 10"]);
   // Nothing running: nothing to do, at once.
   assert.deepEqual(await ri.close({}, { list: async () => [], run }), { closed: 0, still: [] });
 });

@@ -19,6 +19,7 @@ struct WebServer {
   void handleClient() {}
   String uri() { return path; }
   HTTPMethod method() { return how; }
+  bool hasArg(const char*) { return false; }
   String arg(const char*) { return String(""); }
   void sendHeader(const char*, const char*) {}
   void setContentLength(size_t n) { length = n; }

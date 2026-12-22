@@ -154,7 +154,10 @@ test("browser serial exposes missing API, cancelled chooser and open failures", 
   await assert.rejects(busy.connect(115200), /Close other serial monitors/);
   assert.equal(busy.port, null);
 });
-test("a write that never completes does not keep the port busy: the upload can still close it", async () => {
+test("a write that never completes does not keep the port busy: the upload can still close it", async (t) => {
+  // The monitor's time limits do not keep Node running by themselves; the server does.
+  const running = setInterval(() => {}, 100);
+  t.after(() => clearInterval(running));
   class StuckPort extends MockPort {
     write(text) {
       this.sent.push(text); // the driver never calls back

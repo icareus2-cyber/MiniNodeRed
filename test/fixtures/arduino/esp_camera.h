@@ -1,6 +1,7 @@
 // Stand-in for tests: the camera returns mfCamFb (by default 160 x 120 grey pixels
 // from mfCamFrame; tests may point it at other pictures).
 #pragma once
+#include <sys/time.h>
 #define ESP_OK 0
 #define LEDC_CHANNEL_7 7
 #define LEDC_TIMER_3 3
@@ -26,7 +27,7 @@ struct camera_config_t {
   int pin_pwdn, pin_reset, pin_xclk, pin_sccb_sda, pin_sccb_scl, pin_d7, pin_d6, pin_d5, pin_d4, pin_d3, pin_d2, pin_d1, pin_d0, pin_vsync, pin_href, pin_pclk;
   int xclk_freq_hz, ledc_timer, ledc_channel, pixel_format, frame_size, jpeg_quality, fb_count, fb_location, grab_mode;
 };
-struct camera_fb_t { uint8_t* buf; size_t len; size_t width; size_t height; int format; };
+struct camera_fb_t { uint8_t* buf; size_t len; size_t width; size_t height; int format; struct timeval timestamp = {}; };
 inline uint8_t mfCamFrame[160 * 120];
 inline camera_fb_t mfCamFb{mfCamFrame, sizeof(mfCamFrame), 160, 120, PIXFORMAT_GRAYSCALE};
 inline camera_config_t mfCamConfig;
@@ -36,6 +37,15 @@ inline int esp_camera_init(const camera_config_t* c) { mfCamInits++; mfCamConfig
 inline int esp_camera_deinit() { mfCamDeinits++; return ESP_OK; }
 inline camera_fb_t* esp_camera_fb_get() { if (mfCamConfig.frame_size > mfCamLargest) return nullptr; mfCamTaken++; return &mfCamFb; }
 inline void esp_camera_fb_return(camera_fb_t*) { mfCamReturned++; }
+// Conversions: a JPEG with only its start and end marks; no BMP (as when out of memory).
+inline bool frame2jpg(camera_fb_t*, uint8_t, uint8_t** out, size_t* len) {
+  static const uint8_t marks[4] = {0xff, 0xd8, 0xff, 0xd9};
+  *len = sizeof marks;
+  *out = (uint8_t*)malloc(*len);
+  memcpy(*out, marks, *len);
+  return true;
+}
+inline bool frame2bmp(camera_fb_t*, uint8_t**, size_t*) { return false; }
 // Sensor settings: recorded so tests can check them.
 struct sensor_id_t { uint16_t PID; };
 struct sensor_t;
