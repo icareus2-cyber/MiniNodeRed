@@ -37,7 +37,7 @@ test("leaving a board with built-in Ethernet goes back to WiFi; Ethernet chosen 
 });
 
 test("opening a flow saved for a board without Ethernet sets the LAN to WiFi, and says so", () => {
-  const fn = /async function openedFlow\(\) \{[\s\S]*?\n\}\n/.exec(app)[0];
+  const fn = /async function openedFlow\([^)]*\) \{[\s\S]*?\n\}\n/.exec(app)[0];
   assert.match(fn, /if \(want && !b\?\.eth && \$\("lanLink"\)\.value === "ethernet"\) \{\n\s+\$\("lanLink"\)\.value = "wifi";/);
   assert.match(fn, /LAN connection set to WiFi: \$\{shortBoard\(b\?\.id\) \|\| "this board"\} has no Ethernet\. For a W5500 module wired on, choose Ethernet again/);
   assert.match(fn, /lanBoard = \$\("board"\)\.value;/);

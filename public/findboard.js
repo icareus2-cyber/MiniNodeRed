@@ -1,0 +1,71 @@
+// ── Which boards are plugged in, and which project each one runs (pair.html) ──
+// The browser lets a page use the USB ports a person chose once (the first time needs a
+// click). Each of them is asked "mf?": the board answers with its program's name, example
+// number and fingerprint (lib/progfw.js), and the project is opened from that.
+
+// Asks the board on a port; null: no answer, or the port is open elsewhere (the other side
+// of the page, another tab, PuTTY).
+async function askPort(port, { tries = 3, ms = 1200, Monitor = BrowserSerialMonitor } = {}) {
+  let status = null;
+  const parser = new ChipStatusParser((s) => typeof s.n !== "string" && s.build && (status = s));
+  const link = new Monitor(navigator.serial, (text) => parser.feed(text), () => {});
+  try {
+    await link.connect(115200, port);
+  } catch {
+    return null;
+  }
+  try {
+    for (let k = 0; k < tries && !status; k++) {
+      await link.send("mf?\n").catch(() => {});
+      for (const end = Date.now() + ms; !status && Date.now() < end; ) await new Promise((r) => setTimeout(r, 40));
+    }
+  } finally {
+    await link.disconnect().catch(() => {});
+  }
+  return status;
+}
+// As lib/progfw.js writes a project's name.
+const boardName = (name) => String(name || "").replace(/[\x00-\x1f"\\]/g, " ").trim().slice(0, 60).trim();
+// "76B" → { number: 76, side: 1 }
+const exampleOf = (ex) => {
+  const m = /^(\d+)([AB])?$/.exec(ex || "");
+  return m ? { number: Number(m[1]), side: m[2] ? "AB".indexOf(m[2]) : undefined } : null;
+};
+// The project a board runs: { id, state: "same" | "older" }, or null. A saved project with
+// the same program first (prefer: ids to try first); else the example it came from, opened
+// as a new project; else a saved project of that name, changed since the upload.
+async function projectOf(status, prefer = [], ask = api) {
+  if (!status?.prog) return null;
+  const flows = await ask("flows");
+  const named = flows.filter((f) => boardName(f.name) === boardName(status.flow)).map((f) => f.id);
+  const known = new Set(flows.map((f) => f.id));
+  let older = null;
+  for (const id of [...new Set([...prefer.filter((x) => known.has(x)), ...named.slice(0, 12)])]) {
+    const doc = await ask("flows/" + encodeURIComponent(id)).catch(() => null);
+    if (!doc || doc.chips?.length) continue;
+    const r = await ask("analyze", { flow: doc, board: status.board || doc.board || "esp32" }).catch(() => null);
+    if (r?.prog?.hash === status.prog) return { id, state: "same" };
+    if (named.includes(id)) older ||= { id, state: "older" };
+  }
+  const ex = exampleOf(status.ex);
+  const e = ex && (await ask("examples").catch(() => [])).find((x) => x.number === ex.number);
+  if (!e) return older;
+  const saved = await ask("examples/" + encodeURIComponent(e.name), {});
+  const side = ex.side ?? 0;
+  const parts = splitChips(saved).map((p, i, all) => ({ ...p, id: crypto.randomUUID(), example: e.name, ...(all.length > 1 ? { side: i } : {}), ...(status.board ? { board: status.board } : {}) }));
+  await ask("flows/delete", { ids: [saved.id] }).catch(() => {});
+  const mine = parts[side] || parts[0];
+  const r = await ask("analyze", { flow: mine, board: mine.board || "esp32" }).catch(() => null);
+  const same = r?.prog?.hash === status.prog;
+  if (!same && older) return older; // the person's own version of it is nearer
+  // (Two different boards of an example, e.g. #62: the other one keeps its own.)
+  if (parts.length === 2) {
+    const other = parts[1 - side];
+    if (status.board) other.board = splitChips(saved)[1 - side].board === splitChips(saved)[side].board ? status.board : splitChips(saved)[1 - side].board;
+    [mine.partner, other.partner] = [other.id, mine.id];
+    await ask("flows", other);
+  }
+  await ask("flows", mine);
+  return { id: mine.id, state: same ? "same" : "older" };
+}
+if (typeof module !== "undefined") module.exports = { askPort, projectOf, exampleOf, boardName };

@@ -1052,6 +1052,7 @@ let chipLast = null,
 function chipStatusIn(status) {
   // Node reports from PC input emulation builds (emulate.js), not chip status.
   if (typeof status.n === "string") return emuTrace(status.n, status.v);
+  if (status.pincheck) return void (autoPinsFound = status); // autorun.js
   brokerFromSerial(status); // a broker board reports its address (brokerboard.js)
   const ipChanged = status.ip !== chipLast?.ip;
   const restarted =
@@ -1067,6 +1068,7 @@ function chipStatusIn(status) {
     saveSettings();
   }
   renderChip();
+  ioFollow(chipLast); // iopanel.js: Serial I/O mode or its own pins
   if (ipChanged) webUrlsChanged();
 }
 const chipParser = new ChipStatusParser(chipStatusIn);
@@ -1249,6 +1251,7 @@ function renderChip() {
               ["MQTT", describeMqtt(s.mqtt)],
             ]),
         ...(s.emu ? [["Simulation", s.sim === undefined ? "available (sim on)" : s.sim ? "ON · ■ Stop or “sim off” ends it" : "off · normal operation"]] : []),
+        ...(s.io === undefined ? [] : [["Pins", s.io ? `Serial I/O: worked from the PC (${s.ioby ? "built With Simulate" : "jumper on"})` : "real pins"]]),
         ["Heap", `${(s.heap / 1024).toFixed(1)} KB free${s.minHeap ? ` · lowest ${(s.minHeap / 1024).toFixed(0)} KB` : ""}${s.psram ? ` · PSRAM ${(s.psram / 1048576).toFixed(1)} MB free` : ""}`],
         // ESP32 debug builds: how busy the CPU is (loop() rate, longest pause).
         ...(s.loopHz
@@ -1419,7 +1422,8 @@ function attemptIn(box, fn) {
       await fn();
     } catch (e) {
       // "Enter the serial port" goes away once a port connects (clearPortMissing).
-      box.replaceChildren(el("p", `result-head fail${e.portMissing ? " port-missing" : ""}`, "✗ " + e.message));
+      const stopped = typeof wasStopped === "function" && wasStopped(e); // stopupload.js
+      box.replaceChildren(el("p", `result-head ${stopped ? "" : "fail"}${e.portMissing ? " port-missing" : ""}`, (stopped ? "■ " : "✗ ") + e.message));
       toast(e.message);
     }
   };
@@ -1461,13 +1465,12 @@ async function uploadArea(compact = false) {
       const status = (kind, text, detail) => typeof twUploadStatus === "function" && twUploadStatus(chipAt, kind, text, detail);
       go.onclick = attemptIn(result, async () => {
         if ($("upload").disabled) throw Error("Another upload is running: wait for it to finish.");
-        if (currentChipId() !== chipAt) showChip(chipAt);
         if (typeof pwaUploadGuard === "function") pwaUploadGuard(); // phonecontrol.js
         status("busy", "⏳ Uploading…");
         try {
           await browserUploadInto({ go, progress, result, compact, details });
         } catch (e) {
-          status("fail", "✗ Upload failed", e.message);
+          wasStopped(e) ? status("warn", "■ Stopped", e.message) : status("fail", "✗ Upload failed", e.message);
           throw e;
         }
         status("done", "✓ Upload completed");
@@ -1479,8 +1482,7 @@ async function uploadArea(compact = false) {
         el("p", "muted", "Log in to save on the server and upload over WiFi (MQTT or LAN). Guest firmware has no remote update."),
         download,
       );
-      area.append(go, progress, result, details);
-      area.upload = () => go.onclick(); // ↥ Upload all chips (testwindow.js)
+      area.append(simulateBox(), go, progress, result, details);
       return area;
     }
     area.append(
@@ -1496,6 +1498,7 @@ async function uploadArea(compact = false) {
           ? "Uses Chrome or Edge's Web Serial. Close the Arduino Serial Monitor or other programs using the port first."
           : "⚠ This browser cannot reach USB ports: open this page in Chrome or Edge (on https:// or localhost), or download the firmware and flash it yourself.",
       ),
+      simulateBox(),
       go,
       progress,
       result,
@@ -1561,23 +1564,17 @@ async function uploadArea(compact = false) {
   (compact ? details : area).append(warningList(warnings));
   if (compact && warnings?.length)
     details.querySelector("summary").textContent = `Program details (${warnings.length} note${warnings.length === 1 ? "" : "s"}, nodes, size, code)`;
-  // Which chip and which nodes go to the board (several chips: easy to mix up).
+  // Which nodes go to the board.
   {
-    const chip = flow.chips?.length
-      ? chipsOf().find((c) => c.id === currentChipId())?.name
-      : "";
     const nodes = base.flow.nodes;
     const what = el(
       "p",
       "upload-what",
-      `${chip ? `Uploading ${chip}: ` : "Uploading: "}${nodes.length} node${nodes.length === 1 ? "" : "s"} · ${nodes
+      `Uploading: ${nodes.length} node${nodes.length === 1 ? "" : "s"} · ${nodes
         .slice(0, 8)
         .map((n) => `${n.label} (${catalog[n.type]?.label || n.type})`)
         .join(", ")}${nodes.length > 8 ? ", …" : ""}`,
     );
-    if (chip)
-      what.title =
-        "Upload sends the chip shown in the CHIPS row (and the Device panel's board and port). Switch chips there to upload another one.";
     (compact ? details : area).append(what);
   }
   if (chooser && compact) {
@@ -1851,8 +1848,7 @@ async function uploadArea(compact = false) {
     // The Upload & Test window stays open while the flow is edited: this pane's chip,
     // as it is now (the editor may show another chip by then).
     if (compact) {
-      if (currentChipId() !== chipAt) showChip(chipAt);
-      base.flow = structuredClone(chipFlow(chipAt));
+      base.flow = structuredClone(chipFlow());
       resultBox.replaceChildren();
     }
     if (method === "web") {
@@ -1863,7 +1859,7 @@ async function uploadArea(compact = false) {
       try {
         await browserUploadInto({ go: approve, progress, result, compact, details });
       } catch (e) {
-        status("fail", "✗ Upload failed", e.message);
+        wasStopped(e) ? status("warn", "■ Stopped", e.message) : status("fail", "✗ Upload failed", e.message);
         throw e;
       }
       status("done", "✓ Upload completed");
@@ -1882,7 +1878,6 @@ async function uploadArea(compact = false) {
         request.settings.serialPort = found.com;
         if (currentChipId() === chipAt) {
           $("serialPort").value = found.com;
-          if (typeof storeChipSettings === "function") storeChipSettings();
           saveSettings();
         }
       } else if (preLent) {
@@ -1916,6 +1911,11 @@ async function uploadArea(compact = false) {
       },
     };
     otaView.update(0);
+    const job = newStopJob(); // stopupload.js
+    job.usb = method === "usb"; // while it writes, ■ Stop asks first (app.js)
+    request.job = job.id;
+    const stop = stopButton(job, approve.ownerDocument);
+    approve.after(stop);
     // USB on the server PC: the port must be free, also of this chip's Test pane.
     let lent = null;
     let ended = false; // the status says completed (or not) by the end
@@ -1933,7 +1933,9 @@ async function uploadArea(compact = false) {
       let r;
       try {
         r = await api("upload", request);
+        job.set("after");
       } catch (e) {
+        if (wasStopped(e)) throw Object.assign(Error(e.detail || e.message), { stopped: true });
         if (method === "usb" || e.stage === "settings")
           await showFailure(
             e,
@@ -1951,7 +1953,6 @@ async function uploadArea(compact = false) {
         request.settings.serialPort = r.port;
         if (currentChipId() === chipAt) {
           $("serialPort").value = r.port;
-          if (typeof storeChipSettings === "function") storeChipSettings();
           saveSettings();
         }
       }
@@ -1959,7 +1960,7 @@ async function uploadArea(compact = false) {
       // Device panel follows, and the flow is saved with it from now on.
       if (r.board && r.board !== $("board").value && boards.some((b) => b.id === r.board)) {
         setBoard(r.board); // app.js
-        if (!flow.chips?.length) flow.board = r.board;
+        flow.board = r.board;
         toast(`Board set to ${boards.find((b) => b.id === r.board).label}: the module's flash size.`);
       }
       lastUploadedBuild = r.build;
@@ -2025,12 +2026,14 @@ async function uploadArea(compact = false) {
       }
       if (!compact) autoCloseUpload(area);
     } finally {
-      if (!ended) status("fail", "✗ Upload failed", "See the message below");
+      if (!ended) job.ctl.signal.aborted ? status("warn", "■ Stopped", "See the message below") : status("fail", "✗ Upload failed", "See the message below");
       // Failed: the Test pane gets its port back.
       if (lent) testWinAfterUpload(chipAt, lent);
       if (localWas && !serialConnected() && !serialBusy && currentChipId() === chipAt && $("serialTransport").value === "local")
         $("serialConnect").onclick();
       otaView = null;
+      stop.remove();
+      if (stopJob === job) stopJob = null;
       approve.disabled = false;
       $("upload").disabled = false;
       approve.textContent = approveText();
@@ -2039,17 +2042,16 @@ async function uploadArea(compact = false) {
   if (compact) {
     const row = el("div", "upload-row");
     row.append(picker, approve);
+    area.append(simulateBox()); // iopanel.js
     details.append(el("pre", "", source));
     area.append(row, targetBox, progress, failure, resultBox, details);
-    // ↥ Upload all chips (testwindow.js): this chip's own upload, as if ↥ Upload was
-    // pressed; it ends when the upload and the board check are done.
-    area.upload = () => approve.onclick();
     return area;
   }
   area.append(
     el("b", "", "Upload method"),
     choice,
     targetBox,
+    simulateBox(),
     approve,
     progress,
     failure,

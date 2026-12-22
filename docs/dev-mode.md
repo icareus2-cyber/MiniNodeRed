@@ -85,8 +85,26 @@ On the Freenove board this is the port marked USB, not the CH340 one marked COM.
 This path has not been tried with Microflow's builds yet. Dev mode does not depend on
 it: everything above works over any serial port.
 
+## Testing a flow without a board
+
+```
+node tools/mftest.js my-flow.json                    simulates it and tries everything in it
+node tools/mftest.js freenove-s3-two-board-chat      an example; two boards run together
+node tools/mftest.js a.json b.json --tests own.json  two projects, and tests of your own
+node tools/mftest.js a.json b.json --ports COM3,COM7 the same tests on the real boards
+node tools/mftest.js --all                           every example
+```
+
+The tests come from the flow, as with 🧪 Auto test in Microflow; steps for tests of your
+own are described at the top of `public/autotest.js`. `--json` prints JSON; the exit code
+is 1 when a test fails. With `--ports` the boards must already run these flows (Debug
+builds): each is asked first which program it runs, and its pins are checked (`pins`).
+Pins are worked only on boards in Serial I/O mode.
+
 ## A loop for an AI agent
 
+0. Change the flow, run `node tools/mftest.js <flow>`, and repair until it passes: no board
+   needed. Then, with the boards:
 1. Change the flow or the generator, then run `npm test`.
 2. Upload a debug build from Microflow (or compile with Arduino CLI).
 3. `node tools/mfdev.js check <port>`: read `ok`, the `failed` checks and `crashFrames`.

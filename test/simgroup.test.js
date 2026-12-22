@@ -131,3 +131,45 @@ test("Radio in boxes that hear nothing are reported", () => {
   assert.match(check(out("x", "mqtt"), inn("x", "espnow"))[0].text, /same protocol \(ESP-NOW\)/);
   assert.match(check(out("x", "local"), inn("x", "local"))[0].text, /only hears its own chip/);
 });
+
+test("two boards with the same project: each is restarted, clicked and commanded on its own", async () => {
+  const events = [];
+  const group = new SimGroup((kind, message, extra) => events.push({ kind, message, ...extra }));
+  const twin = () => ({
+    name: "Twin",
+    nodes: [
+      { id: "cmd", type: "terminal", config: { command: "say" } },
+      { id: "go", type: "inject", config: { payload: "x", interval: 0 } },
+      { id: "log", type: "debug", label: "Said", config: {} },
+    ],
+    edges: [{ from: "cmd", to: "log" }, { from: "go", to: "log" }],
+  });
+  group.start({
+    mode: "host",
+    chips: [
+      { chip: "A", name: "Board A", deviceId: "one", flow: twin() },
+      { chip: "B", name: "Board B", deviceId: "two", flow: twin() },
+    ],
+  });
+  try {
+    const said = () => events.filter((e) => e.kind === "debug").map((e) => `${e.chip}:${e.payload}`);
+    await wait(50);
+    events.length = 0; // both sent once at the start
+    group.command("say hi", "B");
+    await wait(50);
+    assert.deepEqual(said(), ["B:hi"]);
+    group.inject("go", "x", "A");
+    await wait(50);
+    assert.deepEqual(said().slice(1).map((s) => s[0]), ["A"]);
+    const a = group.of("A");
+    group.restart("B");
+    assert.equal(group.of("A"), a);
+    assert.ok(a.flow && group.of("B").flow);
+    group.command("say again", "B");
+    await wait(50);
+    assert.equal(said().at(-1), "B:again");
+    assert.throws(() => group.restart("C"), /not being simulated/);
+  } finally {
+    group.stop();
+  }
+});

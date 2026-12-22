@@ -56,17 +56,6 @@ test("a browser upload's compile leaves the Compile button alone, even at 99 % a
   assert.match(p.bar().querySelector("span").textContent, /^100 %/);
 });
 
-test("split view: drawing the other screen leaves the Peripheral devices pane on the edited chip", () => {
-  // render() draws the other screen by rendering its chip for a moment (splitview.js
-  // drawView, splitDrawing = true); the pane and board drawing must not follow it, or a
-  // part added to the chip being edited seems not to appear.
-  const render = /\nfunction render\(\) \{[\s\S]*?\r?\n\}\r?\n/.exec(app)[0];
-  assert.match(render, /if \(!splitDrawing\) \{\s*\r?\n\s*if \(typeof renderPeripherals === "function"\) renderPeripherals\(\);/);
-  assert.match(render, /if \(!splitDrawing\) \{[\s\S]*refreshBoardView\(\);[\s\S]*\}\s*\r?\n\s*if \(typeof renderSplit === "function"\) renderSplit\(\);/);
-  const split = fs.readFileSync(path.join(__dirname, "../public/splitview.js"), "utf8");
-  assert.match(split, /splitDrawing = true;[\s\S]*currentChip = split\.chip;[\s\S]*render\(\);/);
-});
-
 test("the Compile button's own compile counts along, and a stuck label is put back at done", () => {
   const p = page();
   p.compile.disabled = true; // its own click handler runs
@@ -84,7 +73,8 @@ test("a browser upload moves the top bar too: steps, %, then the result", () => 
   const uploadTopBar = new Function(`${/function uploadTopBar\([\s\S]*?\n\}\n/.exec(src)[0]}; return uploadTopBar;`)();
   let t = 1000;
   const p = page();
-  const top = uploadTopBar(p.buildBar, () => t);
+  let tick = null;
+  const top = uploadTopBar(p.buildBar, () => t, (fn) => ((tick = fn), () => (tick = null)));
   p.buildBar({ action: "compile", pct: 100, label: "Compiled", elapsed: 15, left: 0, done: true, ok: true });
   top.stage("Compiling on the server…");
   assert.match(p.bar().querySelector("b").textContent, /^Compile/);
@@ -93,7 +83,15 @@ test("a browser upload moves the top bar too: steps, %, then the result", () => 
   assert.equal(p.bar().querySelector("b").textContent, "Upload · Connecting to the chip (460800 baud)");
   assert.equal(p.bar().querySelector(".build-bar-fill").style.width, "0%");
   assert.ok(!p.bar().classes.has("finished"));
+  // A step without a %: a moving bar with its own seconds, not "0 % · estimating".
+  assert.ok(p.bar().classes.has("waiting"));
+  assert.equal(p.bar().querySelector("span").textContent, "0 s");
+  t += 4000;
+  tick();
+  assert.equal(p.bar().querySelector("span").textContent, "4 s");
   top.progress(1);
+  assert.ok(!p.bar().classes.has("waiting"));
+  assert.equal(tick, null, "the seconds of the step before stopped");
   t += 10000;
   top.progress(50);
   assert.equal(p.bar().querySelector(".build-bar-fill").style.width, "50%");

@@ -53,7 +53,8 @@ test("firmware: one NeoPixel object per part, the parser once, the library insta
 });
 
 test("boards: ESP32, ESP8266 and Pico; not the BW16 or Linux boards; no 'shared' warning on the onboard LED", () => {
-  assert.deepEqual(analyze(validate(flowOf(21)), "esp32s3-eth"), { errors: [], warnings: [] });
+  const { errors, warnings } = analyze(validate(flowOf(21)), "esp32s3-eth");
+  assert.deepEqual({ errors, warnings }, { errors: [], warnings: [] });
   assert.deepEqual(analyze(validate(flowOf(4, {}, "esp8266")), "esp8266").errors, []);
   assert.deepEqual(analyze(validate(flowOf(2, {}, "pico")), "pico").errors, []);
   assert.ok(analyze(validate(flowOf(8, {}, "bw16")), "bw16").errors.some((e) => /not on Realtek/.test(e)));

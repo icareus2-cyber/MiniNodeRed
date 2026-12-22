@@ -30,7 +30,7 @@ test("connecting to the chip has a time limit, and the window says which step ru
   const withinTime = new Function(`${src.slice(s, src.indexOf("const CONNECT_MS"))}; return withinTime;`)();
   await assert.rejects(withinTime(new Promise(() => {}), 50, () => Error("no answer in 0.05 s")), /no answer in 0\.05 s/);
   assert.equal(await withinTime(Promise.resolve(7), 1000, () => Error("x")), 7);
-  assert.match(src, /await withinTime\(loader\.main\(\), CONNECT_MS,/);
+  assert.match(src, /= withinTime\(loader\.main\(\), CONNECT_MS,/);
   assert.match(src, /const CONNECT_MS = 25000;/);
   assert.match(src, /onProgress\?\.\(0\);[^\n]*\n\s*onStage\?\.\(`Connecting to the chip/);
   assert.match(src, /onStage: \(t\) => \(stage\?\.\(t\), note\(t\)\)/);

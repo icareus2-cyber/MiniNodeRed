@@ -100,6 +100,24 @@ function syncSerialLink(now = false) {
         : "Serial disconnected",
   );
 }
+// Another project is another board: the connection of the project before is closed and its
+// port forgotten, so that the next upload or Connect asks for this project's board instead
+// of writing to the last one. Returns what to tell the person ("" when nothing was open).
+async function boardLeft(name) {
+  const open = [...serialLinks.values()].filter((l) => l.port);
+  const local = localSerialFor(currentChipId());
+  if (typeof testWin !== "undefined") testWin.ports.clear();
+  if (!open.length && !local) return "";
+  const where = open[0]?.port.comName || (local && localSerialPath) || "Its board";
+  if (emuActive) await stopEmulation().catch(() => {});
+  for (const l of open) {
+    await l.disconnect().catch(() => {});
+    l.pane?.say(`— disconnected: that was the board of “${name}” —\n`);
+  }
+  if (local) await api("serial/disconnect", {}).catch(() => {});
+  chipLast = null;
+  return `${where} was connected for “${name}” and is disconnected now: Connect or Upload asks for this project's board.`;
+}
 // After the chip tabs are drawn (the lower screen draws another chip for a moment).
 let serialLinkTimer = null;
 function syncSerialLinkSoon() {

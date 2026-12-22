@@ -481,7 +481,7 @@ async function boardTestRun(title, read, again, vendorId) {
 // test and is opened again after.
 async function boardTestOnServer(path) {
   const local = localSerialConnected && localSerialPath === path;
-  const link = [...serialLinks.values()].find((l) => l.port?.comName === path);
+  const link = [...serialLinks.values()].find((l) => l.port?.comName === path && !l.port.comTyped);
   const webPort = link?.port;
   if (local) await api("serial/disconnect", {});
   if (webPort) await link.disconnect();

@@ -4,7 +4,6 @@
 // The folder is also the finished PWA: copy it to any HTTPS static host, with the
 // broker's WebSocket URL set in the node.
 async function publishPwa(n) {
-  storeChipSettings?.();
   const r = await api("pwa/publish", {
     node: n,
     deviceId: $("deviceId").value.trim(),

@@ -637,25 +637,19 @@ const helpActive = () => !!helpSaved;
 function openHelp(type) {
   if (!catalog[type]) return;
   if (helpSaved) closeHelp(); // your own flow comes back first: it is the one kept below
-  storeChipSettings(); // the chip's Device panel edits stay with your flow
   undoSettle();
   const { example, flow: ex } = helpFlowOf(type);
   helpSaved = {
     flow,
     dirty,
     tab: currentTab,
-    chip: currentChip,
     selected,
-    split: typeof split === "object" && split.on,
     undo: undoStack.splice(0),
     type,
     state: $("saveState").textContent,
   };
-  // Always one screen: the example in the (only) editor screen.
-  if (helpSaved.split) setSplit(false);
   flow = ex;
   currentTab = null;
-  currentChip = null;
   ensureNames();
   // Its hardware boxes become parts + Input pin / Output pin nodes (the server
   // converts them as it converts saved flows); shown as they are until then.
@@ -701,7 +695,6 @@ function closeHelp(back = true) {
   flow = s.flow;
   dirty = s.dirty;
   currentTab = s.tab;
-  currentChip = s.chip;
   selected = s.selected;
   selectedLink = pending = null;
   alsoSelected = new Set();
@@ -711,7 +704,6 @@ function closeHelp(back = true) {
   $("saveState").textContent = s.state;
   render();
   undoRebase();
-  if (s.split) setSplit(true);
   if (selected && flow.nodes.some((n) => n.id === selected)) showNode();
   else
     $("properties").replaceChildren(
@@ -734,8 +726,7 @@ function copyHelpIntoFlow() {
   for (const p of helpParts) {
     if (!partTypes[p.type]) continue;
     const q = { ...p, id: "p" + crypto.randomUUID().replaceAll("-", "").slice(0, 10) };
-    if (flow.chips?.length) q.chip = currentChipId();
-    else delete q.chip;
+    delete q.chip;
     const same = chipParts().some(
       (o) => o.type === q.type && JSON.stringify(partPins(o)) === JSON.stringify(partPins(q)),
     );
@@ -826,7 +817,7 @@ function helpButton(n) {
   return b;
 }
 // While an example is shown, actions on flows wait for “Back to my flow”.
-const HELP_BLOCKED = ["save", "openFile", "library", "import", "history", "tests", "splitToggle"];
+const HELP_BLOCKED = ["save", "openFile", "library", "import", "history", "tests", "pairButton"];
 document.addEventListener(
   "click",
   (e) => {

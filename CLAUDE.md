@@ -28,6 +28,13 @@ example `examples/esp32s3-eth-aoi-camera.json` (copy in its `firmware/`). It rel
 `POST /api/snap` (0 then 1 takes a picture, answered once taken) and `GET /camera/cam.png`; keep those
 working, and update its copy of the flow when the example changes.
 
+## Testing a flow by yourself
+
+`node tools/mftest.js <flow.json or example name> [partner.json] [--tests own.json] [--json]` simulates a flow
+(two boards together) and tries every command, message, pin and timer; exit code 1 when something fails. After
+changing a flow, an example or a node: run it, repair, run it again. `--all` runs every example; `--ports COM3,COM7`
+runs the same tests on boards that already have the program. See `docs/dev-mode.md`.
+
 ## Debugging on real hardware (ESP32-S3 with PSRAM)
 
 Debug builds for the Freenove ESP32-S3 WROOM CAM boards include dev mode

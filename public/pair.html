@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Test board · Microflow</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: #193d32; font: 14px "DM Sans", system-ui, sans-serif; color: #eaf5e3; }
+      header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; flex-wrap: wrap; }
+      header strong { font-size: 16px; }
+      header .spacer { flex: 1; }
+      button, select { font: inherit; border-radius: 8px; border: 1px solid #ffffff55; background: #24584a; color: #eaf5e3; padding: 6px 12px; cursor: pointer; }
+      button:hover { background: #2f6d5c; }
+      button[aria-pressed="true"] { background: #c3e7aa; color: #122e26; border-color: #c3e7aa; font-weight: 700; }
+      button:disabled { opacity: 0.55; cursor: default; }
+      #note { padding: 0 12px 8px; margin: 0; color: #ffe2a8; white-space: pre-line; }
+      #note:empty { display: none; }
+      main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 8px 8px; }
+      section { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fff; border-radius: 10px; overflow: hidden; }
+      section > div { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #dff0e4; color: #17362c; }
+      section b { font-size: 18px; white-space: nowrap; }
+      section .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      section .name small { color: #4c6359; margin-left: 6px; }
+      section select { flex: 1; min-width: 0; background: #fff; color: #17362c; border-color: #9dbbaa; }
+      section button { background: #fff; color: #17362c; border-color: #9dbbaa; }
+      section button:hover { background: #eef7f0; }
+      #autoResults { max-height: 38vh; overflow: auto; margin: 0 8px 8px; padding: 8px 12px; background: #fff; color: #17362c; border-radius: 10px; }
+      .auto-head { display: flex; align-items: center; gap: 10px; position: sticky; top: -8px; background: #fff; padding: 2px 0; }
+      .auto-head strong { flex: 1; }
+      .auto-list { list-style: none; margin: 6px 0 0; padding: 0; font-size: 13px; }
+      .auto-list li { padding: 2px 0; }
+      .auto-list b { font-weight: 600; }
+      .auto-list span { display: block; padding-left: 18px; color: #4c6359; font-size: 12px; overflow-wrap: anywhere; }
+      .auto-ok b { color: #1e7a45; }
+      .auto-bad b { color: #a3271b; }
+      .auto-skip b { color: #7a5200; }
+      [hidden] { display: none !important; }
+      main.one { grid-template-columns: 1fr; }
+      .id { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+      .id .tag { font-size: 24px; background: #1e6b40; color: #fff; padding: 0 10px; border-radius: 8px; }
+      .id .state { color: #4c6359; }
+      .id .good { color: #1e7a45; font-weight: 700; }
+      .id .warn { color: #a3271b; font-weight: 700; }
+      section small { color: #4c6359; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #empty { margin: 12vh auto; text-align: center; font-size: 18px; max-width: 560px; }
+      #empty button { font-size: 20px; padding: 12px 24px; background: #c3e7aa; color: #122e26; font-weight: 700; }
+      iframe { flex: 1; width: 100%; border: 0; }
+      @media (max-width: 800px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
+    </style>
+  </head>
+  <body>
+    <header>
+      <button id="back" title="Back to the editor with Board A's project">◀ Back to editing</button>
+      <strong>🧪 Test board</strong>
+      <span class="spacer"></span>
+      <button id="add" title="Pick the USB port of a board. Microflow sees by itself which program it runs and opens it">🔌 Choose a board</button>
+      <button id="second" aria-pressed="false" title="Shows a second board beside this one, or takes it away">＋ Second board</button>
+      <button id="sim" aria-pressed="false" title="Runs on this PC; two boards with MQTT and ESP-NOW between them. No board needed">▶ Simulate</button>
+      <button id="real" aria-pressed="false" title="The boards on this computer's USB: found by themselves, each with its own connection">⚙ Real board</button>
+      <button id="autotest" title="Microflow tries the board by itself: every command, message, input, output and timer, and tells what works">🧪 Auto test</button>
+      <button id="flows" aria-pressed="false" title="Shows each board's flow above its panel">⌘ Show flows</button>
+      <button id="again" title="Start the simulation again">↻ Restart</button>
+    </header>
+    <p id="note" role="status"></p>
+    <div id="autoResults" hidden></div>
+    <div id="empty" hidden>
+      <p>Plug the board into USB, then choose it. Microflow reads which program it runs and opens that project.</p>
+      <button id="choose">🔌 Choose a board</button>
+    </div>
+    <main>
+      <section aria-label="Board A">
+        <div><b id="titleA">Board A</b><span class="id" id="idA"></span><select id="pickA" aria-label="Board A's project"></select><small id="boardA"></small><button id="editA" title="Open this project in the editor">✎ Edit</button></div>
+      </section>
+      <section aria-label="Board B">
+        <div><b id="titleB">Board B</b><span class="id" id="idB"></span><select id="pickB" aria-label="Board B's project"></select><small id="boardB"></small><button id="editB" title="Open this project in the editor">✎ Edit</button></div>
+      </section>
+    </main>
+    <script src="api.js"></script>
+    <script src="guest.js"></script>
+    <script src="onechip.js"></script>
+    <script src="serial.js"></script>
+    <script src="chipstatus.js"></script>
+    <script src="findboard.js"></script>
+    <script src="autotest.js"></script>
+    <script src="pairpage.js"></script>
+  </body>
+</html>

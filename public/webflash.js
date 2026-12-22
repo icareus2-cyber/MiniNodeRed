@@ -37,6 +37,16 @@ async function pickFlashPort() {
     throw Error(
       "Uploading from the browser needs Chrome or Edge (Web Serial), on https:// or localhost.",
     );
+  // The connected board says that it runs another project (progfw.js): perhaps the last
+  // board is still connected. Asked before its program is replaced.
+  if (browserSerial.port && typeof autoProgram === "function" && progWanted && chipLast?.prog && Date.now() - chipLast.at < 15000) {
+    const p = autoProgram(chipLast, progWanted);
+    if (
+      p.state === "other" &&
+      !confirm(`The board connected now${browserSerial.port.comName ? ` (${browserSerial.port.comName})` : ""} runs ${autoProgName({ name: chipLast.flow, ex: chipLast.ex })}.\n\nReplace it with ${autoProgName(progWanted)}?\n\nOK: yes, this board. Cancel: nothing is uploaded; press ⇄ Another board to choose the other one.`)
+    )
+      throw Error("Not uploaded, the board keeps its program. Press ⇄ Another board, choose the other board's port, then upload.");
+  }
   // The chip's pane in the 🧪 Test window (testwindow.js) lends its port: first, so
   // the console's port (maybe another chip's) is not flashed instead.
   // Every other connection of this page lets its port go too (releaseAllPorts,
@@ -167,7 +177,7 @@ async function releasePort(transport, port, wait = (ms) => new Promise((r) => se
 // Writes firmware ({ base64, address }) to the chip on port. onProgress(pct);
 // onStage(text): the step now (connecting, writing). psram: the camera's need
 // (psramProblem), checked against the chip before anything is written.
-async function webFlash(port, firmware, { board, onProgress, onLine, onStage, psram } = {}) {
+async function webFlash(port, firmware, { board, onProgress, onLine, onStage, psram, job = null } = {}) {
   const { ESPLoader, Transport } = await import(ESPTOOL_URL);
   const data = Uint8Array.from(atob(firmware.base64), (c) => c.charCodeAt(0));
   const want = flashChipName(board);
@@ -190,8 +200,10 @@ async function webFlash(port, firmware, { board, onProgress, onLine, onStage, ps
       onProgress?.(0); // not the compile's 99 % while this step runs
       onStage?.(`Connecting to the chip (${baudrate} baud)…`);
       try {
-        await withinTime(loader.main(), CONNECT_MS, () => Error(`no answer in ${CONNECT_MS / 1000} s`));
+        const main = withinTime(loader.main(), CONNECT_MS, () => Error(`no answer in ${CONNECT_MS / 1000} s`));
+        await (job ? job.race(main) : main);
       } catch (e) {
+        if (e.stopped) throw e;
         // No answer: once more at the slower speed (some USB bridges and long cables
         // need it), unless the port itself could not be opened.
         const busy = /open/i.test(e.message);
@@ -206,7 +218,7 @@ async function webFlash(port, firmware, { board, onProgress, onLine, onStage, ps
           { final: busy || baudrate === FLASH_BAUDS.at(-1) },
         );
       }
-      onStage?.("Uploading to the board…");
+      onStage?.("Checking the module…");
       const got = loader.chip?.CHIP_NAME;
       if (want && got && got !== want)
         throw Object.assign(
@@ -229,6 +241,9 @@ async function webFlash(port, firmware, { board, onProgress, onLine, onStage, ps
       if (b?.psramMB && !psramMB && /S3/.test(got || ""))
         onLine?.(`⚠ No PSRAM found in the chip package; ${b.label} expects ${b.psramMB} MB. If the camera does not start, the module has no PSRAM.`);
       onProgress?.(0);
+      job?.check();
+      job?.set("write"); // from here the old program is being erased
+      onStage?.("Preparing the flash…");
       await loader.writeFlash({
         fileArray: [{ data, address: firmware.address || 0 }],
         flashMode: "keep",
@@ -236,14 +251,20 @@ async function webFlash(port, firmware, { board, onProgress, onLine, onStage, ps
         flashSize: "keep",
         eraseAll: false,
         compress: true,
-        reportProgress: (_i, written, total) =>
-          onProgress?.(Math.round((written / total) * 100)),
+        reportProgress: (_i, written, total) => {
+          if (written < total) job?.check(); // all written: nothing left to stop
+          onProgress?.(Math.round((written / total) * 100));
+        },
       });
+      job?.set("after");
+      onStage?.("Restarting the board…");
       await restartChip(transport);
       return { chip: got, baudrate };
     } catch (e) {
       lastError = e;
+      if (e.stopped) await restartChip(transport); // out of upload mode
       if (e.final) throw e;
+      job?.set("before"); // (a second try, slower)
       line(`Upload at ${baudrate} baud failed: ${e.message}`);
     } finally {
       await releasePort(transport, port);
@@ -257,7 +278,8 @@ async function webFlash(port, firmware, { board, onProgress, onLine, onStage, ps
 // Compile on the server, then flash the board on this computer's USB. The port is
 // chosen first (the browser allows its list only right after a click). stage(text)
 // reports the step, progress(pct) the flashing. Returns the compile result.
-async function uploadInBrowser({ flow, settings, stage, progress }) {
+let uploadCompiled = null; // called when the running upload's compile is done (app.js)
+async function uploadInBrowser({ flow, settings, stage, progress, job = null }) {
   const board = settings.board;
   if (!flashChipName(board))
     throw Error(
@@ -269,6 +291,11 @@ async function uploadInBrowser({ flow, settings, stage, progress }) {
   const consoleWasOpen = !!browserSerial.port;
   const chipId = currentChipId();
   const port = await pickFlashPort();
+  // The chip's pane shows its COM port from now on (testwindow.js).
+  if (typeof testRememberPort === "function") {
+    testRememberPort(chipId, port);
+    twFindCom(serialLinkFor(chipId), port);
+  }
   // The 🧪 Test window is open (testwindow.js): the chip's pane watches the restart.
   const toTest = typeof testWinOpen === "function" && testWinOpen();
   const note = (message) =>
@@ -277,7 +304,11 @@ async function uploadInBrowser({ flow, settings, stage, progress }) {
     stage?.("Compiling on the server…");
     // The chip's own USB (vendor 0x303A): Serial on it (lib/flow.js usbCdc).
     const usbCdc = port.getInfo?.().usbVendorId === 0x303a;
-    const r = await api("compile", { flow, settings: { ...settings, usbCdc }, download: true });
+    // The compile's "done" (app.js) comes before its answer, which carries the program.
+    uploadCompiled = () => stage?.("Getting the program from the server…");
+    const compiled = api("compile", { flow, settings: { ...settings, usbCdc }, download: true, ...(job ? { job: job.id } : {}) });
+    const r = await (job ? job.race(compiled) : compiled).finally(() => (uploadCompiled = null));
+    if (job) job.server = false;
     if (!r.firmware) throw Error("The server returned no firmware image to upload.");
     // As before a server upload: a build that does not fit the board is not flashed
     // (program space, RAM, the camera's PSRAM; lib/resources.js).
@@ -296,7 +327,6 @@ async function uploadInBrowser({ flow, settings, stage, progress }) {
       await api("serial/disconnect", {}).catch(() => {});
       note(`Serial monitor closed (${monitor.path || "its port"}): the upload needs the port.`);
     }
-    stage?.("Uploading to the board…");
     note(`Browser upload: build ${r.build} (${Math.round(r.firmware.base64.length * 0.75 / 1024)} KB) to the board on USB`);
     const done = await webFlash(port, r.firmware, {
       board,
@@ -304,6 +334,7 @@ async function uploadInBrowser({ flow, settings, stage, progress }) {
       onLine: note,
       onStage: (t) => (stage?.(t), note(t)),
       psram: r.resources?.psram,
+      job,
     });
     note(`Browser upload done: ${done.chip} at ${done.baudrate} baud. The board restarts.`);
     if (typeof testRememberPort === "function") testRememberPort(chipId, port);
@@ -386,10 +417,17 @@ async function watchStart(port, note, ms = 12000) {
 }
 
 // The top bar during a browser upload: its steps, then the % written, then the result.
-function uploadTopBar(show = (p) => buildBar(p), now = () => Date.now()) {
+// A step without a % (getting the program, connecting, restarting) shows a moving bar
+// and its seconds, so it never looks stuck. every(fn): calls fn each second → stop().
+const everySecond = (fn) => {
+  const t = setInterval(fn, 1000);
+  return () => clearInterval(t);
+};
+function uploadTopBar(show = (p) => buildBar(p), now = () => Date.now(), every = () => () => {}) {
   let writing = 0; // when the first bytes went to the chip
   let on = false; // the compile is over: the bar is the upload's
   let pct = 0;
+  let stop = () => {}; // the seconds of the step now
   const tell = (label, more = {}) => {
     const elapsed = writing ? (now() - writing) / 1000 : 0;
     const left = writing && pct > 2 && pct < 100 ? Math.round((elapsed * (100 - pct)) / pct) : null;
@@ -397,24 +435,30 @@ function uploadTopBar(show = (p) => buildBar(p), now = () => Date.now()) {
   };
   return {
     stage(text) {
+      stop();
       if (/^Compiling/.test(text)) return; // the server's own events move the bar
       on = true;
-      tell(text.replace(/…$/, ""));
+      const since = now();
+      const step = () => tell(text.replace(/…$/, ""), { wait: true, elapsed: Math.round((now() - since) / 1000), left: null });
+      step();
+      stop = every(step);
     },
     progress(value) {
       pct = value;
       if (!value) return void (writing = 0); // connecting, or a second try at the slower speed
+      stop();
       on = true;
       writing ||= now();
-      tell("Uploading to the board");
+      tell("Writing the program to the board");
     },
-    end(ok) {
+    end(ok, stopped = false) {
+      stop();
       // Stopped before the upload: the compile's own message stays. Uploaded already: an
       // error while showing the result does not make it a failed upload.
       if (!on) return;
       on = false;
       if (ok) pct = 100;
-      tell(ok ? "Uploaded" : "Upload failed", { left: 0, done: true, ok });
+      tell(ok ? "Uploaded" : stopped ? "Upload stopped" : "Upload failed", { left: 0, done: true, ok });
     },
   };
 }
@@ -428,15 +472,19 @@ async function browserUploadInto({ go, progress, result, compact = false, detail
   const text = go.textContent;
   // The bar at the top of the page (app.js buildBar) follows the server's compile; the
   // browser writes the chip itself, so it is told here: the same % as the button.
-  const top = uploadTopBar();
+  const top = uploadTopBar(undefined, undefined, everySecond);
   const bar = (pct) => progress.style.setProperty("--pct", pct + "%");
   go.disabled = true;
   $("upload").disabled = true;
   progress.hidden = false;
   bar(0);
   result.replaceChildren();
+  const job = newStopJob(); // stopupload.js
+  const stop = stopButton(job, go.ownerDocument);
+  go.after(stop);
   try {
     const r = await uploadInBrowser({
+      job,
       flow: structuredClone(chipFlow()),
       settings: settings(),
       stage: (t) => {
@@ -446,7 +494,7 @@ async function browserUploadInto({ go, progress, result, compact = false, detail
       progress: (pct) => {
         bar(pct);
         top.progress(pct);
-        go.textContent = `Uploading to the board… ${pct} %`;
+        if (pct) go.textContent = `Writing the program to the board… ${pct} %`; // 0: the step before it
       },
     });
     top.end(true);
@@ -490,10 +538,20 @@ async function browserUploadInto({ go, progress, result, compact = false, detail
     // (panels.js autoCloseUpload; Keep open or a click stops it).
     if (typeof autoCloseUpload === "function" && !compact) autoCloseUpload(result);
   } catch (e) {
-    top.end(false);
-    result.replaceChildren(el("p", "result-head fail", "✗ " + e.message));
+    top.end(false, wasStopped(e));
+    result.replaceChildren(el("p", `result-head ${wasStopped(e) ? "" : "fail"}`, (wasStopped(e) ? "■ " : "✗ ") + e.message));
+    if (wasStopped(e)) {
+      await job.serverEnded; // its compile has ended: the next upload can start
+      if (typeof testWin !== "undefined")
+        for (const p of testWin.panes) {
+          p.uploading = false;
+          p.showConnect?.();
+        }
+    }
     throw e;
   } finally {
+    stop.remove();
+    if (stopJob === job) stopJob = null;
     go.disabled = false;
     $("upload").disabled = false;
     go.textContent = text;

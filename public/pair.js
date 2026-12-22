@@ -1,0 +1,268 @@
+// ── 🧪 Test board ──
+// A project is one board. Two boards meet only when they run: 🧪 Test board (and
+// ▶ Simulate / ▶ Start real of a project that has a partner) opens pair.html, with both
+// projects side by side. Each side is this same page in a window of its own (?pane=A / B,
+// onechip.js): its own flow, connection, COM port, upload, terminal and ⟲ Reboot.
+// flow.partner = the id of the other board's project, remembered when saved.
+
+// Saves a project from before (several chips) as one project per chip and returns the id
+// of the first (or of `side`: 0 = A, 1 = B). The old one is kept, and remembers its parts
+// so it is split only once; a fresh copy of an example is replaced by them.
+async function splitSaved(doc, fresh, side = 0) {
+  const parts = splitChips(doc);
+  if (parts.length === 1) return (await api("flows", { ...parts[0], ...(doc.id ? { id: doc.id } : {}) })).id;
+  if (!fresh && doc.splitInto?.length) {
+    const saved = new Set((await api("flows")).map((f) => f.id));
+    if (doc.splitInto.every((id) => saved.has(id))) return doc.splitInto[0];
+  }
+  // An example for the board you chose, but with another memory module (Freenove N8R8 /
+  // N16R8): each part is for yours.
+  const mine = $("board").value;
+  const kin = (id) => boards.find((b) => b.id === id)?.variantOf || id;
+  const mineToo = fresh && parts.some((p) => p.board !== mine) && parts.every((p) => p.board && kin(p.board) === kin(mine));
+  if (mineToo) for (const p of parts) p.board = mine;
+  const ids = parts.map(() => crypto.randomUUID());
+  for (const [i, p] of parts.entries()) await api("flows", { ...p, id: ids[i], partner: ids[i ? 0 : 1], ...(doc.example ? { side: i } : {}) });
+  if (doc.id) {
+    for (const t of await api(`flows/${encodeURIComponent(doc.id)}/tests`).catch(() => []))
+      await api(`flows/${ids[0]}/tests`, { name: t.name, steps: t.steps, ...t, id: undefined, last: undefined }).catch(() => {});
+    if (fresh) await api("flows/delete", { ids: [doc.id] });
+    else await api("flows", { ...doc, splitInto: ids }).catch(() => {});
+  }
+  setTimeout(
+    () =>
+      toast(
+        `This has ${parts.length} boards: now one project each. This is “${parts[side].name}”; the other${parts.length > 2 ? "s are" : " is"} in Saved flows ▤. 🧪 Test board tries them.${mineToo ? ` Both are set to ${shortBoard(mine)}, the board you chose.` : ""}`,
+      ),
+    400,
+  );
+  return ids[side];
+}
+
+// The partner's name while it exists: { id, name }, or null.
+async function pairPartner() {
+  if (!flow.partner) return null;
+  const f = (await api("flows").catch(() => [])).find((x) => x.id === flow.partner);
+  return f ? { id: f.id, name: f.name } : null;
+}
+// Opens both side by side. The project is saved first: its window opens the saved one.
+async function openPair(other, mode) {
+  const same = other === "same";
+  if (flow.partner !== other && !same) {
+    flow.partner = other;
+    dirty = true;
+  }
+  if (dirty || !flow.id) await saveFlow();
+  dirty = false;
+  const q = new URLSearchParams({ a: flow.id, b: same ? flow.id : other, mode });
+  location.href = "/pair.html?" + q;
+}
+// 🧪 Test board: one board or two, real or simulated, on one page. It finds the boards on
+// USB by itself and opens the project each one runs (pairpage.js); the project on screen is
+// shown until then.
+async function openBoards() {
+  if (typeof helpActive === "function" && helpActive()) return toast("Close the help example first (✕ Back to my flow).");
+  const q = new URLSearchParams({ mode: webSerialSupported ? "real" : "sim" });
+  if (flow.id || flow.nodes.length) {
+    if (dirty || !flow.id) await saveFlow();
+    q.set("a", flow.id);
+    const p = await pairPartner();
+    if (p && !webSerialSupported) q.set("b", p.id);
+  }
+  dirty = false;
+  location.href = "/pair.html?" + q;
+}
+
+if (!PANE) {
+  $("pairButton").onclick = attempt(openBoards);
+  // A project with a partner: with it, or alone?
+  for (const [id, mode, text] of [
+    ["simulate", "sim", "Simulate"],
+    ["start", "real", "Start real"],
+  ]) {
+    const alone = $(id).onclick;
+    $(id).onclick = (event) => {
+      if (!flow.partner || (typeof helpActive === "function" && helpActive())) return alone.call($(id), event);
+      return attempt(async () => {
+        const p = await pairPartner();
+        if (!p) return alone.call($(id), event);
+        choose(`${text}: with the other board?`, `This project works together with “${p.name}”.`, [
+          { label: "⧉ Both, side by side", primary: true, run: attempt(() => openPair(p.id, mode)) },
+          { label: "Only this board", run: () => alone.call($(id), event) },
+          { label: "Cancel" },
+        ]);
+      })();
+    };
+  }
+} else {
+  // ── A window of the pair ──
+  const dock = el("section", "pane-dock");
+  const simBox = el("div", "pane-sim");
+  const realBox = el("div", "pane-real");
+  dock.append(simBox, realBox);
+  document.querySelector(".workspace").append(dock);
+  const say = (message) => window.parent.postMessage({ pane: PANE, ...message }, location.origin);
+  let out = null;
+  const line = (cls, text) => {
+    if (!out) return;
+    const end = out.scrollTop + out.clientHeight >= out.scrollHeight - 8;
+    out.append(el("div", cls, text));
+    while (out.children.length > 400) out.firstChild.remove();
+    if (end) out.scrollTop = out.scrollHeight;
+  };
+  window.paneLine = line;
+  // The simulated board's terminal: what it prints and does, and commands to it.
+  function simDock() {
+    const head = el("div", "test-pane-head");
+    const reboot = el("button", "tw-reboot", "⟲ Reboot");
+    reboot.title = `Restarts only Board ${PANE}: its program starts from the beginning`;
+    reboot.onclick = attempt(async () => {
+      line("note", `— ⟲ rebooting Board ${PANE} —`);
+      nodeValues.clear();
+      for (const v of document.querySelectorAll(".node-value")) v.textContent = "";
+      const s = await api("runtime/restart", {});
+      showSimPins(s.pins, s.lcd);
+    });
+    const clear = el("button", "", "Clear");
+    clear.onclick = () => out.replaceChildren();
+    head.append(el("strong", "", "⌨ Terminal"), el("span", "muted", "simulated on this PC"), reboot, clear);
+    out = el("div", "test-log pane-log");
+    const row = el("form", "test-line");
+    const input = el("input");
+    const words = flow.nodes.filter((n) => n.type === "terminal" && n.config?.command).map((n) => n.config.command);
+    input.placeholder = `${words.length ? words.slice(0, 4).join(" · ") + " · " : ""}help, then Enter`;
+    input.setAttribute("aria-label", "Command");
+    row.append(input, el("button", "", "Send"));
+    row.onsubmit = (event) => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      line("cmd", "› " + text);
+      fetch("/sim/terminal?chip=" + PANE, { method: "POST", body: text })
+        .then(async (r) => {
+          const reply = (await r.text()).replace(/^\{"error":"(.*)"\}$/, "$1");
+          if (!r.ok || !reply.startsWith("→")) line(r.ok ? "reply" : "error", reply); // "→": the flow has it and shows what it does
+        })
+        .catch((e) => line("error", e.message));
+    };
+    simBox.replaceChildren(ioPanelBox(), head, out, row);
+  }
+  // The real board: upload, connection, COM port and terminal (testwindow.js).
+  function realDock() {
+    const bar = el("div", "pane-real-bar");
+    const live = button("▶ Start real", () => $("start").click());
+    live.title = "Shows what this board does on its flow (upload it first, Debug build)";
+    bar.append(live, button("■ Stop", () => $("stop").click()));
+    out = null;
+    if (!webSerialSupported) return realBox.replaceChildren(el("p", "warn", "Real boards need Chrome or Edge (Web Serial), on https:// or localhost."));
+    // On the page before it is built: controls of the page move into it (usbsection.js).
+    if (!testWin.body) realBox.append((testWin.body = el("div", "test-body")));
+    testWinBuild();
+    const pane = testWin.panes[0].box;
+    pane.querySelector(".pane-real-bar")?.remove();
+    pane.prepend(bar);
+    testWin.panes[0].upload.after(ioPanelBox());
+    testWinUploads(true);
+  }
+  // What the simulator says about this board, in words.
+  window.paneEvent = (event) => {
+    if (paneIs !== "sim" || !out || event.kind === "trace" || event.kind === "gpio" || event.kind === "scope" || event.kind === "indicator") return;
+    const text = String(event.message).replace(/^Board [AB] · /, "");
+    if (text === "Runtime stopped" && !out.children.length) return; // the run before this one
+    line(event.kind, text + (event.payload !== undefined ? ": " + String(event.payload).slice(0, 400) : ""));
+  };
+  // Called by pair.html.
+  window.paneSetup = async (mode, { twin = false } = {}) => {
+    await appReady;
+    paneIs = mode;
+    simBox.hidden = mode !== "sim";
+    realBox.hidden = mode === "sim";
+    // Two boards with the same project need a Device ID each.
+    const id = $("deviceId").value.trim();
+    if (twin && PANE === "B" && id && !id.endsWith("-2")) $("deviceId").value = id.slice(0, 30) + "-2";
+    if (mode === "sim") {
+      if (emuActive) await stopEmulation();
+      if (browserSerial.port) await browserSerial.disconnect().catch(() => {});
+      simDock();
+    } else {
+      showSimPins(null);
+      realDock();
+    }
+    render();
+    return { name: flow.name, board: shortBoard($("board").value), deviceId: $("deviceId").value.trim(), flow: structuredClone(flow) };
+  };
+  window.paneSimStarted = async () => {
+    $("runtimeMode").value = "host";
+    const s = await api("runtime/status?chip=" + PANE);
+    resetTestDevices();
+    showSimPins(s.pins, s.lcd);
+    render();
+  };
+  // Connects to the board that gives this answer (program and Device ID), among the ports
+  // the browser lets this page use: pair.html has asked them before.
+  window.paneConnect = async (want) => {
+    const p = testWin.panes[0];
+    if (!p) return false;
+    ioFollow.wait = true; // no ▶ Start real on a board that is let go again
+    try {
+      for (const port of await navigator.serial.getPorts()) {
+        if (port.connected === false || p.mon.port) continue;
+        try {
+          await p.connect(port);
+        } catch {
+          continue; // open elsewhere
+        }
+        const s = await handshake(3, 1200);
+        if (s?.prog === want.prog && s.id === want.id) return true;
+        await p.mon.disconnect().catch(() => {});
+        chipLast = null;
+      }
+      return false;
+    } finally {
+      ioFollow.wait = false;
+    }
+  };
+  // What this side is, for the line above it.
+  window.paneInfo = () => {
+    const link = paneIs === "sim" ? "" : ioState();
+    const p = link && link !== "wait" && progWanted ? autoProgram(chipLast, progWanted) : null;
+    return {
+      ex: progWanted?.ex || "",
+      board: shortBoard($("board").value),
+      link,
+      state: p?.state || "",
+      has: chipLast?.prog ? { ex: chipLast.ex || "", name: chipLast.flow || "", status: { prog: chipLast.prog, id: chipLast.id, flow: chipLast.flow, ex: chipLast.ex, board: chipLast.board } } : null,
+    };
+  };
+  // The flow shows on request (pair.html): what it does is in the panel (iopanel.js).
+  window.paneFlow = (show) => {
+    document.documentElement.classList.toggle("pane-flow", show);
+    render();
+  };
+  // This board's COM number, for the other window: two alike boards are told apart by it.
+  window.paneCom = () => [browserSerial.port, testWin.ports.get(PANE)].filter((p) => p?.comName && p.connected !== false).map((p) => p.comName);
+  // One upload at a time on the server: the other window's ↥ Upload waits.
+  window.paneOtherUploads = (busy) => {
+    for (const b of dock.querySelectorAll(".tw-upload button.primary"))
+      if (busy && !b.disabled) {
+        b.disabled = true;
+        b.dataset.other = "1";
+        b.title = "The other board is uploading: this one can start when it has finished";
+      } else if (!busy && b.dataset.other) {
+        b.disabled = false;
+        b.title = "";
+        delete b.dataset.other;
+      }
+  };
+  new MutationObserver(() => say({ uploading: $("upload").disabled })).observe($("upload"), { attributes: true, attributeFilter: ["disabled"] });
+  // The flow is made in the editor: here its boxes are only used (PUSH, sliders, ▶).
+  $("canvas").addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.target.closest(".flow-node") && !event.target.closest("button, input, select, textarea, .emu-controls, .sim-controls")) event.stopPropagation();
+    },
+    true,
+  );
+  document.addEventListener("keydown", (event) => !event.target.closest("input, textarea, select") && event.stopImmediatePropagation(), true);
+}

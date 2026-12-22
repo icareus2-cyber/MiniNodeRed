@@ -349,68 +349,6 @@ main {
   border-radius: 50%;
   margin-right: 9px;
 }
-/* Chip layer: one tab per chip (board), behind the flow tabs. */
-.chip-bar {
-  display: flex;
-  align-items: flex-end;
-  gap: 4px;
-  padding: 6px 12px 0;
-  background: #e7ece3;
-  border-bottom: 1px solid var(--line);
-  overflow-x: auto;
-  scrollbar-width: thin;
-}
-.chip-bar-title {
-  align-self: center;
-  margin-right: 6px;
-  font-size: 9px;
-  letter-spacing: 1px;
-  font-weight: 700;
-  color: #6b7d70;
-}
-.chip-tab {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  padding: 5px 10px;
-  font-size: 12px;
-  color: #5f7166;
-  background: #d3dccd;
-  border: 1px solid #bccab5;
-  border-top: 3px solid transparent;
-  border-bottom: 0;
-  border-radius: 6px 6px 0 0;
-  white-space: nowrap;
-}
-.chip-tab:not(.selected):not(.add):hover {
-  background: #e2e9dd;
-  color: var(--ink);
-}
-/* The chip on screen: white, bold, a green bar on top, joined to the row below. */
-.chip-tab.selected {
-  color: var(--ink);
-  font-weight: 700;
-  background: #fff;
-  border-color: #9fb3a3;
-  border-top-color: var(--green);
-  margin-bottom: -1px;
-  padding-bottom: 6px;
-  box-shadow: 0 -2px 6px #172f2714;
-}
-.chip-tab .chip-icon {
-  color: #5a8f64;
-}
-.chip-tab .chip-board {
-  font-weight: 400;
-  font-size: 10px;
-  color: #6b7d70;
-}
-.chip-tab.add {
-  font-size: 11px;
-  background: none;
-  border-style: dashed;
-}
 /* Flow tabs: pages of one flow, along the top of the canvas. */
 .flow-tabs {
   display: flex;
@@ -1470,8 +1408,7 @@ body.peri-window .peri-pane.floated {
   background: #f8ead1;
   color: #73500d;
 }
-#log,
-#log2 {
+#log {
   height: 101px;
   overflow: auto;
   font:
@@ -2360,6 +2297,42 @@ select:focus-visible {
 }
 .board-check > div {
   padding: 3px 0;
+}
+.board-match {
+  position: relative;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 2px solid #d98a1f;
+  border-radius: 8px;
+  background: #fff4e0;
+  color: #5c3b00;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.board-match[hidden] {
+  display: none;
+}
+.board-match b {
+  display: block;
+  padding-right: 24px;
+}
+.board-match p {
+  margin: 6px 0;
+}
+.board-match button {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+  white-space: normal;
+  text-align: left;
+}
+.board-match .board-match-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: auto;
+  margin: 0;
+  padding: 2px 7px;
 }
 .check-error {
   color: #a32d2d;
@@ -3293,6 +3266,20 @@ canvas.sim-screen[data-kind="tft"] {
   background: #68a35e;
   transition: width 0.25s linear;
 }
+/* A step without a percentage: a stripe that keeps moving. */
+.build-bar.waiting .build-bar-fill {
+  width: 30% !important;
+  transition: none;
+  animation: build-bar-wait 1.4s ease-in-out infinite alternate;
+}
+@keyframes build-bar-wait {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(233%);
+  }
+}
 .build-bar.finished .build-bar-fill {
   background: #2f9a46;
 }
@@ -3352,7 +3339,7 @@ header strong {
   }
 }
 
-/* â”€â”€ Split screen: upper editor, lower live view (splitview.js) â”€â”€ */
+/* The flow area */
 #panes {
   flex: 1;
   min-height: 0;
@@ -3362,74 +3349,12 @@ header strong {
 #panes #canvas {
   min-height: 80px;
 }
-.split-grip {
-  flex: none;
-  height: 7px;
-  cursor: row-resize;
-  background: #dfe7dc;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-}
-.split-grip:hover,
-.split-grip:focus-visible,
-.split-grip.dragging {
-  background: #9fc28a;
-  outline: none;
-}
 .slot {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   position: relative;
-}
-#panes.split .slot {
-  min-height: 90px;
-}
-/* The screen holding the editor: a green edge on its left. */
-#panes.split .slot.active {
-  box-shadow: inset 3px 0 0 #3d8a5f;
-}
-.pane2 {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.pane2-head {
-  flex: none;
-}
-.pane2-head button:disabled {
-  opacity: 1;
-  cursor: default;
-}
-.slot[hidden],
-.split-grip[hidden] {
-  display: none;
-}
-.pane2-canvas {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  background-color: #f3f6f0;
-  background-image: radial-gradient(#becbbd 1px, transparent 1px);
-  background-size: 20px 20px;
-}
-.pane2-wires {
-  position: absolute;
-  inset: 0;
-  width: 1600px;
-  height: 1000px;
-  pointer-events: none;
-}
-.pane2-nodes {
-  position: relative;
-  width: 1400px;
-  height: 850px;
-}
-.pane2-nodes .flow-node {
-  cursor: default;
 }
 .node-value {
   font: 10px ui-monospace, monospace;
@@ -3439,58 +3364,24 @@ header strong {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#splitToggle[aria-pressed="true"] {
-  background: #e3efe0;
-  border-color: var(--green);
-}
-.pane2-canvas {
-  user-select: none;
-}
 .node-value:empty {
   display: none;
 }
 
-/* â”€â”€ Console: two monitors, one chip each (consolesplit.js) â”€â”€ */
+/* Console */
 .log-area {
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
 .log-area[hidden],
-.log-box[hidden],
-.log-head[hidden] {
+.log-box[hidden] {
   display: none;
 }
 #consolePanel .log-box {
   flex: 1 1 0;
   height: auto;
   min-height: 50px;
-}
-.log-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 14px;
-  background: #f1f5ee;
-  border-bottom: 1px solid #e3e9df;
-  font-size: 10px;
-  letter-spacing: 1px;
-  color: #52665b;
-  flex: none;
-}
-.log-head select {
-  width: auto;
-  padding: 1px 4px;
-  font-size: 11px;
-  letter-spacing: 0;
-}
-.log-head .log-count {
-  margin-left: auto;
-  letter-spacing: 0;
-}
-#logSplit[aria-pressed="true"] {
-  color: var(--green);
-  font-weight: 700;
 }
 
 /* Edited while simulating (runcheck.js) */
@@ -3637,47 +3528,6 @@ textarea.field-mono {
   tab-size: 2;
 }
 
-/* Split screen: the screen being edited shows a big green dot in its flow tab;
-   the other screen a small hollow one (splitview.js). */
-#panes.split .slot .canvas-bar .flow-tab.selected .tab-dot {
-  transition:
-    width 0.15s,
-    height 0.15s;
-}
-#panes.split .slot.active .canvas-bar .flow-tab.selected .tab-dot {
-  width: 13px;
-  height: 13px;
-  margin-right: 8px;
-  background: #2f9e5b;
-  box-shadow: 0 0 0 3px #2f9e5b40;
-  vertical-align: -2px;
-}
-#panes.split .slot:not(.active) .canvas-bar .flow-tab.selected .tab-dot {
-  width: 8px;
-  height: 8px;
-  background: transparent;
-  border: 2px solid #9aa9a0;
-  box-sizing: border-box;
-}
-#panes.split .slot.active .canvas-bar .flow-tab.selected::after,
-#panes.split .slot:not(.active) .canvas-bar .flow-tab.selected::after {
-  margin-left: 8px;
-  padding: 1px 6px;
-  border-radius: 8px;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.8px;
-}
-#panes.split .slot.active .canvas-bar .flow-tab.selected::after {
-  content: "EDITING";
-  color: #fff;
-  background: #2f9e5b;
-}
-#panes.split .slot:not(.active) .canvas-bar .flow-tab.selected::after {
-  content: "VIEW";
-  color: #6b7d70;
-  background: #e3e9df;
-}
 
 /* Custom nodes (custom.js) */
 .multi-note .custom-save {
@@ -4860,6 +4710,18 @@ body.test-window .test-log {
   color: #1e6b40;
   border: 1px solid #1e8e4e55;
 }
+.tw-com.tw-com-none {
+  background: none;
+  color: #5f6f67;
+  border-style: dashed;
+}
+/* The COM number is not known (a web site is not told it): click to type it. */
+.tw-com.tw-com-ask {
+  background: #fff4e0;
+  color: #7a4d00;
+  border-color: #d98a1f;
+  cursor: pointer;
+}
 /* A pane's Connect button while connected: "Connected COM19" (click disconnects). */
 button.tw-connected {
   background: #bfe3c9; /* deeper than the light green of other buttons */
@@ -5461,4 +5323,351 @@ body:has(dialog.test-dialog[open]) #serialBadge {
 #periPwa:disabled,
 #periSecurity:disabled {
   cursor: not-allowed;
+}
+
+/* ── A window of 🧪 Test board (pair.js): the flow, and its board's terminal below ── */
+html.pane .splash,
+html.pane .rail,
+html.pane .shell > header,
+html.pane .shell > footer,
+html.pane .toolbar,
+html.pane .palette,
+html.pane #periPane,
+html.pane #designGrip,
+html.pane .design-head,
+html.pane .canvas-actions,
+html.pane .flow-tab.add,
+html.pane .tab-close,
+html.pane .canvas-caption,
+html.pane .runtime,
+html.pane .inspector,
+html.pane .inspector-grip,
+html.pane .inspector-show {
+  display: none !important;
+}
+html.pane body,
+html.pane .shell,
+html.pane main {
+  display: block;
+  height: 100vh;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+html.pane .workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+html.pane .design {
+  display: flex;
+  flex: 1 1 45%;
+  min-height: 0;
+}
+html.pane .prog-pane {
+  flex: 1 1 100% !important;
+  min-width: 0;
+}
+.pane-sim,
+.pane-real {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pane-sim[hidden],
+.pane-real[hidden],
+.pane-dock #usbSection,
+.pane-dock #consoleSection {
+  display: none;
+}
+.pane-dock {
+  flex: 0 0 auto;
+  height: 50vh;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 10px;
+  border-top: 2px solid var(--line);
+  background: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pane-dock .test-body,
+.pane-dock .test-panes {
+  flex: 1;
+  padding: 0;
+  min-height: 0;
+  overflow: visible;
+}
+.pane-dock .test-pane {
+  border: 0;
+  padding: 0;
+}
+.pane-dock .test-log {
+  flex: 1;
+  height: auto;
+  min-height: 130px;
+}
+.pane-dock .test-pane-head strong {
+  font-size: 16px;
+}
+.pane-dock .tw-com {
+  font-size: 15px;
+}
+.pane-dock .tw-reboot:not(:disabled) {
+  background: #fff0d6;
+  color: #6b4300;
+  border-color: #d98a1f;
+  font-weight: 600;
+}
+.pane-real-bar {
+  display: flex;
+  gap: 6px;
+}
+.pane-log {
+  font: 13px/1.5 Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pane-log .cmd {
+  color: #fff;
+}
+.pane-log .reply,
+.pane-log .mqtt,
+.pane-log .status,
+.pane-log .note {
+  color: #8fb5a0;
+}
+.pane-log .debug {
+  color: #c3e7aa;
+  font-weight: 700;
+}
+.pane-log .error,
+.pane-log .warning {
+  color: #ffb38a;
+}
+/* Its own upload and connection need more room than a simulated terminal. */
+.pane-dock:has(.pane-real:not([hidden])) {
+  height: 62vh;
+}
+
+html.pane:not(.pane-flow) .design,
+html.pane:not(.pane-flow) #simPins {
+  display: none;
+}
+html.pane:not(.pane-flow) .pane-dock {
+  flex: 1 1 auto;
+  height: auto;
+  border-top: 0;
+}
+/* ── Inputs and outputs of the board (iopanel.js) ── */
+.io-panel {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  flex: none;
+}
+.io-mode {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  background: #eef1ec;
+  color: #40534a;
+}
+.io-mode b {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.io-panel[data-mode="io"] .io-mode {
+  background: #d9f0e0;
+  color: #174a30;
+}
+.io-panel[data-mode="real"] .io-mode {
+  background: #fff0d6;
+  color: #6b4300;
+}
+.io-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  padding: 6px 10px 8px;
+}
+.io-group {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+.io-group h4 {
+  margin: 0 0 2px;
+  font-size: 12px;
+  color: #40534a;
+}
+.io-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  font-size: 13px;
+}
+.io-row input:not([type="range"]) {
+  flex: 1 1 90px;
+  min-width: 60px;
+  height: 25px;
+  padding: 1px 7px;
+  font-size: 13px;
+}
+.io-row input[type="range"] {
+  flex: 1;
+  min-width: 80px;
+}
+.io-row .io-act {
+  padding: 2px 9px;
+  font-size: 12px;
+  min-height: 0;
+}
+.io-row .io-act[aria-pressed="true"] {
+  background: #1e6b40;
+  color: #fff;
+}
+.io-set {
+  display: flex;
+  gap: 6px;
+  flex: 1;
+}
+.io-word {
+  font-family: Consolas, monospace;
+}
+.io-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 45%;
+}
+.io-from {
+  color: #40534a;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.io-value {
+  font: 600 13px Consolas, monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.io-where {
+  margin-left: auto;
+  color: #5f6f67;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.io-lamp {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid #8a978f;
+  flex: none;
+}
+.io-more {
+  font-size: 12px;
+}
+.io-more summary {
+  cursor: pointer;
+  color: #40534a;
+}
+/* ── 🧪 Auto test (autotest.js, autorun.js) ── */
+.auto-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.auto-head strong {
+  flex: 1;
+}
+.auto-list {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  font-size: 12px;
+  max-height: 260px;
+  overflow: auto;
+}
+.auto-list li {
+  padding: 2px 0;
+}
+.auto-list b {
+  font-weight: 600;
+}
+.auto-list span {
+  display: block;
+  padding-left: 16px;
+  color: var(--muted, #5b6b64);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.auto-ok b {
+  color: #1e7a45;
+}
+.auto-bad b {
+  color: #a3271b;
+}
+.auto-skip b {
+  color: #7a5200;
+}
+.io-mode:has(.io-prog) {
+  flex-wrap: wrap;
+}
+.io-prog {
+  flex-basis: 100%;
+}
+.io-prog-same {
+  color: #1e7a45;
+}
+.io-prog-older,
+.io-prog-other,
+.io-prog-unknown {
+  color: #a3271b;
+}
+.io-prog-unknown {
+  color: #7a5200;
+}
+/* "With Simulate" beside ↥ Upload (iopanel.js) */
+.with-simulate {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.with-simulate input[type="checkbox"] {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+.with-simulate b {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.with-simulate .muted {
+  margin: 0;
+  font-size: 12px;
+}
+.with-simulate.on {
+  background: #d9f0e0;
+  border-color: #1e8e4e88;
+}
+/* ■ Stop beside ↥ Upload while it runs (stopupload.js) */
+button.stop-upload {
+  background: #fdecea;
+  color: #b3261e;
+  border-color: #b3261e88;
+  font-weight: 700;
+  white-space: nowrap;
 }

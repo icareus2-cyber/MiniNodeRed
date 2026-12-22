@@ -156,6 +156,7 @@ async function openBoardTest(test, again = false) {
   boardTestOpen = { test, nodes: JSON.stringify(flow.nodes) };
   if (!again) await openedFlow();
   else {
+    boardMatchSettled(); // made again for this board
     render();
     undoClear();
   }
@@ -229,16 +230,35 @@ function renderBoardTests() {
   box.append(all);
 }
 
+// Opens an example as a new project. A and B of one example belong together: with one of
+// them on screen, the other opens as its partner, not as another copy.
+async function openExample(e) {
+  if (dirty && !confirm("Discard unsaved changes?")) return;
+  dirty = false;
+  if (e.side !== undefined && flow.example === e.name && flow.side !== e.side) {
+    const partner = await pairPartner(); // pair.js
+    if (partner) {
+      await loadFlow(partner.id);
+      return toast(`Opened #${e.no}, the partner of #${e.number}${"AB"[1 - e.side]}. 🧪 Test board runs them side by side.`);
+    }
+  }
+  const saved = await api("examples/" + encodeURIComponent(e.name), {});
+  if (e.side !== undefined) return void (await loadFlow(await splitSaved({ ...saved, example: e.name }, true, e.side), "example"));
+  await api("flows", { ...saved, example: e.name }); // the board can then tell which one it runs (lib/progfw.js)
+  await loadFlow(saved.id, "example");
+  toast(`Added ${e.number ? `#${e.number} ` : ""}"${e.title}" to Saved flows.${boardNote ? ` ${boardNote}` : ""}`);
+}
+
 // The examples follow the board selected in the Device panel; those for other boards
 // (or that do not fit this one) are folded away under a button.
 let exampleOthers = false;
 async function renderExampleFlows() {
   const box = $("exampleFlows");
   const board = selectedBoard()?.id || "";
-  const list = await api("examples?board=" + encodeURIComponent(board));
+  const list = exampleEntries(await api("examples?board=" + encodeURIComponent(board)), board, boards);
   box.replaceChildren(el("div", "group-label", `EXAMPLE FLOWS · ${shortBoard(board).toUpperCase()}`));
   // The ones that run on the selected board first (by number); the others open on a board they fit.
-  list.sort((a, b) => !!a.problem - !!b.problem || (a.number ?? 1e9) - (b.number ?? 1e9));
+  list.sort((a, b) => !!a.problem - !!b.problem || (a.number ?? 1e9) - (b.number ?? 1e9) || (a.side || 0) - (b.side || 0));
   const others = list.filter((e) => e.problem).length;
   if (others === list.length) box.append(el("p", "muted", "No examples for this board yet."));
   let folded = false;
@@ -272,22 +292,16 @@ async function renderExampleFlows() {
             : "example",
       ),
     );
-    item.onclick = attempt(async () => {
-      if (dirty && !confirm("Discard unsaved changes?")) return;
-      dirty = false;
-      const saved = await api("examples/" + encodeURIComponent(e.name), {});
-      await loadFlow(saved.id);
-      toast(`Added ${e.number ? `#${e.number} ` : ""}"${e.title}" to Saved flows.`);
-    });
+    item.onclick = attempt(() => openExample(e));
     box.append(item);
   }
 }
 // Every example has a fixed number (examples/numbers.json), shown in green before its
 // title, so it can be named in a word: "example #17".
-const exampleNo = (e) => (e.number ? `Example #${e.number}\n` : "");
+const exampleNo = (e) => (e.number ? `Example #${e.no || e.number}\n` : "");
 function exampleTitle(e) {
   const b = el("b", "");
-  if (e.number) b.append(el("span", "example-no", `#${e.number}`), " ");
+  if (e.number) b.append(el("span", "example-no", `#${e.no || e.number}`), " ");
   b.append(e.title);
   return b;
 }

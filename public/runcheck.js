@@ -24,7 +24,8 @@ function flowPrint(f = chipFlow()) {
     edges: (f.edges || []).map((e) => (e.port ? [e.from, e.to, e.port] : [e.from, e.to])),
   });
 }
-const printKey = () => `microflow.uploaded:${flow.id ?? "new"}:${currentChipId()}`;
+const printKey = () => `microflow.uploaded:${flow.id ?? "new"}:c1`; // c1: as before projects had one chip
+
 // Called after an upload succeeds (panels.js).
 function markUploaded() {
   try {
@@ -94,10 +95,7 @@ function choose(title, text, buttons) {
   modal(title, area);
   row.querySelector(".primary")?.focus();
 }
-const chipName = () =>
-  flow.chips?.length
-    ? chipsOf().find((c) => c.id === currentChipId())?.name || "this chip"
-    : "the board";
+const chipName = () => "the board";
 // kind: "sim" (PC simulation) or "board" (the real board runs the flow).
 function beforeRun(kind, go) {
   if (kind === "sim") {

@@ -225,12 +225,12 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <div class="screen" role="img" aria-label="Layout of the Microflow editor">
     <div class="s-rail">⌘<br>▤<br>⌁<br>⧗<br>⇄<br>🧰<br>⚙<br><small>MF</small></div>
     <div class="s-top"><b>Header</b>Serial badge: which USB port is connected, ✕ Disconnect</div>
-    <div class="s-tool"><b>Toolbar</b>Flow name · New · Import · Export · Save · Open · History · ⇄ Link · Tests · 🧪 Test window · Delete selected · ✓ Compile · ↥ Upload to board</div>
+    <div class="s-tool"><b>Toolbar</b>Flow name · New · Import · Export · Save · Open · History · Tests · 🧪 Test window · Delete selected · ✓ Compile · ↥ Upload to board</div>
     <div class="s-pal"><b>Palette</b>PARTS · NODES<br>EXAMPLES · PRODUCTS<br><br>Search box (press <kbd>/</kbd>)</div>
     <div><b>Peripheral devices</b>The board and what is wired to it: LEDs, buttons, sensors, displays, SD card</div>
-    <div><b>CPU program</b>The flow: nodes and wires. CHIPS row and flow tabs on top</div>
+    <div><b>CPU program</b>The flow: nodes and wires. Flow tabs on top</div>
     <div class="s-right"><b>Right panel</b>Device · Node · Console · Ask AI<br><br>Hide or show: <kbd>Ctrl</kbd>+<kbd>.</kbd></div>
-    <div class="s-bottom"><b>Bottom bar</b>▶ Simulate · ▶ Start real · ■ Stop · ⬒ Split</div>
+    <div class="s-bottom"><b>Bottom bar</b>▶ Simulate · ▶ Start real · ■ Stop · ⟲ Reboot · 🧪 Test board</div>
   </div>
   <p class="legend">Left rail: Flow editor, Saved flows, Devices, Builds &amp; uploads, MQTT broker board, 🎛 Control panels, 🩺 Board Doctor, Remote Installer and Settings. The badge at the bottom is your account (G for a guest).</p>
   <figure><a href="img/editor.jpg"><img src="img/editor.jpg" alt="The editor with an empty flow: palette (left), Peripheral devices, CPU program and the Device panel (right)." loading="lazy" width="1600" height="900" /></a><figcaption>The editor with an empty flow: palette (left), Peripheral devices, CPU program and the Device panel (right).</figcaption></figure>
@@ -282,6 +282,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li>Press <b>✦ AI</b> in the toolbar. The assistant opens in a window of its own; allow pop-ups if the browser blocks it.</li>
     <li>Under <b>⚙</b>, choose the AI company (Claude, ChatGPT or Gemini) and enter your own API key. The company bills your account.</li>
     <li>Type what to build or change. The AI edits the flow on screen; <b>Undo</b> takes the whole change back.</li>
+    <li>The AI then simulates the flow, tests it and repairs what fails by itself, up to 4 rounds. <b>🧪 Test &amp; fix</b> does this for the flow on screen; <b>🔌 Test the board</b> uses the results of the real chip. <b>■ Stop</b> ends it.</li>
   </ol>
   <div class="note">Your key goes straight from the window to the AI company, not to Microflow's server. Without <b>Remember on this computer</b> it is forgotten when the window closes. The flow itself is sent to the AI company, with passwords and keys left out. The AI never uploads to a board: check the flow, then upload it yourself.</div>
   <h3>Editing</h3>
@@ -292,15 +293,19 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li><b>Delete:</b> <b>Delete selected</b> or the <kbd>Delete</kbd> key. <b>Clear</b> empties the open tab.</li>
     <li><b>New</b> clears the parts and nodes; the board and Device settings stay. It asks first if there are unsaved changes.</li>
   </ul>
-  <h3>Tabs, chips and links</h3>
+  <h3>Tabs, and two boards</h3>
   <ul>
     <li><b>Flow tabs</b> (+ at the end of the tabs) split one program over several pages. Connect them with <b>Link out</b> / <b>Link in</b> nodes of the same name.</li>
-    <li><b>Chips:</b> <b>+ Add chip</b> adds another board to the project, up to 8. Each chip has its own board, Device ID and port. Chips talk through <b>Radio in / out</b>; <b>⇄ Link</b> shows every Radio in and out in one table and connects them.</li>
-    <li><b>⬒ Split</b> shows two screens, one above the other, to work on two chips at once.</li>
+    <li><b>One project is one chip.</b> All its tabs run on the board in the Device panel. A second board is a project of its own; they talk through <b>Radio in / out</b> with the same topic.</li>
+    <li><b>🧪 Test board</b> (bottom bar) tries one board or two. It reads which program each board on USB runs, opens that project by itself and shows its number in large letters (#76A, #76B). The browser asks once for each new board: <b>🔌 Choose a board</b>. Two boards show side by side, each with its own connection, COM port, upload, terminal and <b>⟲ Reboot</b>. <b>▶ Simulate</b> runs them without a board; <b>◀ Back to editing</b> returns to your project.</li>
+    <li><b>🧪 Auto test</b> (in 🧪 Test board, and in <b>↥ Upload &amp; 🧪 Test</b>) tries every command, message, input, output and timer by itself and shows ✓ or ✗ with the reason. On a real board, pins are worked only in Serial I/O mode (the jumper).</li>
+    <li>Before it tests a real board, Microflow reads <b>which program the board runs</b> (for example #76A) and compares it with the flow on screen. On the Freenove ESP32-S3 with the jumper on, it also looks for <b>dead or joined pins</b>. Both need a Debug build uploaded with this version.</li>
+    <li><b>☑ With Simulate</b> (beside <b>↥ Upload</b>): the program runs on the chip, but all its pins are worked from the PC, so everything can be tested without wiring or a jumper. Upload once more <b>without</b> it for the finished program on its real pins.</li>
+    <li>A project saved earlier with several chips opens as one project per chip; the old one is kept.</li>
   </ul>
   <h3>Limits and rules</h3>
   <ul>
-    <li>Per chip: 64 nodes, 128 connections, 16 tabs. Flows cannot loop back on themselves.</li>
+    <li>Per project: 64 nodes, 128 connections, 16 tabs. Flows cannot loop back on themselves.</li>
     <li>Analog values cannot go straight into Logic or Timer: put a C/C++ <i>Threshold</i> between them. On/off values going to brightness, a servo or a stepper need a <b>Map range</b> (e.g. 0–1 → 0–255). The editor tells you when.</li>
     <li>Output pins treat <code>0</code>, <code>false</code>, <code>off</code>, <code>no</code> (any capitals) as off, and anything else as on. A <b>relay</b> is stricter: it needs a clear on (<code>1</code>, <code>true</code>, <code>on</code>, <code>yes</code>) or off, and any other text leaves it as it is.</li>
   </ul>
@@ -425,10 +430,12 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li>Boxes get a yellow outline and become controls: PUSH / OFF / ON on buttons, sliders on potentiometers, typed values for sensors. <b>REAL</b> hands an input back to its pin.</li>
     <li>Outputs are real and their boxes show HIGH / LOW / PWM as the board reports them. <b>■ Stop</b> returns all inputs to the pins.</li>
     <li><b>⟲ Reboot</b> restarts the board, so its program starts from the beginning; Start real then goes on by itself. It is grey until the board is connected (↥ Upload to board → <b>🔌 Connect terminal</b>).</li>
+    <li><b>Two boards:</b> use <b>🧪 Test board</b>. Each board has its own window, COM port, terminal and <b>⟲ Reboot</b>.</li>
+    <li><b>Serial I/O mode</b> (Freenove ESP32-S3 WROOM CAM): put a jumper cap on <b>GPIO 19 and GND</b> (next to each other), upload a Debug build and press <b>⟲ Reboot</b>. The program and its WiFi, MQTT or ESP-NOW are real, but all pins are worked from the panel on screen, so nothing needs wiring. Take the jumper off and press ⟲ Reboot for the real pins. Use the socket marked UART; leave the one marked USB empty.</li>
   </ol>
   <h3>Other tools</h3>
   <ul>
-    <li><b>🧪 Test window:</b> every chip on its own USB port, with commands and test scripts across chips.</li>
+    <li><b>🧪 Test window:</b> the board on its USB port, with commands and test scripts.</li>
     <li><b>Tests:</b> MQTT test cases for the flow, run on the simulator or a real board.</li>
     <li><b>Devices</b> (rail ⌁): boards seen over MQTT, with <b>Ping</b>.</li>
   </ul>
@@ -636,7 +643,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <tr><td>59</td><td>ESP32-C3 SuperMini starter</td><td>LED on GPIO 8 (on when LOW), BOOT on GPIO 9, native USB</td></tr>
     <tr><td>60</td><td>ESP32-C6 SuperMini starter</td><td>RGB LED (WS2812) on GPIO 8 blinks green, BOOT on GPIO 9</td></tr>
     <tr><td>61</td><td>Waveshare ESP32-P4-WIFI6 starter</td><td>No LED: reports “alive · uptime” every 5 s, a terminal command tests the CPU</td></tr>
-    <tr><td>62</td><td>ESP8266 ↔ ESP32 I2C link test</td><td>Two chips talk over 3 wires, no WiFi: NodeMCU as controller, ESP32 as peripheral at address 8</td></tr>
+    <tr><td>62A · 62B</td><td>ESP8266 ↔ ESP32 I2C link test</td><td>Two chips talk over 3 wires, no WiFi: NodeMCU as controller, ESP32 as peripheral at address 8</td></tr>
     <tr><td>63–65</td><td>ESP8266 NodeMCU + 1-, 2- or 4-channel relay module <small>(PRODUCTS tab)</small></td><td>Relays on D1, D2, D5, D6, switched from the terminal or on-screen switches (<a href="#product">see above</a>)</td></tr>
     <tr><td>66</td><td>ESP8266 NodeMCU + 8-channel relay module <small>(PRODUCTS tab)</small></td><td>Relays on D0–D7 (D8 stays free: it stops the board from booting), relays powered by their own 5 V supply</td></tr>
     <tr><td>67</td><td>Freenove ESP32-S3 WROOM CAM · 4 inputs, 4 outputs, camera <small>(PRODUCTS tab)</small></td><td>Inputs on GPIO 1, 38, 39, 40 (contacts to GND; leave the SD slot empty), outputs on GPIO 14, 21, 41, 42; a page with the inputs, outputs and 📷 Take a picture: the camera takes still pictures only when asked (io snap, POST /api/snap), no video</td></tr>
@@ -644,7 +651,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <tr><td>69</td><td>BLE phone, 4 outputs (ESP32)</td><td>Four outputs switched by a <a href="#phonedevice">phone</a> over Bluetooth</td></tr>
     <tr><td>70–74</td><td>Machine panels: auto loader and unloader, reflow oven, bottle filling line, batch mixing tank, lifting platform</td><td>The machines of the <a href="#machines">machine panels</a>, for a real WiFi board</td></tr>
     <tr><td>75</td><td>FYSETC E4 3D printer board <small>(PRODUCTS tab)</small></td><td>Four motors from the terminal (<code>move x 10</code>, <code>move fan on</code>, <code>move status</code>), endstops and temperatures; the heater outputs stay off</td></tr>
-    <tr><td>76</td><td>Two Freenove ESP32-S3 boards · terminal chat over MQTT</td><td>Two boards, nothing to wire: type <code>say hello</code>, <code>led red</code> or <code>ping</code> in the terminal of one board, and the other one answers</td></tr>
+    <tr><td>76A · 76B</td><td>Two Freenove ESP32-S3 boards · terminal chat over MQTT</td><td>Two boards, nothing to wire: type <code>say hello</code>, <code>led red</code> or <code>ping</code> in the terminal of one board, and the other one answers</td></tr>
   </table></div>
   <p>Every node also has a <b>❓ Help example</b> at the bottom of its properties: a small flow you can simulate, then <b>⧉ Copy into my flow</b> or <b>✕ Back to my flow</b>.</p>
 </section>

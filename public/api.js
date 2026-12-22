@@ -1,6 +1,8 @@
 async function api(url, body, method, fetcher = fetch) {
   const path = "/api/" + url;
   const verb = method || (body ? "POST" : "GET");
+  // A window of a pair names its board: two may be simulated at once (pair.js).
+  if (typeof PANE !== "undefined" && PANE && body && url.startsWith("runtime/")) body = { ...body, chip: PANE };
   // A guest's flows and settings are kept in this browser (guest.js).
   if (typeof guestApi === "function" && !url.startsWith("auth/") && (await isGuest())) {
     const local = await guestApi(url, body, verb);

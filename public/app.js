@@ -27,37 +27,21 @@ let alsoSelected = new Set(),
 // nodes without a known tab) everything is on the first tab. Nodes on different
 // tabs connect through Link out / Link in nodes with the same link name.
 let currentTab = null;
-const MAX_TABS = 16; // per chip
-// ── Chips: several boards in one project (multi-chip development) ──
-// flow.chips = [{ id, name, board, deviceId, serialPort }] and tab.chip = the chip a
-// flow tab belongs to. Each chip is compiled, uploaded and simulated on its own,
-// from its own tabs; chips talk through Radio in / out nodes. Without flow.chips
-// there is one chip, set up in the Device panel as before.
-let currentChip = null;
-// While every chip is simulated at once: [{ id, name, deviceId }] (lib/simgroup.js).
-let simChips = null;
+const MAX_TABS = 16;
+// ── One project = one chip ──
+// The board is the one in the Device panel; all tabs run on it. Two boards are two
+// projects: they meet only in Simulate / Start real, each in a window of its own
+// (pair.js, pair.html). In such a window PANE (onechip.js) is "A" or "B".
+const chipsOf = () => [{ id: PANE || "c1", name: PANE ? `Board ${PANE}` : "Board", board: $("board").value }];
+const currentChipId = () => PANE || "c1";
+const chipFlow = () => flow;
 // Node id → the last value it handled while simulating (shown on its box).
 const nodeValues = new Map();
-// True while splitview.js draws the other screen's chip (the Device panel stays
-// on the edited chip).
-let splitDrawing = false;
-const MAX_CHIPS = 8;
 const allTabs = () =>
   flow.tabs?.length ? flow.tabs : [{ id: "t1", name: "Flow 1" }];
-const chipsOf = () =>
-  flow.chips?.length ? flow.chips : [{ id: "c1", name: "Chip 1" }];
-const chipOfTab = (t) =>
-  chipsOf().some((c) => c.id === t?.chip) ? t.chip : chipsOf()[0].id;
-const currentChipId = () =>
-  chipsOf().some((c) => c.id === currentChip) ? currentChip : chipsOf()[0].id;
-// The flow tabs of the chip on screen.
-const tabsOf = (chip = currentChipId()) => {
-  const list = allTabs().filter((t) => chipOfTab(t) === chip);
-  return list.length ? list : allTabs().slice(0, 1);
-};
+const tabsOf = () => allTabs();
 const tabOf = (n) =>
   allTabs().some((t) => t.id === n.tab) ? n.tab : allTabs()[0].id;
-const chipOfNode = (n) => chipOfTab(allTabs().find((t) => t.id === tabOf(n)));
 const onTab = (n) => tabOf(n) === currentTab;
 const tabName = (id) => allTabs().find((t) => t.id === id)?.name;
 const newNodeId = () =>
@@ -443,8 +427,7 @@ const linkPeers = (n) =>
   flow.nodes.filter(
     (m) =>
       m.type === (n.type === "link-in" ? "link-out" : "link-in") &&
-      m.config.link === n.config.link &&
-      chipOfNode(m) === chipOfNode(n), // links stay on one chip
+      m.config.link === n.config.link,
   );
 function showTab(id) {
   currentTab = id;
@@ -465,7 +448,7 @@ function addTab(name, nodes = [], edges = []) {
   const id = "t" + crypto.randomUUID().slice(0, 8);
   flow.tabs = [
     ...allTabs(),
-    { id, name, ...(flow.chips?.length ? { chip: currentChipId() } : {}) },
+    { id, name },
   ];
   for (const n of nodes) n.tab = id;
   flow.nodes.push(...nodes);
@@ -477,7 +460,7 @@ function addTab(name, nodes = [], edges = []) {
 function addFlowAsTab(other) {
   if (chipFlow().nodes.length + other.nodes.length > 64)
     throw Error(
-      `A chip holds at most 64 nodes: this one has ${chipFlow().nodes.length}, “${other.name}” has ${other.nodes.length}.`,
+      `A project holds at most 64 nodes: this one has ${chipFlow().nodes.length}, “${other.name}” has ${other.nodes.length}.`,
     );
   const ids = new Map(other.nodes.map((n) => [n.id, newNodeId()]));
   const taken = takenNames();
@@ -566,233 +549,15 @@ function renderTabs() {
   add.onclick = attempt(() => addTab());
   bar.append(add);
 }
-// The part of the project that runs on the chip on screen: its tabs, their nodes and
-// the connections between them. Compile, upload, checks and the simulator use this.
-function chipFlow(id = currentChipId()) {
-  if (!flow.chips?.length) return flow;
-  const tabs = tabsOf(id);
-  const ids = new Set(tabs.map((t) => t.id));
-  const nodes = flow.nodes.filter((n) => ids.has(tabOf(n)));
-  const inChip = new Set(nodes.map((n) => n.id));
-  const { chips, ...rest } = flow;
-  const chip = chipsOf().find((c) => c.id === id);
-  // This chip's peripheral parts (its pin nodes read and write them).
-  const parts = (flow.parts || []).filter((p) => (p.chip || chipsOf()[0].id) === id);
-  delete rest.parts;
-  return {
-    ...rest,
-    ...(parts.length ? { parts } : {}),
-    name: `${flow.name} · ${chip?.name || "chip"}`,
-    tabs,
-    nodes,
-    edges: flow.edges.filter((e) => inChip.has(e.from) && inChip.has(e.to)),
-  };
-}
-// Which flow and chip the Device panel shows; its edits are stored in that chip.
-let settingsChip = null;
-const flowKey = () => flow.id ?? "new";
-function storeChipSettings() {
-  if (!flow.chips?.length || !settingsChip) return;
-  if (settingsChip.key !== flowKey() || settingsChip.chip !== currentChipId())
-    return;
-  const c = flow.chips.find((x) => x.id === settingsChip.chip);
-  if (!c) return;
-  const now = {
-    board: $("board").value,
-    deviceId: $("deviceId").value.trim(),
-    serialPort: $("serialPort").value.trim(),
-  };
-  if (Object.entries(now).some(([k, v]) => (c[k] || "") !== v)) {
-    Object.assign(c, now);
-    dirty = true;
-    $("saveState").textContent = "Unsaved changes";
-  }
-}
-function loadChipSettings(c) {
-  if (c.board && boards.some((b) => b.id === c.board))
-    $("board").value = c.board;
-  $("deviceId").value = c.deviceId || "";
-  $("serialPort").value = c.serialPort || "";
-  currentBoard = $("board").value;
-  showBoard();
-  saveSettings();
-}
-// Keeps the chip on screen valid when the project changes (opened, saved, imported).
-function syncChip() {
-  if (!chipsOf().some((c) => c.id === currentChip)) {
-    currentChip = chipsOf()[0].id;
-    currentTab = null;
-    settingsChip = { key: flowKey(), chip: currentChip };
-    if (flow.chips?.length) loadChipSettings(flow.chips[0]);
-  } else if (!splitDrawing) settingsChip = { key: flowKey(), chip: currentChip };
-  const chip = chipsOf().find((c) => c.id === currentChip);
-  $("chipLabel").textContent = flow.chips?.length ? ` · ${chip.name}` : "";
-}
-function showChip(id) {
-  storeChipSettings();
-  currentChip = id;
-  currentTab = tabsOf()[0].id;
-  settingsChip = { key: flowKey(), chip: id };
-  const chip = flow.chips?.find((c) => c.id === id);
-  if (chip) loadChipSettings(chip);
-  selected = selectedLink = pending = null;
-  render();
-  if (!$("nodePanel").hidden) showNode();
-  if (simChips)
-    // Every chip runs: show the pins and LCD of the chip now on screen.
-    api("runtime/status?chip=" + encodeURIComponent(id))
-      .then((s) => simChips && showSimPins(s.pins, s.lcd))
-      .catch(() => {});
-  else if (simPins) showSimPins(simPins);
-}
 const shortBoard = (id) => {
   const b = boards.find((x) => x.id === id);
   return b ? b.look?.name || b.label.replace(/^[^·]*·\s*/, "") : "";
 };
-function nextChipNumber(names) {
-  const used = names.map((n) => Number(/^\s*Chip\s*(\d+)/i.exec(n)?.[1] || 0));
-  return Math.max(names.length, ...used) + 1;
-}
-// Adds a chip with one empty flow tab and switches to it. The first time, the
-// project's existing tabs become Chip 1, with the Device panel's settings.
-function addChip() {
-  if (flow.chips?.length >= MAX_CHIPS)
-    throw Error(`A project has at most ${MAX_CHIPS} chips.`);
-  const newId = (p) => p + crypto.randomUUID().slice(0, 8);
-  if (!flow.chips?.length) {
-    const first = {
-      id: newId("c"),
-      name: "Chip 1",
-      board: $("board").value,
-      deviceId: $("deviceId").value.trim(),
-      serialPort: $("serialPort").value.trim(),
-    };
-    flow.chips = [first];
-    flow.tabs = allTabs().map((t) => ({ ...t, chip: first.id }));
-    for (const n of flow.nodes) if (!n.tab) n.tab = flow.tabs[0].id;
-    currentChip = first.id;
-    settingsChip = { key: flowKey(), chip: first.id };
-    syncSerialLink(true); // its serial connection stays with it (seriallink.js)
-  }
-  storeChipSettings();
-  // The next number after the highest "Chip <n>…" (renamed ones too, e.g.
-  // "Chip 2 sensor"), and never below the number of chips: Chip 2 exists → Chip 3.
-  const k = nextChipNumber(flow.chips.map((c) => c.name));
-  const chip = {
-    id: newId("c"),
-    name: `Chip ${k}`,
-    board: $("board").value,
-    deviceId: "",
-    serialPort: "",
-  };
-  flow.chips.push(chip);
-  flow.tabs = [...allTabs(), { id: newId("t"), name: "Flow 1", chip: chip.id }];
-  changed();
-  showChip(chip.id);
-  toast(
-    `${chip.name} added: choose its board in the Device panel. Chips talk to each other through Radio in / out nodes.`,
-  );
-}
-function deleteChip(c) {
-  const tabs = new Set(
-    allTabs()
-      .filter((t) => chipOfTab(t) === c.id)
-      .map((t) => t.id),
-  );
-  const ids = new Set(
-    flow.nodes.filter((n) => tabs.has(tabOf(n))).map((n) => n.id),
-  );
-  if (
-    !confirm(
-      `Delete chip “${c.name}”${ids.size ? ` and its ${ids.size} node${ids.size > 1 ? "s" : ""}` : ""}?`,
-    )
-  )
-    return;
-  remember(`delete chip ${c.name}`);
-  serialLinks.get(c.id)?.disconnect().catch(() => {}); // its board's port
-  flow.chips = flow.chips.filter((x) => x.id !== c.id);
-  flow.tabs = allTabs().filter((t) => !tabs.has(t.id));
-  flow.nodes = flow.nodes.filter((n) => !ids.has(n.id));
-  flow.edges = flow.edges.filter((e) => !ids.has(e.from) && !ids.has(e.to));
-  changed();
-  showChip(flow.chips[0].id);
-}
-function renameChip(c, button) {
-  const input = el("input", "tab-rename");
-  input.value = c.name;
-  input.maxLength = 40;
-  input.setAttribute("aria-label", "Chip name");
-  button.replaceWith(input);
-  input.focus();
-  input.select();
-  let done = false;
-  const finish = (save) => {
-    if (done) return;
-    done = true;
-    const name = input.value.trim();
-    if (save && name && name !== c.name) {
-      c.name = name;
-      changed();
-    }
-    render();
-  };
-  input.onkeydown = (event) => {
-    if (event.key === "Enter") finish(true);
-    else if (event.key === "Escape") finish(false);
-  };
-  input.onblur = () => finish(true);
-}
-// The chip layer: one tab per chip, behind the flow tabs.
-function renderChips() {
-  setTimeout(serialBadge); // the chip name in the top bar
-  syncSerialLinkSoon(); // seriallink.js: the connection of the chip on screen
-  const bar = $("chipTabs");
-  bar.replaceChildren(el("span", "chip-bar-title", "CHIPS"));
-  const chips = chipsOf();
-  for (const c of chips) {
-    const active = c.id === currentChipId();
-    const b = el("button", "chip-tab" + (active ? " selected" : ""));
-    b.setAttribute("role", "tab");
-    b.setAttribute("aria-selected", String(active));
-    // The Device panel's board for the chip it edits; the chip's own otherwise.
-    const board = flow.chips?.length
-      ? active && c.id === settingsChip?.chip && !splitDrawing
-        ? $("board").value
-        : c.board
-      : $("board").value;
-    const tabs = new Set(
-      allTabs()
-        .filter((t) => chipOfTab(t) === c.id)
-        .map((t) => t.id),
-    );
-    const count = flow.nodes.filter((n) => tabs.has(tabOf(n))).length;
-    b.title = flow.chips?.length
-      ? `${c.name}: ${shortBoard(board)}${c.deviceId ? ` · ${c.deviceId}` : ""}. Double-click to rename.`
-      : "The project's only chip. Add a chip (+) for multi-chip development.";
-    b.append(
-      el("span", "chip-icon", "▣"),
-      el("span", "", c.name),
-      el("span", "chip-board", shortBoard(board)),
-      el("span", "tab-count", String(count)),
-    );
-    if (active && flow.chips?.length > 1) {
-      const close = el("span", "tab-close", "×");
-      close.title = "Delete this chip and its flows";
-      close.onclick = (event) => {
-        event.stopPropagation();
-        deleteChip(c);
-      };
-      b.append(close);
-    }
-    b.onclick = () => active || showChip(c.id);
-    if (flow.chips?.length) b.ondblclick = () => renameChip(c, b);
-    bar.append(b);
-  }
-  const add = el("button", "chip-tab add", "+ Add chip");
-  add.title =
-    "Add a chip (board) to this project: it gets its own flows, board and Device ID";
-  add.onclick = attempt(() => addChip());
-  bar.append(add);
+// The top bar and the connection follow the board on screen (seriallink.js).
+function boardChanged() {
+  setTimeout(serialBadge);
+  syncSerialLinkSoon();
+  ioPanelBuild(); // iopanel.js: what the flow uses
 }
 // The server (npm start) must run the code that is on disk: after an update it keeps
 // the old code until restarted, and would build old firmware. A server without
@@ -938,9 +703,8 @@ function render() {
   const lang = languageOf();
   $("languageBadge").textContent = LANGUAGES[lang].label;
   $("languageBadge").className = "language-badge " + lang;
-  syncChip();
   if (!tabsOf().some((t) => t.id === currentTab)) currentTab = tabsOf()[0].id;
-  renderChips();
+  boardChanged();
   renderTabs();
   document.title = `${flow.name} · Microflow`;
   const tabCount = tabsOf().length;
@@ -1211,15 +975,9 @@ function render() {
   // or no longer selected.
   if (nodePopup && (selected !== nodePopup.id || !flow.nodes.some((m) => m.id === nodePopup.id)))
     closeNodePopup();
-  // The peripheral devices pane and an open board drawing follow the chip being
-  // edited. Not while split view draws its other screen (drawView renders that
-  // chip for a moment): the pane would then show the other chip, and a part added
-  // to the chip being edited seemed not to appear.
-  if (!splitDrawing) {
-    if (typeof renderPeripherals === "function") renderPeripherals(); // peripherals.js
-    if (typeof refreshBoardView === "function") refreshBoardView(); // boardview.js
-  }
-  if (typeof renderSplit === "function") renderSplit(); // lower screen (splitview.js)
+  // The peripheral devices pane and an open board drawing follow the flow.
+  if (typeof renderPeripherals === "function") renderPeripherals(); // peripherals.js
+  if (typeof refreshBoardView === "function") refreshBoardView(); // boardview.js
 }
 // ── Camera pictures: saved as PNG files on this PC, shown in a floating window ──
 const stills = new Map(); // node id → { name, width, height, shot, bytes, folder, at }
@@ -2142,10 +1900,8 @@ const UPLOAD_KINDS = new Set(["build", "verify", "ota", "progress"]);
 let consoleChannel = "sim";
 function consoleMode(mode) {
   if (mode !== "all") consoleChannel = mode;
-  for (const box of [$("log"), $("log2")]) {
-    box.dataset.mode = mode;
-    box.scrollTop = box.scrollHeight;
-  }
+  $("log").dataset.mode = mode;
+  $("log").scrollTop = $("log").scrollHeight;
   for (const b of document.querySelectorAll(".console-modes button"))
     b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
 }
@@ -2429,7 +2185,7 @@ function fillNodeProps(area, popup = false) {
           if (m.type === other && m.config.topic && !seen.has(m.config.topic))
             seen.set(
               m.config.topic,
-              `${other === "mqtt-out" ? "sent by" : "heard by"} ${chipsOf().find((c) => c.id === chipOfNode(m))?.name || "this chip"} · ${m.name}`,
+              `${other === "mqtt-out" ? "sent by" : "heard by"} ${m.name}`,
             );
         if (seen.size) {
           const list = el("datalist");
@@ -2865,6 +2621,7 @@ const settings = () => ({
   otaVia: $("otaVia").value, // "mqtt" (through the broker) or "lan" (over WiFi, same network)
   emulate: $("emulate").checked,
   usbTest: $("usbTest").checked,
+  serialIo: simulateOn(), // "With Simulate" beside ↥ Upload (iopanel.js)
   network: $("netOn").checked,
   mqtt: $("mqttOn").checked,
   link: $("lanLink").value,
@@ -2962,7 +2719,7 @@ const REMEMBER = [
   "lanHost", // the board's LAN address for Connect LAN
 ];
 function saveSettings() {
-  storeChipSettings(); // the chip on screen keeps its board, Device ID and port
+  if (PANE) return; // a window of a pair only reads the settings (pair.js)
   try {
     const data = Object.fromEntries(REMEMBER.map((id) => [id, $(id).value]));
     data.telemetry = $("telemetry").checked;
@@ -3038,10 +2795,12 @@ function boardCheck() {
   checkTimer = setTimeout(async () => {
     const box = $("boardCheck");
     try {
-      const { errors, warnings } = await api("analyze", {
+      const { errors, warnings, prog } = await api("analyze", {
         flow: chipFlow(),
         board: $("board").value,
       });
+      progWanted = prog || null; // the board's program is compared with it (iopanel.js)
+      ioModeShow();
       box.replaceChildren(
         ...errors.map((m) => el("div", "check-error", "✗ " + m)),
         ...warnings.map((m) => el("div", "check-warning", "! " + m)),
@@ -3069,7 +2828,6 @@ function setConsolePaused(paused) {
   $("pauseLog").setAttribute("aria-pressed", String(paused));
 }
 function log(event) {
-  if (typeof splitEvent === "function") splitEvent(event); // lower screen
   if (typeof speechEvent === "function") speechEvent(event); // Speak (speech.js)
   if (typeof servoEvent === "function") servoEvent(event); // servo arms (servoview.js)
   if (typeof statusEvent === "function") statusEvent(event); // Status display (statusview.js)
@@ -3088,6 +2846,7 @@ function log(event) {
     // output of a box with several (Counter, `port`) leaves its count shown.
     if (event.payload !== undefined && event.port === undefined) {
       nodeValues.set(event.message, String(event.payload).slice(0, 60));
+      ioValue(event.message, event.payload); // iopanel.js
       const v = document.querySelector(
         `#node-${CSS.escape(event.message)} .node-value`,
       );
@@ -3114,14 +2873,9 @@ function log(event) {
       for (const box of document.querySelectorAll(".timer-ind"))
         showTimerState(box, "idle");
     }
-    if (event.message === "Runtime stopped") {
-      simChips = null;
-      showSimPins(null);
-    }
+    if (event.message === "Runtime stopped") showSimPins(null);
   }
-  // Multi-chip simulation: pins and the LCD strip show the chip on screen.
-  const otherChip = event.chip && event.chip !== currentChipId();
-  if (event.kind === "gpio" && !otherChip) updateSimPin(event.pin, event.value);
+  if (event.kind === "gpio") updateSimPin(event.pin, event.value);
   // Camera pictures: from the simulator ("camera") or a board's debug build.
   if (
     (event.kind === "camera" || event.kind === "debug") &&
@@ -3160,7 +2914,7 @@ function log(event) {
     flow.nodes.some((n) => n.id === event.node && n.type === "test-screen")
   )
     screenEvent(event.node, event.payload);
-  if (event.kind === "display" && !otherChip) updateSimLcd(event);
+  if (event.kind === "display") updateSimLcd(event);
   if (event.kind === "device") {
     devicesChanged();
     refreshDeviceIps();
@@ -3169,8 +2923,11 @@ function log(event) {
   if (event.step) activeVerify?.update(event.index, event.step);
   // Compile / upload progress: the bar at the top, and the upload window's bar.
   if (event.kind === "progress") {
+    if (stopJob?.usb && event.action === "upload" && event.stage === "upload" && stopJob.phase === "before") stopJob.set("write"); // stopupload.js
     buildBar(event);
     otaView?.update(event.pct);
+    // A browser upload goes on after its compile: its next step shows at once (webflash.js).
+    if (event.done && event.ok && event.action === "compile" && typeof uploadCompiled === "function") uploadCompiled();
   }
   // Incoming serial text: status replies (MF:{…}) go to the chip status card, the
   // rest to the console. Runs while paused too, so the card keeps updating.
@@ -3231,12 +2988,21 @@ function appendLogRow(event) {
         (event.payload !== undefined ? " · " + event.payload : ""),
     ),
   );
-  // The chip it is about: named by the simulator, else the chip being edited.
-  row.dataset.chip = event.chip || currentChipId();
-  placeLogRow(row); // upper or lower monitor (consolesplit.js)
+  const box = $("log");
+  const follow = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+  box.append(row);
+  while (box.querySelectorAll(".log-row").length > LOG_KEEP) box.querySelector(".log-row").remove();
+  if (follow) box.scrollTop = box.scrollHeight;
 }
+const LOG_KEEP = 300; // rows in the console
 const serverEvents = new EventSource("/api/events");
-serverEvents.onmessage = (e) => log(JSON.parse(e.data));
+serverEvents.onmessage = (e) => {
+  const event = JSON.parse(e.data);
+  if (PANE && !paneHears(event)) return; // about the other board (onechip.js)
+  if (autoHears(event)) return; // 🧪 Auto test: about the partner's board (autorun.js)
+  if (PANE) window.paneEvent?.(event);
+  log(event);
+};
 // Reconnected (the server restarted, or the PC slept): the "Serial disconnected" it
 // sent meanwhile was missed, so ask for the port's state again.
 let eventsOpened = false;
@@ -4340,11 +4106,11 @@ function showBoard() {
     usbOnly
       ? `${b.label} updates over USB only (no remote update).`
       : "";
-  storeChipSettings(); // the chip on screen keeps the board just chosen
-  renderChips(); // its tab names the board
+  boardChanged();
   updatePalette();
   baudControls();
   boardCheck();
+  if (typeof boardMatchShow === "function") boardMatchShow(); // boardmatch.js: does it match the flow?
 }
 // Before switching to another device, offers to save unsaved flow edits.
 // Returns false (stay on the current device) if the user cancels or saving fails.
@@ -4359,7 +4125,9 @@ async function saveBeforeDeviceChange(target) {
   )
     return true;
   try {
+    const made = { ...boardMade };
     await saveFlow();
+    boardMade = made; // still made for the board before: the warning is for that (boardmatch.js)
     toast("Flow saved");
     return true;
   } catch (e) {
@@ -4375,6 +4143,7 @@ $("board").onchange = async () => {
     return;
   }
   currentBoard = $("board").value;
+  boardMatchChosen(); // boardmatch.js
   showBoard();
   boardLan();
   saveSettings();
@@ -4427,6 +4196,7 @@ $("flowName").oninput = () => {
 };
 // Each browser tab edits one flow; its URL names it (?flow=<id>, or ?new for a blank flow).
 function showFlowInUrl() {
+  if (PANE) return; // a window of a pair keeps its own address
   history.replaceState(
     null,
     "",
@@ -4438,10 +4208,9 @@ async function saveFlow() {
     throw Error(
       "This is a help example: click ✕ Back to my flow first (or ⧉ Copy into my flow).",
     );
-  // A one-chip flow remembers its board, so it opens with it next time
-  // (a multi-chip project keeps one per chip).
-  if (!flow.chips?.length) flow.board = $("board").value;
-  else delete flow.board;
+  // The project remembers its board and Device ID, so it opens with them next time.
+  flow.board = $("board").value;
+  flow.deviceId = $("deviceId").value.trim();
   // It remembers "Use MQTT" too, when unticked.
   if ($("mqttOn").checked) delete flow.mqtt;
   else flow.mqtt = false;
@@ -4449,6 +4218,7 @@ async function saveFlow() {
   undoSettle();
   flow = await api("flows", flow);
   undoRebase(); // saved: the same flow, so its undo steps stay
+  boardMatchSettled(); // saved for this Device (boardmatch.js)
   // A shared example (or someone else's flow) is saved as a copy of your own.
   if (before && flow.id !== before) saveCopyNote = true;
   showFlowInUrl();
@@ -4463,9 +4233,16 @@ $("save").onclick = attempt(async () => {
   saveCopyNote = false;
 });
 // Loads a saved flow onto the canvas; false if the user keeps unsaved edits.
-async function loadFlow(id) {
+async function loadFlow(id, kind = "") {
   if (dirty && !confirm("Discard unsaved changes?")) return false;
-  flow = await api("flows/" + encodeURIComponent(id));
+  const doc = await api("flows/" + encodeURIComponent(id));
+  // A project from before, with several chips: one project each now (pair.js).
+  if (doc.chips?.length) {
+    dirty = false;
+    return loadFlow(await splitSaved(doc, kind === "example"), kind);
+  }
+  const left = !PANE && flow.id && flow.id !== doc.id && !$("upload").disabled ? await boardLeft(flow.name) : ""; // seriallink.js
+  flow = doc;
   currentTab = null;
   showFlowInUrl();
   $("flowName").value = flow.name;
@@ -4474,22 +4251,30 @@ async function loadFlow(id) {
   pending = null;
   dirty = false;
   $("saveState").textContent = (await isGuest()) ? "Saved in this browser" : "Saved to SQLite";
-  await openedFlow();
+  await openedFlow(kind);
+  boardCheck(); // also what the program on the board is compared with
+  if (left) boardNote = boardNote ? `${boardNote} ${left}` : left;
   if (boardNote) toast(boardNote);
   updateTestsButton();
   return true;
 }
-// After a flow is opened (saved flow, example, import): the chip tabs, the Device
-// panel and Properties follow it. A multi-chip project shows its first chip with that
-// chip's board, Device ID and port; a flow saved with its board gets that board;
-// otherwise (examples, older flows) the board is kept if the flow fits it, else the
-// first board the flow fits is chosen (pins and features checked as for upload).
-async function openedFlow() {
+// After a flow is opened (saved flow, example, import) the Device panel and Properties
+// follow it. A flow saved with its board gets that board; otherwise (examples, older
+// flows) the board is kept if the flow fits it, else the first board the flow fits is
+// chosen (pins and features checked as for upload).
+// Is the Device ID in the Device panel one that came with a flow? (Kept with the settings.)
+const DEVICE_ID_FROM_FLOW = "microflow.deviceIdFromFlow";
+async function openedFlow(kind = "") {
+  const boardBefore = $("board").value;
   undoClear(); // undo works within one flow
-  currentChip = null; // syncChip() (in render) shows the first chip and its settings
-  settingsChip = null;
+  // Its own Device ID; one that came with the flow before does not stay for this one.
+  if (flow.deviceId !== undefined || localStorage.getItem(DEVICE_ID_FROM_FLOW)) {
+    $("deviceId").value = flow.deviceId || "";
+    if (!PANE) localStorage.setItem(DEVICE_ID_FROM_FLOW, flow.deviceId ? "1" : "");
+    saveSettings();
+  }
   boardNote = "";
-  if (!flow.chips?.length) {
+  {
     const want = boards.some((b) => b.id === flow.board) ? flow.board : "";
     // The same board with another memory module (Freenove N8R8 / N16R8) stays chosen.
     const kin = (id) => boards.find((b) => b.id === id)?.variantOf || id;
@@ -4532,6 +4317,7 @@ async function openedFlow() {
     el("p", "muted", "Select a node on the canvas to configure it."),
   );
   render();
+  boardMatchOpened(boardBefore, kind); // warns when the Device and the flow differ (boardmatch.js)
   undoClear(); // the names and settings filled in on opening are not edits
 }
 // After the board changed: a board with Ethernet on it (Waveshare ESP32-S3-ETH) uses the
@@ -4554,12 +4340,7 @@ function setBoard(id) {
   showBoard();
   boardLan();
   saveSettings();
-  if (simChips)
-    // Every chip runs: show the pins and LCD of the chip now on screen.
-    api("runtime/status?chip=" + encodeURIComponent(id))
-      .then((s) => simChips && showSimPins(s.pins, s.lcd))
-      .catch(() => {});
-  else if (simPins) showSimPins(simPins);
+  if (simPins) showSimPins(simPins);
 }
 // The board on screen if the flow has no pin or feature errors there, else the first
 // board without errors; returns a note when it switched, "" when it kept the board.
@@ -4616,6 +4397,7 @@ function matchBoardToFlow() {
     .join(" and ")}.`;
 }
 function resetDeletedFlow() {
+  if (!PANE && flow.id && !$("upload").disabled) boardLeft(flow.name).then((left) => left && toast(left)); // seriallink.js
   flow = {
     name: "Untitled flow",
     language: appSettings.language,
@@ -4633,6 +4415,7 @@ function resetDeletedFlow() {
   $("saveState").textContent = "New flow";
   $("properties").replaceChildren(el("p", "muted", "Select a node to edit."));
   panel(false);
+  boardMatchSettled(true); // an empty flow fits every board (boardmatch.js)
   render();
   undoClear();
 }
@@ -4795,7 +4578,7 @@ function pasteNodes(data = storedClipboard(), at = null) {
   const limit = 64;
   if (chipFlow().nodes.length + data.nodes.length > limit)
     return toast(
-      `A chip holds at most ${limit} nodes: this one has ${chipFlow().nodes.length}.`,
+      `A project holds at most ${limit} nodes: this one has ${chipFlow().nodes.length}.`,
     );
   const known = new Set(Object.keys(catalog));
   const nodes = structuredClone(data.nodes).filter((m) => known.has(m.type));
@@ -5251,40 +5034,19 @@ $("simulate").onclick = attempt(async () => {
   await stopEmulation();
   $("runtimeMode").value = "host";
   webUrlsChanged();
-  // Several chips: all of them run at once on the built-in MQTT (no broker, no
-  // upload), so Radio out on one chip reaches Radio in on another.
-  storeChipSettings();
-  const many = (flow.chips?.length || 0) > 1;
-  const status = await api(
-    "runtime/start",
-    many
-      ? {
-          mode: "host",
-          chip: currentChipId(),
-          chips: flow.chips.map((c) => ({
-            chip: c.id,
-            name: c.name,
-            deviceId: c.deviceId || "",
-            flow: chipFlow(c.id),
-          })),
-        }
-      : {
-          flow: chipFlow(),
-          broker: offline ? undefined : broker(),
-          mode: "host",
-          deviceId: $("deviceId").value.trim(),
-          offline,
-        },
-  );
-  simChips = status.chips || null;
+  const status = await api("runtime/start", {
+    flow: chipFlow(),
+    broker: offline ? undefined : broker(),
+    mode: "host",
+    deviceId: $("deviceId").value.trim(),
+    offline,
+  });
   setConsolePaused(false);
   resetTestDevices();
   showSimPins(status.pins, status.lcd);
   render(); // a restart may bring new GPIO inputs (PUSH / SWITCH on their boxes)
   toast(
-    many
-      ? `Simulating ${flow.chips.length} chips on this PC with built-in MQTT (${status.chips.map((c) => `${c.name}: ${c.deviceId}`).join(", ")}). Switch chips to see each one's pins.`
-      : offline
+    offline
       ? "Simulation running on this PC. Edits take effect after restarting."
       : "Simulation running on this PC with MQTT. Edits take effect after restarting.",
   );
@@ -5353,7 +5115,7 @@ $("stop").onclick = attempt(async () => {
 $("pauseLog").onclick = () => setConsolePaused(!consolePaused);
 $("clearLog").onclick = () => {
   discardPendingSerialLog();
-  clearLogs(); // consolesplit.js
+  $("log").replaceChildren();
 };
 function warningList(warnings = []) {
   const box = el("div", "board-check");
@@ -5449,12 +5211,15 @@ function buildBar(p) {
   bar.hidden = false;
   bar.classList.toggle("failed", !!(p.done && !p.ok));
   bar.classList.toggle("finished", !!(p.done && p.ok));
+  bar.classList.toggle("waiting", !!p.wait); // a step without a %
   bar.setAttribute("aria-valuenow", String(p.pct));
   bar.querySelector(".build-bar-fill").style.width = p.pct + "%";
   bar.querySelector("b").textContent =
     `${p.action === "upload" ? "Upload" : "Compile"} · ${p.label}`;
   bar.querySelector("span").textContent = p.done
     ? `${p.ok ? "100 %" : p.pct + " %"} · ${fmtTime(p.elapsed)}`
+    : p.wait
+    ? fmtTime(p.elapsed)
     : `${p.pct} % · ${fmtTime(p.elapsed)}${p.left != null ? ` · about ${fmtTime(p.left)} left` : " · estimating…"}`;
   // The Compile button counts along only while its own compile runs (it is disabled
   // then, and puts its label back itself). Other compiles, e.g. a browser upload's,
@@ -5472,12 +5237,20 @@ $("compile").onclick = attempt(async () => {
   showConsole("upload");
   $("compile").disabled = true;
   $("compile").textContent = "Compiling…";
+  const job = newStopJob(); // stopupload.js
+  const stop = stopButton(job);
+  $("compile").after(stop);
   try {
     const r = await api("compile", {
       flow: chipFlow(),
       settings: settings(),
       download: true,
+      job: job.id,
+    }).catch((e) => {
+      if (wasStopped(e)) return null;
+      throw e;
     });
+    if (!r) return toast("Compile stopped.");
     const area = el("div");
     area.append(
       el(
@@ -5505,6 +5278,8 @@ $("compile").onclick = attempt(async () => {
     }
     modal("Compile report", area);
   } finally {
+    stop.remove();
+    if (stopJob === job) stopJob = null;
     $("compile").disabled = false;
     $("compile").textContent = "✓ Compile";
   }
@@ -5602,7 +5377,10 @@ function serialBadge() {
   if (!badge) return;
   const web = $("serialTransport").value === "browser";
   const on = serialConnected();
-  if (typeof rebootButton === "function") rebootButton(); // panels.js
+  if (typeof rebootButton === "function") {
+    rebootButton(); // panels.js
+    ioModeShow(); // iopanel.js
+  }
   // Over the LAN only (Connect LAN, no USB serial): its address.
   if (!on && typeof lanConnected === "function" && lanConnected()) {
     const chips = chipsOf();
@@ -5860,7 +5638,9 @@ document.addEventListener("visibilitychange", () => {
 $("export").onclick = () => {
   const copy = structuredClone(flow);
   copy.name = $("flowName").value.trim() || copy.name;
-  if (!copy.chips?.length) copy.board = $("board").value;
+  copy.board = $("board").value;
+  copy.deviceId = $("deviceId").value.trim();
+  delete copy.partner; // the other board's project is on this PC only
   if (!$("mqttOn").checked) copy.mqtt = false;
   const day = new Date().toLocaleDateString("sv"); // 2026-12-03
   const name = (copy.name || "microflow").replace(/[\\/:*?"<>|\x00-\x1f]+/g, "_").trim().slice(0, 80) || "microflow";
@@ -5910,6 +5690,11 @@ $("fileInput").onchange = attempt(async () => {
 async function showOpenedFlow(doc, fallbackName) {
   const normalized = await api("validate", doc);
   delete normalized.id;
+  // A file with several chips becomes one saved project each (pair.js).
+  if (normalized.chips?.length) {
+    dirty = false;
+    return void (await loadFlow(await splitSaved({ name: fallbackName, ...normalized }, false)));
+  }
   flow = normalized;
   currentTab = null;
   showFlowInUrl();
@@ -5922,7 +5707,7 @@ async function showOpenedFlow(doc, fallbackName) {
   if (boardNote) toast(boardNote);
 }
 window.addEventListener("beforeunload", (e) => {
-  if (dirty) {
+  if (dirty && !PANE) {
     e.preventDefault();
     e.returnValue = "";
   }
@@ -5988,7 +5773,6 @@ async function init() {
   const status = await api(
     "runtime/status?chip=" + encodeURIComponent(currentChipId()),
   );
-  simChips = (status.running && status.chips) || null;
   if (status.running && status.mode === "host")
     showSimPins(status.pins, status.lcd);
   updateTestsButton();
@@ -6019,4 +5803,4 @@ function linuxTargetFromLink() {
   );
   return { host, user };
 }
-init().catch((e) => toast(e.message));
+const appReady = init().catch((e) => toast(e.message));

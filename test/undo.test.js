@@ -53,17 +53,13 @@ test("every edit can be undone; typing in one field is one step", () => {
   assert.equal(p.flow.nodes.length, 1);
   assert.equal(p.stack.length, 0);
 });
-test("a named step and its edit are one step; chips keep the board chosen since", () => {
+test("a named step and its edit are one step", () => {
   const p = page();
-  p.flow.chips = [{ id: "c1", name: "Chip 1", board: "esp32" }];
-  p.undoRebase();
   p.remember("delete N1");
   p.edit((f) => (f.nodes = []));
-  p.flow.chips[0].board = "esp32s3";
   assert.deepEqual([...p.stack].map((s) => s.what), ["delete N1"]);
   p.undo();
   assert.equal(p.flow.nodes.length, 1);
-  assert.equal(p.flow.chips[0].board, "esp32s3");
 });
 test("a project over 256 KB is saved; a login that large is not read", async () => {
   const server = app.listen(0, "127.0.0.1");

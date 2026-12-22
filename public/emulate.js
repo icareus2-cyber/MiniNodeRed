@@ -375,8 +375,10 @@ function emuTrace(id, value) {
     setTimeout(() => box.classList.remove("flash"), 250);
   }
   const v = String(value);
+  if (typeof autoKeep === "function") autoKeep(0, id, v); // autorun.js
   // The value each box handled on the board (servo angle, display text…).
   nodeValues.set(id, v.slice(0, 60));
+  if (typeof ioValue === "function") ioValue(id, v); // iopanel.js
   if (typeof servoValue === "function") servoValue(id, v); // the servo arm follows
   const shown = box?.querySelector?.(".node-value");
   if (shown) shown.textContent = nodeValues.get(id);

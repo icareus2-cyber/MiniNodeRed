@@ -23,6 +23,12 @@
   .ai { align-self: flex-start; background: #fff; border: 1px solid #d5e0db; }
   .sys { align-self: center; font-size: 13px; color: #5b6b64; text-align: center; }
   .err { color: #a3271b; }
+  .test { align-self: stretch; max-width: none; background: #fff; border: 1px solid #d5e0db; font-size: 13px; }
+  .test .ok { color: #1e7a45; } .test .bad { color: #a3271b; } .test .skip { color: #7a5200; }
+  #tools { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 8px 10px 0; background: #fff; border-top: 1px solid #d5e0db; font-size: 13px; }
+  #tools button { font: inherit; padding: 5px 10px; border-radius: 6px; border: 1px solid #9bb; background: #eef5f1; cursor: pointer; }
+  #tools button:disabled { opacity: .5; cursor: default; }
+  #tools + footer { border-top: 0; }
   footer { display: flex; gap: 6px; padding: 10px; border-top: 1px solid #d5e0db; background: #fff; }
   footer textarea { flex: 1; font: inherit; resize: none; height: 64px; padding: 6px 8px; border-radius: 8px; border: 1px solid #9bb; }
   #send { background: #1f4d40; color: #fff; }
@@ -54,6 +60,12 @@
   </div>
 </header>
 <div id="log"></div>
+<div id="tools">
+  <button id="testfix" title="Simulates the flow on this PC, tries everything in it, and the AI repairs what fails, then tests again">🧪 Test &amp; fix</button>
+  <button id="testboard" title="The same tests on the board connected to Microflow. The AI then repairs the flow; upload it again to try it on the board">🔌 Test the board</button>
+  <button id="stop" hidden>■ Stop</button>
+  <label title="After each change the AI makes, it is tested on this PC, and the AI repairs what fails (up to 4 rounds)"><input id="autofix" type="checkbox" checked> Test and fix by itself</label>
+</div>
 <footer>
   <textarea id="input" placeholder="Tell the AI what to build or change (Enter sends, Shift+Enter new line)"></textarea>
   <button id="send">Send</button>

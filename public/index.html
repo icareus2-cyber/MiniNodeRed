@@ -88,11 +88,6 @@
           ><button id="openFile" title="Open or save flows kept in this browser under a name (up to 5 files)">Open</button
           ><button id="history" title="Saved revisions of this flow">
             History</button
-          ><button
-            id="linksButton"
-            title="Link: a table of all Radio in (inputs) and Radio out (outputs) of every chip, to connect them"
-          >
-            ⇄ Link</button
           ><button id="tests" title="MQTT test cases for this flow">
             Tests</button
           ><button
@@ -250,13 +245,7 @@
               >
             </div>
           <div id="panes">
-            <div id="slotA" class="slot active">
-              <div
-                id="chipTabs"
-                class="chip-bar"
-                role="tablist"
-                aria-label="Chips"
-              ></div>
+            <div id="slotA" class="slot">
               <div class="canvas-bar">
                 <div id="flowTabs" class="flow-tabs" role="tablist"></div>
                 <span class="canvas-actions"
@@ -283,22 +272,6 @@
                 </div>
               </div>
             </div>
-            <div
-              id="splitGrip"
-              class="split-grip"
-              role="separator"
-              aria-orientation="horizontal"
-              aria-label="Drag to resize the two screens"
-              tabindex="0"
-              title="Drag to resize · double-click for half and half"
-              hidden
-            ></div>
-            <div id="slotB" class="slot" hidden>
-              <div id="pane2" class="pane2">
-                <div class="pane2-head" id="pane2Head"></div>
-                <div id="pane2Canvas" class="pane2-canvas"></div>
-              </div>
-            </div>
           </div>
           </div>
           </div>
@@ -321,10 +294,10 @@
                   Real board + PC inputs (USB)
                 </option></select
               ><button
-                id="splitToggle"
-                title="Show one flow screen, or two screens (upper and lower) to debug two chips"
+                id="pairButton"
+                title="Tries one board or two: finds what is plugged into USB, opens the project it runs, and tests it. Also simulated, without a board"
               >
-                ⬒ Split</button
+                🧪 Test board</button
               ><button id="stop">■ Stop</button
               ><button
                 id="simulate"
@@ -393,7 +366,7 @@
           </div>
           <div id="devicePanel">
             <div class="section-title">
-              TARGET DEVICE<span id="chipLabel"></span>
+              TARGET DEVICE
             </div>
             <label
               title="What you build on: a product (a board with its parts wired, e.g. an ESP8266 with a relay module) or a bare board"
@@ -415,6 +388,7 @@
               <span id="chipSpec">Pins ▸</span>
             </div>
             <div id="boardCheck" class="board-check" role="status"></div>
+            <div id="boardMatch" class="board-match" role="alert" hidden></div>
             <div class="two">
               <label
                 >Device ID<input
@@ -747,12 +721,6 @@
               ><button id="pauseLog" aria-pressed="false">Pause</button
               ><button id="clearLog">Clear</button
               ><button
-                id="logSplit"
-                aria-pressed="false"
-                title="Two monitors, upper and lower: one chip each"
-              >
-                ⬒ 2 chips</button
-              ><button
                 id="termToggle"
                 aria-pressed="false"
                 title="Command line to test the chip over USB or MQTT"
@@ -802,24 +770,11 @@
               </form>
             </div>
             <div id="logArea" class="log-area">
-              <div id="logHeadA" class="log-head" hidden></div>
               <div id="log" class="log-box">
                 <div class="log-welcome">
                   Ready when you are. Start an MQTT test or upload your flow.
                 </div>
               </div>
-              <div
-                id="logGrip"
-                class="split-grip"
-                role="separator"
-                aria-orientation="horizontal"
-                aria-label="Drag to resize the two monitors"
-                tabindex="0"
-                title="Drag to resize · double-click for half and half"
-                hidden
-              ></div>
-              <div id="logHeadB" class="log-head" hidden></div>
-              <div id="log2" class="log-box" hidden></div>
             </div>
             <div id="terminal" hidden>
               <div id="termOut" role="log" aria-live="polite"></div>
@@ -859,11 +814,13 @@
     </dialog>
     <input type="file" id="fileInput" accept="application/json" hidden />
     <div id="toast" role="status"></div>
+    <script src="onechip.js"></script>
     <script src="splash.js"></script>
     <script src="api.js"></script>
     <script src="serverpc.js"></script>
     <script src="guest.js"></script>
     <script src="serial.js"></script>
+    <script src="stopupload.js"></script>
     <script src="webflash.js"></script>
     <script src="chipstatus.js"></script>
     <script src="remoteinstaller.js"></script>
@@ -872,16 +829,15 @@
     <script src="serialtest.js"></script>
     <script src="seriallink.js"></script>
     <script src="undo.js"></script>
+    <script src="boardmatch.js"></script>
+    <script src="iopanel.js"></script>
     <script src="app.js"></script>
     <script src="panels.js"></script>
     <script src="browserfiles.js"></script>
     <script src="serialmon.js"></script>
     <script src="chipinfo.js"></script>
     <script src="brokerboard.js"></script>
-    <script src="splitview.js"></script>
-    <script src="consolesplit.js"></script>
     <script src="runcheck.js"></script>
-    <script src="linktable.js"></script>
     <script src="speech.js"></script>
     <script src="custom.js"></script>
     <script src="palettesearch.js"></script>
@@ -894,6 +850,8 @@
     <script src="boardview.js"></script>
     <script src="peripherals.js"></script>
     <script src="testwindow.js"></script>
+    <script src="autotest.js"></script>
+    <script src="autorun.js"></script>
     <script src="connections.js"></script>
     <script src="usbsection.js"></script>
     <script src="consolesection.js"></script>
@@ -907,5 +865,6 @@
     <script src="phonecontrol.js"></script>
     <script src="account.js"></script>
     <script src="autostart.js"></script>
+    <script src="pair.js"></script>
   </body>
 </html>

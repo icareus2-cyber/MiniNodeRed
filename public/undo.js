@@ -3,8 +3,7 @@
 // was before (undoBase), and that earlier state is kept as one undo step. Typing in one
 // field, or several edits of it in a row, is one step. remember(what), called before an
 // edit, makes a step with a name of its own; the edit that follows joins it.
-const UNDO_KEYS = ["nodes", "edges", "tabs", "chips", "parts"];
-const UNDO_DEVICE = ["board", "product", "deviceId", "serialPort"]; // of a chip: the Device panel's, not undone
+const UNDO_KEYS = ["nodes", "edges", "tabs", "parts"];
 const UNDO_STEPS = 100;
 const UNDO_CHARS = 30e6; // of all steps together (a large project's steps are large)
 const UNDO_PAUSE = 2000; // ms: edits of the same field closer together are one step
@@ -21,7 +20,7 @@ function undoRebase() {
   undoTimer = null;
   undoNamed = false;
   undoLast = { key: "", at: 0 };
-  undoBase = { owner: flow, tab: currentTab, chip: currentChip, flow: undoText(flow) };
+  undoBase = { owner: flow, tab: currentTab, flow: undoText(flow) };
 }
 // Another flow was opened: undo works within one flow.
 function undoClear() {
@@ -32,12 +31,8 @@ function undoClear() {
 // What differs between two states: { key, what }. key is the same for edits of the same
 // thing ("" = never joined); null: no difference.
 function undoDiff(a, b) {
-  const plain = (f) =>
-    f.chips ? { ...f, chips: f.chips.map((c) => Object.fromEntries(Object.entries(c).filter(([k]) => !UNDO_DEVICE.includes(k)))) } : f;
-  a = plain(a);
-  b = plain(b);
   const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
-  for (const [list, word] of [["chips", "chip"], ["tabs", "tab"], ["nodes", "node"], ["parts", "part"]]) {
+  for (const [list, word] of [["tabs", "tab"], ["nodes", "node"], ["parts", "part"]]) {
     const was = new Map((a[list] || []).map((x) => [x.id, x]));
     const now = new Map((b[list] || []).map((x) => [x.id, x]));
     const name = (x) => x.label || x.name || word;
@@ -79,11 +74,11 @@ function undoSettle() {
     const d = undoDiff(JSON.parse(undoBase.flow), JSON.parse(now));
     const at = Date.now();
     const joins = d?.key && d.key === undoLast.key && at - undoLast.at < UNDO_PAUSE;
-    if (d && !joins) undoPush({ what: d.what, tab: undoBase.tab, chip: undoBase.chip, flow: undoBase.flow });
+    if (d && !joins) undoPush({ what: d.what, tab: undoBase.tab, flow: undoBase.flow });
     undoLast = { key: d?.key || "", at };
   }
   undoNamed = false;
-  undoBase = { owner: flow, tab: currentTab, chip: currentChip, flow: now };
+  undoBase = { owner: flow, tab: currentTab, flow: now };
 }
 function undoPush(step) {
   undoStack.push(step);
@@ -93,8 +88,8 @@ function undoPush(step) {
 }
 function remember(what) {
   undoSettle(); // an edit just before this one is a step of its own
-  undoPush({ what, tab: currentTab, chip: currentChip, flow: undoText(flow) });
-  undoBase = { owner: flow, tab: currentTab, chip: currentChip, flow: undoStack.at(-1).flow };
+  undoPush({ what, tab: currentTab, flow: undoText(flow) });
+  undoBase = { owner: flow, tab: currentTab, flow: undoStack.at(-1).flow };
   undoNamed = true;
 }
 function undoButton() {
@@ -108,18 +103,9 @@ function undo() {
   if (!last) return toast("Nothing to undo.");
   closeNodePopup(true); // its fields belong to the flow as it was
   const was = JSON.parse(last.flow);
-  // A chip keeps the board, Device ID and port chosen since: those are the Device panel's.
-  for (const c of was.chips || []) {
-    const now = flow.chips?.find((x) => x.id === c.id);
-    if (!now) continue;
-    for (const k of UNDO_DEVICE)
-      if (now[k] === undefined) delete c[k];
-      else c[k] = now[k];
-  }
   for (const key of UNDO_KEYS)
     if (was[key] === undefined) delete flow[key];
     else flow[key] = was[key];
-  currentChip = last.chip;
   currentTab = last.tab;
   selectedLink = pending = null;
   alsoSelected = new Set();

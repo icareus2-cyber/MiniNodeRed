@@ -211,9 +211,9 @@ async function openProduct(p) {
   if (dirty && !confirm("Discard unsaved changes?")) return;
   dirty = false;
   const saved = await api("products/" + encodeURIComponent(p.name), {});
-  await loadFlow(saved.id);
+  await loadFlow(saved.id, "example");
   toast(
-    `Opened ${p.number ? `#${p.number} ` : ""}“${p.title}”. Wire it as shown under Wiring (PRODUCTS tab), then upload it over USB.`,
+    `Opened ${p.number ? `#${p.number} ` : ""}“${p.title}”. Wire it as shown under Wiring (PRODUCTS tab), then upload it over USB.${boardNote ? ` ${boardNote}` : ""}`,
   );
 }
 

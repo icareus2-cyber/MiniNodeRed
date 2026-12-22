@@ -10,10 +10,19 @@
   const KEEP = "__KEEP__"; // stands for a secret value the AI is not shown
   const secretKey = (k) => /pass|key|token|secret/i.test(k);
   let panel = null;
+  if (PANE) return; // a window of 🧪 Test board: the editor page talks to the AI
+  // The panel this page opened talks to this page only (several may be open).
+  let me = "";
+  try {
+    me = sessionStorage.getItem("mf.ai.page") || crypto.randomUUID();
+    sessionStorage.setItem("mf.ai.page", me);
+  } catch {
+    me = String(Math.random());
+  }
 
   function openPanel() {
     if (panel && !panel.closed) return panel.focus();
-    panel = window.open("aipanel.html", "microflowAI", "popup=yes,width=460,height=780");
+    panel = window.open("aipanel.html?page=" + encodeURIComponent(me), "microflowAI", "popup=yes,width=460,height=780");
     if (!panel) toast("The browser blocked the AI window: allow pop-ups for this page.");
   }
 
@@ -61,6 +70,8 @@
   async function context() {
     const { id, ...rest } = flow;
     const a = await analysis();
+    const other = flow.partner ? await api("flows/" + encodeURIComponent(flow.partner)).catch(() => null) : null;
+    const { id: _, ...partner } = other?.flow || other || {};
     return {
       flow: hide(rest),
       board: $("board").value,
@@ -69,7 +80,18 @@
       catalog: catalogText(),
       errors: a.errors || [],
       warnings: a.warnings || [],
+      partner: other ? hide(partner) : null,
     };
+  }
+  // 🧪 for the AI: the flow's own tests and the AI's (autotest.js), on this PC or on the
+  // connected board. Each result is told as it comes.
+  async function test(data) {
+    const run = data.real ? autoRunReal : autoRunSim;
+    const r = await run({
+      own: data.tests,
+      report: (result, done, of) => channel.postMessage({ type: "progress", to: data.id, result, done, of }),
+    });
+    return { results: r.results, notes: r.notes, where: r.where, stopped: autoLog.stop, summary: autoVerdict(r), text: autoReportText(r.results, r.notes) };
   }
 
   async function apply(next, what) {
@@ -87,16 +109,19 @@
     return analysis();
   }
 
+  const ANSWER = { hello: "context", apply: "applied", test: "tested" };
   channel.onmessage = async ({ data }) => {
+    if (data.page && data.page !== me) return; // another tab's panel
     try {
       if (data.type === "hello") channel.postMessage({ type: "context", id: data.id, ...(await context()) });
       else if (data.type === "apply") {
         const a = await apply(data.flow, data.what);
         channel.postMessage({ type: "applied", id: data.id, ok: true, errors: a.errors || [], warnings: a.warnings || [] });
         toast("AI changed the flow. Undo takes it back.");
-      }
+      } else if (data.type === "test") channel.postMessage({ type: "tested", id: data.id, ok: true, ...(await test(data)) });
+      else if (data.type === "teststop") autoLog.stop = true;
     } catch (e) {
-      channel.postMessage({ type: data.type === "apply" ? "applied" : "context", id: data.id, ok: false, error: e.message });
+      channel.postMessage({ type: ANSWER[data.type] || "context", id: data.id, ok: false, error: e.detail || e.message });
     }
   };
 

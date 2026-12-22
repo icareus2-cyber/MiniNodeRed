@@ -39,6 +39,7 @@ const webfw = require("./lib/webfw");
 const { matches } = require("./lib/runtime");
 const { SimGroup } = require("./lib/simgroup");
 const { validateTest, runTest } = require("./lib/testrunner");
+const { trimBlank } = require("./lib/flashimage");
 const { verifyBoard, brokerLoopback } = require("./lib/verify");
 const { checkResources, resourceLines } = require("./lib/resources");
 const { diagnoseRemote } = require("./lib/diagnose");
@@ -194,6 +195,8 @@ const runtime = new SimGroup(emit, {
     }
   },
 });
+const { StopJob, stoppedError, spawnOptions, dropFresh, HALF } = require("./lib/stopjob");
+let job = null; // the running compile or upload, which ■ Stop ends (lib/stopjob.js)
 let busy = null; // "compile" | "upload" while Arduino CLI runs
 app.get("/api/catalog", (req, res) =>
   res.json({
@@ -1141,6 +1144,10 @@ app.post(
   route((req) => runtime.start(req.body)),
 );
 app.post(
+  "/api/runtime/restart",
+  route((req) => runtime.restart(req.body.chip)),
+);
+app.post(
   "/api/runtime/stop",
   route(() => {
     runtime.stop();
@@ -1150,7 +1157,7 @@ app.post(
 app.post(
   "/api/runtime/inject",
   route((req) => {
-    runtime.inject(req.body.id, req.body.payload);
+    runtime.inject(req.body.id, req.body.payload, req.body.chip);
     return { ok: true };
   }),
 );
@@ -1236,7 +1243,7 @@ app.post(
     if (!runtime.flow) throw Error("Start the runtime first.");
     res
       .type("text/plain")
-      .send(runtime.command(typeof req.body === "string" ? req.body : ""));
+      .send(runtime.command(typeof req.body === "string" ? req.body : "", req.query.chip));
   }),
 );
 // ── Devices, deployments ────────────────────────────────────────
@@ -1530,11 +1537,18 @@ function withErrors(output) {
     : tail;
 }
 function cli(args, opts = {}) {
+  // Compiling and flashing end with ■ Stop; installing a core or library does not (it
+  // would be left half installed), only what comes after it.
+  const mine = /^(compile|upload|core|lib)$/.test(args[0]) ? job : null;
+  const stops = mine && /^(compile|upload)$/.test(args[0]);
   return new Promise((resolve, reject) => {
+    if (mine?.stopped) return reject(stoppedError());
     const p = spawn(CLI_PATH, args, {
       shell: false,
       windowsHide: true,
+      ...(stops ? spawnOptions : {}),
     });
+    if (stops) mine.own(p);
     let output = "";
     const partial = new Map(); // per stream: the line not yet ended
     const limit = opts.timeout || CLI_TIMEOUT;
@@ -1585,6 +1599,7 @@ function cli(args, opts = {}) {
           }
         }
       partial.clear();
+      if (stops && mine.stopped) return reject(stoppedError());
       code === 0
         ? resolve(output)
         : reject(Error(withErrors(output) || `Arduino CLI exited ${code}`));
@@ -1769,7 +1784,10 @@ async function compileSketch(folder, name, fw, progress) {
       dir,
     ],
     progress ? { onLine: (l) => progress.compileLine(l), quiet: noise } : {},
-  );
+  ).catch((e) => {
+    if (e.stage === "stopped") dropFresh(path.join(root, "cache"));
+    throw e;
+  });
   // Realtek boards: the image stays in the build folder as km0_km4_image2.bin; a copy
   // under the sketch's name is what Arduino CLI's upload looks for.
   if (boards[fw.board || folder]?.family === "ameba") {
@@ -1793,12 +1811,27 @@ const exclusive = (kind, fn) =>
         status: 409,
       });
     busy = kind;
+    const mine = (job = new StopJob(kind, req.body?.job));
     try {
       return await fn(req);
     } finally {
       busy = null;
+      if (job === mine) job = null;
+      mine.end();
     }
   });
+// ■ Stop: ends the compile or upload with this id (made by the page that started it).
+// Answers when it has ended, so the next one can start at once.
+app.post(
+  "/api/build/stop",
+  route(async (req) => {
+    const mine = job;
+    if (!mine?.id || mine.id !== req.body?.job) return { ok: false, running: false };
+    mine.stop();
+    await Promise.race([mine.ended, new Promise((r) => setTimeout(r, 10000))]);
+    return { ok: true, running: job === mine };
+  }),
+);
 const record = (req, action, fw, ok, message, size) =>
   store.addDeployment({
     owner: req.user?.id ?? null,
@@ -2028,7 +2061,8 @@ function firmwareImage(fw, since) {
     // Where it goes in flash: a merged image (bootloader + partitions + app) and an
     // ESP8266 image at 0x0; an ESP32 app alone at 0x10000 (the browser flasher uses it).
     address: file === merged || boards[fw.board]?.family !== "esp32" ? 0 : 0x10000,
-    base64: fs.readFileSync(file).toString("base64"),
+    // Without the blank end of a merged image (16 MB on a 16 MB board, for a 1 MB program).
+    base64: trimBlank(fs.readFileSync(file)).toString("base64"),
   };
 }
 app.post(
@@ -2062,7 +2096,7 @@ app.post(
           req.body.download || req.guest ? firmwareImage(fw, started) : undefined,
       };
     } catch (e) {
-      progress.finish(false);
+      progress.finish(false, e.stage === "stopped");
       if (req.body.settings?.board && !req.guest)
         record(req, "compile", fw, false, e.message);
       throw e;
@@ -2249,6 +2283,7 @@ app.post(
     if (method === "usb") {
       await serialMonitor.disconnect();
       pre = await uploadPreflight(port, settings.board); // before compiling
+      job.check();
       if (pre?.chip) notePortChip(pre.port || port, { chip: pre.chip, memory: pre.memory || null }, await serialMonitor.list());
       // The chosen port was not there, the only board's is used (the reply names it).
       if (pre?.port && pre.port !== port) {
@@ -2303,6 +2338,7 @@ app.post(
           ),
           { stage: "resources", resources },
         );
+      job.check(); // the last moment at which the board keeps its program
       if (method === "usb") {
         await releasePort?.(); // the uploader opens it now
         emit("build", `Uploading to ${port}…\n`);
@@ -2322,6 +2358,7 @@ app.post(
             { onLine: (l) => progressBar.uploadLine(l) },
           );
         } catch (e) {
+          if (e.stage === "stopped") throw stoppedError(HALF);
           throw Object.assign(
             Error(
               withPortHint(uploadFailure(e.message, port, boards[settings.board]?.family, boards[settings.board]) || e.message, port),
@@ -2360,9 +2397,10 @@ app.post(
               image,
               keys,
               onProgress: progress,
+              signal: job.signal,
             });
           } catch (e) {
-            if (!/did not answer the update request/.test(e.message)) throw e;
+            if (e.stage === "stopped" || !/did not answer the update request/.test(e.message)) throw e;
             // Find out why instead of guessing: ping, stored status, USB.
             emit("build", `${target.deviceId} did not answer; checking why…\n`);
             const port = /^(COM\d+|\/dev\/[a-zA-Z0-9._/-]+)$/.test(
@@ -2392,6 +2430,7 @@ app.post(
             family: boards[settings.board].family,
             bin: fw.bin,
             password: keys.lan,
+            signal: job.signal,
             onOutput: (text) => {
               const m = /(\d+)%/.exec(text);
               if (m) progress(Number(m[1]), 100);
@@ -2455,7 +2494,7 @@ app.post(
         size: fw?.size,
         message: String(e.message).slice(-500),
       });
-      progressBar.finish(false);
+      progressBar.finish(false, e.stage === "stopped");
       throw e;
     }
     } finally {

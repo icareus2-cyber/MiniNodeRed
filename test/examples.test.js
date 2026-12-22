@@ -73,7 +73,7 @@ test("a flow that does not fit the board on screen goes to the closest board: th
 
 test("the examples list shows the number in green before the title", () => {
   const src = fs.readFileSync(path.join(__dirname, "../public/examples.js"), "utf8");
-  assert.match(src, /el\("span", "example-no", `#\$\{e\.number\}`\)/);
+  assert.match(src, /el\("span", "example-no", `#\$\{e\.no \|\| e\.number\}`\)/);
   const css = fs.readFileSync(path.join(__dirname, "../public/style.css"), "utf8");
   assert.match(css, /\.example-no \{\s*color: #1e8e4e;/);
   const server = fs.readFileSync(path.join(__dirname, "../server.js"), "utf8");

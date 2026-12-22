@@ -176,7 +176,7 @@ test("↥ Upload opens the Upload & Test window: chips side by side, program det
   assert.match(area, /details\.append\(sizeReport\(r\.size\), resourceReport\(r\.resources\)\)/);
   assert.match(area, /if \(!compact\) autoCloseUpload\(area\)/);
   // The pane's own chip and the flow as it is at the click; its Test pane lends the port.
-  assert.match(area, /if \(currentChipId\(\) !== chipAt\) showChip\(chipAt\);\n      base\.flow = structuredClone\(chipFlow\(chipAt\)\);/);
+  assert.match(area, /base\.flow = structuredClone\(chipFlow\(\)\);/);
   assert.match(area, /lent = preLent \|\| \(await testWinTakePort\(chipAt\)\)/);
   // Each upload section shows its own failures.
   assert.match(area, /const showFailure = \(showUploadFailure = /);
@@ -184,12 +184,10 @@ test("↥ Upload opens the Upload & Test window: chips side by side, program det
   // the button stays Upload (the header says when the last one completed).
   assert.match(area, /status\("busy", `⏳ Uploading… \$\{Math\.round\(pct\)\} %`\)/);
   assert.match(area, /ended = true;\n      status\("done", "✓ Upload completed"/);
-  assert.match(area, /if \(!ended\) status\("fail", "✗ Upload failed"/);
+  assert.match(area, /if \(!ended\) job\.ctl\.signal\.aborted \? status\("warn", "■ Stopped"[^\n]* : status\("fail", "✗ Upload failed"/);
   assert.match(area, /status\("warn", "⚠ Uploaded · board check failed"/);
   assert.doesNotMatch(area, /Upload again"/);
   assert.match(js, /function twUploadStatus\(chipId, kind, text, detail = ""\)/);
-  // Two chips: left and right.
-  assert.match(js, /gridTemplateColumns = `repeat\(\$\{Math\.min\(2, testWin\.panes\.length\)\}, minmax\(0, 1fr\)\)`/);
   assert.match(js, /uploadArea\(true\)/);
 });
 
@@ -206,26 +204,17 @@ test("⧉ Float: the content moves to a window of its own; ports stay in the pag
   assert.match(js, /twLater\(look, 50\)/);
 });
 
-test("↥ Upload all chips: each chip's own upload in turn, then back to the chip on screen", () => {
-  const panels = fs.readFileSync(path.join(__dirname, "../public/panels.js"), "utf8").replace(/\r\n/g, "\n");
+test("each pane always names its chip's COM port: open, for the upload, or the last one chosen", () => {
   const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
-  // Each compact upload section can be started from outside (its own ↥ Upload).
-  assert.match(panels, /area\.upload = \(\) => approve\.onclick\(\);/);
-  assert.match(panels, /area\.upload = \(\) => go\.onclick\(\);/);
-  // Shown only with two chips or more.
-  assert.match(js, /\.\.\.\(testWin\.panes\.length > 1 \? \[uploadAllRow\(\)\] : \[\]\)/);
-  const all = /async function testWinUploadAll\(go, state\) \{[\s\S]*?\n\}\n/.exec(js)[0];
-  // One at a time: the chip on screen (its settings), its section, its upload awaited.
-  assert.ok(all.indexOf("showChip(pane.chip.id)") < all.indexOf("await uploadArea(true)"));
-  assert.ok(all.indexOf("await uploadArea(true)") < all.indexOf("await area.upload()"));
-  assert.match(all, /while \(\$\("upload"\)\.disabled\) await twSleep\(200\)/);
-  // A failure does not stop the others; the summary names each chip's result.
-  assert.match(all, /continue;/);
-  assert.match(all, /testWin\.status\.get\(pane\.chip\.id\)\?\.kind/);
-  // Never starts another section for the chip being uploaded (testWinUploads would).
-  assert.doesNotMatch(all, /testWinUploads\(\)/);
-  assert.match(all, /if \(currentChipId\(\) !== start\) showChip\(start\);/);
-  assert.match(all, /twBuilding = null;/); // stops a section still being built
+  const label = /pane\.showComLabel = \(\) => \{[\s\S]*?\n  \};\n/.exec(js)[0];
+  assert.match(label, /open \|\| testWin\.ports\.get\(chip\.id\)/);
+  assert.match(label, /chip\.id === currentChipId\(\) \? \$\("serialPort"\)\.value : chip\.serialPort/);
+  assert.match(label, /COM: not chosen yet/);
+  assert.doesNotMatch(js, /com\.hidden = /);
+  // Looked up while the upload uses the port: never opened to try it.
+  assert.match(js, /chosen \? undefined : twPortBusy/);
+  // No "Upload all chips" button: each chip has its own ↥ Upload.
+  assert.doesNotMatch(js, /Upload all/);
 });
 
 test("every chip's pane gets its own upload section (green ↥ Upload), built one chip at a time", () => {
@@ -233,23 +222,18 @@ test("every chip's pane gets its own upload section (green ↥ Upload), built on
   const fn = /async function testWinUploads\([^)]*\) \{[\s\S]*?\n\}\n/.exec(js)[0];
   // No pane is left with only a "bring this chip on screen" button.
   assert.doesNotMatch(js, /function twUploadButton/);
-  // Each chip on screen while its section is built (the Device panel is its), the
-  // chip that was on screen last, and back to it at the end.
-  assert.match(fn, /\.\.\.testWin\.panes\.filter\(\(p\) => p\.chip\.id !== start\), \.\.\.testWin\.panes\.filter\(\(p\) => p\.chip\.id === start\)/);
-  assert.ok(fn.indexOf("showChip(pane.chip.id)") < fn.indexOf("await uploadArea(true)"));
-  assert.match(fn, /if \(currentChipId\(\) !== start\) showChip\(start\);/);
   // A newer run takes over; a pane being uploaded keeps its progress; the last result stays.
   assert.match(fn, /if \(run !== twBuilding\) return;/);
   assert.match(fn, /\$\("upload"\)\.disabled\) continue;/);
   assert.match(fn, /querySelector\("\.result-head"\)\?\.cloneNode\(true\)/);
 });
 
-test("while one upload runs, the other panes' ↥ Upload (and Upload all) are greyed out until it ends", () => {
+test("while one upload runs, the other panes' ↥ Upload are greyed out until it ends", () => {
   const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
   const fn = /function twSyncUploadButtons\(\) \{[\s\S]*?\n\}\n/.exec(js)[0];
   // Follows the toolbar's Upload button, which every upload path disables while it runs.
   assert.match(js, /new MutationObserver\(twSyncUploadButtons\)\.observe\(document\.getElementById\("upload"\), \{ attributes: true, attributeFilter: \["disabled"\] \}\)/);
-  assert.match(fn, /\.tw-upload button\.primary, \.tw-upload-all button\.primary/);
+  assert.match(fn, /\.tw-upload button\.primary/);
   // Only the buttons it greyed out come back (not one disabled for another reason).
   assert.match(fn, /if \(busy && !b\.disabled\) \{[\s\S]*b\.dataset\.waiting = "1";/);
   assert.match(fn, /else if \(!busy && b\.dataset\.waiting\) \{[\s\S]*b\.disabled = false;/);
@@ -273,7 +257,7 @@ test("an upload finds the pane's COM port once: the alike port that its pane jus
 
   const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
   const fn = /async function testWinComForUpload\(chipId\) \{[\s\S]*?\n\}\n/.exec(js)[0];
-  assert.match(fn, /if \(port\.comName\) return \{ com: port\.comName, lent: null \};/);
+  assert.match(fn, /if \(port\.comName && !port\.comTyped\) return \{ com: port\.comName, lent: null \};/);
   assert.ok(fn.indexOf("await testWinTakePort(chipId)") < fn.indexOf("resolveCom("));
   assert.match(fn, /async \(path\) => !\(await twPortBusy\(path\)\)/);
   const panels = fs.readFileSync(path.join(__dirname, "../public/panels.js"), "utf8").replace(/\r\n/g, "\n");
@@ -384,4 +368,16 @@ test("a browser upload takes the chosen port from a pane of another chip (else i
   assert.equal(await release({}), false);
   const flash = fs.readFileSync(path.join(__dirname, "../public/webflash.js"), "utf8").replace(/\r\n/g, "\n");
   assert.match(flash, /const port = await navigator\.serial\.requestPort\(\);\n\s+\/\/[^\n]*\n\s+if \(typeof testWinRelease === "function"\) await testWinRelease\(port\);/);
+});
+
+test("the COM number a person types is read; anything else is refused", () => {
+  const { comNumber } = require("../public/testwindow");
+  assert.deepEqual(["COM7", "com 12", " 7 ", "COM", "", null, "COM0", "tty"].map(comNumber), ["COM7", "COM12", "COM7", "", "", "", "", ""]);
+});
+
+test("⟲ Reboot of the pane restarts its own board, also one on the chip's own USB (no reset line)", () => {
+  const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
+  const reset = /reset\.onclick = twAttempt\([\s\S]*?\n  \}\);/.exec(js)[0];
+  assert.match(reset, /pane\.mon\.port\?\.native\) await pane\.send\("reboot"\)/);
+  assert.match(reset, /else await pane\.mon\.reset\(\);/);
 });
