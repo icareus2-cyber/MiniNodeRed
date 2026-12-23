@@ -106,7 +106,10 @@ function syncSerialLink(now = false) {
 async function boardLeft(name) {
   const open = [...serialLinks.values()].filter((l) => l.port);
   const local = localSerialFor(currentChipId());
-  if (typeof testWin !== "undefined") testWin.ports.clear();
+  if (typeof testWin !== "undefined") {
+    testWin.ports.clear();
+    for (const p of testWin.panes) p.chosen = null;
+  }
   if (!open.length && !local) return "";
   const where = open[0]?.port.comName || (local && localSerialPath) || "Its board";
   if (emuActive) await stopEmulation().catch(() => {});

@@ -1059,7 +1059,11 @@ function chipStatusIn(status) {
     typeof status.uptime === "number" &&
     typeof chipLast?.uptime === "number" &&
     status.uptime < chipLast.uptime;
+  const newBoard = status.id !== chipLast?.id || status.prog !== chipLast?.prog;
   chipLast = { ...status, at: Date.now() };
+  // A COM number typed for this port belongs to this board from now on.
+  if (newBoard && browserSerial.port?.comTyped && status.id && typeof setComNote === "function") setComNote(status.id, browserSerial.port.comName);
+  if (newBoard && typeof testWin !== "undefined") for (const p of testWin.panes) p.showConnect?.(); // its name
   if (restarted && typeof emuBoardRestarted === "function") emuBoardRestarted();
   chipMissed = 0;
   // The LAN address for next time (Connect LAN), as USB serial reports it.

@@ -3,9 +3,10 @@
 // click). Each of them is asked "mf?": the board answers with its program's name, example
 // number and fingerprint (lib/progfw.js), and the project is opened from that.
 
-// Asks the board on a port; null: no answer, or the port is open elsewhere (the other side
-// of the page, another tab, PuTTY).
-async function askPort(port, { tries = 3, ms = 1200, Monitor = BrowserSerialMonitor } = {}) {
+// Asks the board on a port. A board that is trying to reach its WiFi or MQTT broker answers
+// nothing meanwhile, for up to 20 s: it is waited for. null: the port is open elsewhere (the
+// other side of the page, another tab, PuTTY); { silent }: it opened, but nobody answered.
+async function askPort(port, { tries = 18, ms = 1200, Monitor = BrowserSerialMonitor } = {}) {
   let status = null;
   const parser = new ChipStatusParser((s) => typeof s.n !== "string" && s.build && (status = s));
   const link = new Monitor(navigator.serial, (text) => parser.feed(text), () => {});
@@ -22,10 +23,10 @@ async function askPort(port, { tries = 3, ms = 1200, Monitor = BrowserSerialMoni
   } finally {
     await link.disconnect().catch(() => {});
   }
-  return status;
+  return status || { silent: true };
 }
 // As lib/progfw.js writes a project's name.
-const boardName = (name) => String(name || "").replace(/[\x00-\x1f"\\]/g, " ").trim().slice(0, 60).trim();
+const nameOnBoard = (name) => String(name || "").replace(/[\x00-\x1f"\\]/g, " ").trim().slice(0, 60).trim();
 // "76B" → { number: 76, side: 1 }
 const exampleOf = (ex) => {
   const m = /^(\d+)([AB])?$/.exec(ex || "");
@@ -37,7 +38,7 @@ const exampleOf = (ex) => {
 async function projectOf(status, prefer = [], ask = api) {
   if (!status?.prog) return null;
   const flows = await ask("flows");
-  const named = flows.filter((f) => boardName(f.name) === boardName(status.flow)).map((f) => f.id);
+  const named = flows.filter((f) => nameOnBoard(f.name) === nameOnBoard(status.flow)).map((f) => f.id);
   const known = new Set(flows.map((f) => f.id));
   let older = null;
   for (const id of [...new Set([...prefer.filter((x) => known.has(x)), ...named.slice(0, 12)])]) {
@@ -68,4 +69,4 @@ async function projectOf(status, prefer = [], ask = api) {
   await ask("flows", mine);
   return { id: mine.id, state: same ? "same" : "older" };
 }
-if (typeof module !== "undefined") module.exports = { askPort, projectOf, exampleOf, boardName };
+if (typeof module !== "undefined") module.exports = { askPort, projectOf, exampleOf, nameOnBoard };

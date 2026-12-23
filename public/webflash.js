@@ -32,6 +32,7 @@ function flashChipName(boardId) {
 
 // The board's port: the one the console already uses (closed for flashing), else
 // the browser's port list. Call it first in a click: the list needs the click.
+let uploadPicked = null;
 async function pickFlashPort() {
   if (!webFlashSupported())
     throw Error(
@@ -65,6 +66,7 @@ async function pickFlashPort() {
   }
   try {
     const port = await navigator.serial.requestPort();
+    uploadPicked = port; // its COM number is not known yet (testwindow.js comNotes)
     // Open in the Test window for another chip: let go first, or it cannot be opened.
     if (typeof testWinRelease === "function") await testWinRelease(port);
     await releaseOthers(port);
@@ -336,6 +338,9 @@ async function uploadInBrowser({ flow, settings, stage, progress, job = null }) 
       psram: r.resources?.psram,
       job,
     });
+    // Another board may be on the port just picked: the number noted for this Device ID goes.
+    if (uploadPicked === port && !port.comName && settings.deviceId && typeof setComNote === "function") setComNote(settings.deviceId, "");
+    uploadPicked = null;
     note(`Browser upload done: ${done.chip} at ${done.baudrate} baud. The board restarts.`);
     if (typeof testRememberPort === "function") testRememberPort(chipId, port);
     if (toTest) {

@@ -74,6 +74,10 @@ Before a real board is tested, two checks: **the program** (every build says in 
 
 **The ✦ AI assistant tests and repairs by itself:** after each change it makes, the flow is simulated and tested, also with the AI's own tests of what you asked for; what fails goes back to the AI, which repairs it and tests again (up to 4 rounds, ■ Stop ends it, Undo takes back each step). **🧪 Test & fix** does it for the flow on screen, **🔌 Test the board** uses the results of the real chip. The AI does not upload: a changed program reaches the board with ↥ Upload. For Claude Code and scripts: `node tools/mftest.js <flow.json or example name>` ([docs/dev-mode.md](docs/dev-mode.md)).
 
+**📡 MQTT test** (🧪 Test board, real boards): tells whether each board has its WiFi and its broker, then each sends a message to the broker for itself and for the other board, and the page looks whether it arrives (8 s). The message only sets the value of a box that moves nothing, so no pin and no upload is needed. The line above each board shows the same all the time: MQTT ✓, or what is missing.
+
+**Port list:** each board's pane has a drop-down of the USB ports this page may use, by COM number, example and Device ID; the terminal and ↥ Upload use the one chosen. A browser shows a new port to the page only after it was picked once in its own list (**＋ Another port…**), and does not tell its COM number: it is found by itself on the PC that runs Microflow, elsewhere it is typed once and remembered for that board.
+
 **■ Stop an upload or compile:** the button shows beside ↥ Upload (and ✓ Compile) while it runs. Until the chip is being written it stops at once and the board keeps its program. While it is written, the first click asks and the second stops: the board then has no complete program until the next upload. Over MQTT or the LAN the board keeps its program either way. (`public/stopupload.js`, `lib/stopjob.js`)
 
 Each save that changes the flow keeps a revision (the latest 50). **History** lists revisions; restoring one loads it onto the canvas until you save. Import/export uses portable JSON.

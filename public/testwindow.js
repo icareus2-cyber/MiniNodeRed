@@ -461,7 +461,7 @@ async function testWinComForUpload(chipId) {
   const pane = testWin.panes.find((p) => p.chip.id === chipId);
   const port = pane?.mon.port;
   if (!port) return { com: "", lent: null };
-  if (port.comName && !port.comTyped) return { com: port.comName, lent: null };
+  if (port.comName) return { com: port.comName, lent: null };
   if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return { com: "", lent: null };
   const lent = await testWinTakePort(chipId);
   try {
@@ -469,7 +469,7 @@ async function testWinComForUpload(chipId) {
     const listed = await fetch("/api/serial/ports", { cache: "no-store", headers: { Accept: "application/json" } });
     const list = listed.ok ? await listed.json() : [];
     const found = await resolveCom(port.getInfo?.(), list, twTakenComs(pane.mon), async (path) => !(await twPortBusy(path)));
-    if (found.com) port.comName = found.com;
+    if (found.com) (port.comName = found.com), (port.comFound = true);
     return { com: found.com || "", lent };
   } catch {
     return { com: "", lent };
@@ -478,6 +478,8 @@ async function testWinComForUpload(chipId) {
 // Upload from the browser: the chip's pane gives up its port for the upload.
 async function testWinTakePort(chipId) {
   const pane = testWin.panes.find((p) => p.chip.id === chipId);
+  // Not open now, but chosen in the pane's list of ports.
+  if (pane && !pane.mon.port && pane.chosen && pane.chosen.connected !== false) return pane.chosen;
   if (!pane?.mon.port) return null;
   const port = pane.mon.port;
   pane.uploading = true;
@@ -576,25 +578,45 @@ async function twPortBusy(path) {
   }).catch(() => null);
   return r?.ok ? (await r.json()).state === "busy" : false;
 }
-// "com 7", "7" → COM7; "" when it is not a COM number.
+// ── The COM number a person noted ──
+// The browser does not tell it, but its own port list showed it. Noted once per board (its
+// Device ID) and kept in this browser; a port newly picked for an upload starts without one,
+// as another board may be on it.
+const COM_NOTES = "mf.comNotes";
+function comNotes() {
+  try {
+    return JSON.parse(localStorage.getItem(COM_NOTES)) || {};
+  } catch {
+    return {};
+  }
+}
+// "7", "com 7" → "COM7"; "" for anything else.
 function comNumber(text) {
   const n = Number(/^\s*(?:com)?\s*(\d{1,3})\s*$/i.exec(text || "")?.[1]);
   return n ? `COM${n}` : "";
 }
-// The person types the COM number of a chip's open port (kept until the page is reloaded).
-function twTypeCom(link) {
-  const port = link.port || testWin.ports.get(link.chipId);
-  if (!port) return;
-  const text = twView().prompt("Which COM port is this board on? The browser showed it in its list when you connected, e.g. COM7.", port.comName || "COM");
+function setComNote(id, com) {
+  if (!id) return;
+  const all = comNotes();
+  if (com) all[id] = com;
+  else delete all[id];
+  try {
+    localStorage.setItem(COM_NOTES, JSON.stringify(all));
+  } catch {}
+  if (com && browserSerial.port?.comTyped && chipLast?.id === id) browserSerial.port.comName = com;
+  for (const p of testWin.panes) p.showConnect?.();
+}
+// Asks for it (win: the page it was clicked on). What was typed: "" clears it.
+function askComNote(id, win = window) {
+  if (!id) return;
+  const text = win.prompt("Which COM port is this board on? (The browser's port list showed it, e.g. COM7. It is remembered for this board.)", comNotes()[id] || "COM");
   if (text === null) return;
   const com = comNumber(text);
-  if (!com) return twNotice("Type a COM number, e.g. COM7.");
-  if (twOtherComs(link, port).has(com)) return twNotice(`${com} is another chip's port already.`);
-  port.comName = com;
-  port.comTyped = true;
-  link.pane?.showCom();
-  if (link === browserSerial && $("serialTransport").value === "browser") updateSerialUI(true, $("serialStatus").textContent);
+  if (!com && !/^\s*(com)?\s*$/i.test(text)) return win.alert("Type a COM number, e.g. COM7.");
+  setComNote(id, com);
 }
+// The number of the open board: found (comName), or noted.
+const comOfBoard = () => browserSerial.port?.comName || (browserSerial.port && comNotes()[chipLast?.id]) || "";
 // port: one just chosen for an upload, not open yet (or being written): it is looked up in
 // the list only, never tried, so that nothing disturbs the upload.
 async function twFindCom(link, chosen = null) {
@@ -606,7 +628,18 @@ async function twFindCom(link, chosen = null) {
       updateSerialUI(true, $("serialStatus").textContent);
   };
   if (!port || port.comName) return link.pane?.showCom();
-  if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return link.pane?.showCom();
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+    // Over the website: this browser may still be on the PC that runs Microflow. Proof: one
+    // of that PC's alike ports was free before, and is in use since this one was opened.
+    const before = port.comBefore;
+    port.comBefore = null;
+    if (!chosen && before?.length && link.port === port) {
+      const now = [];
+      for (const c of before) if (await twPortBusy(c)) now.push(c);
+      if (now.length === 1) (port.comName = now[0]), (port.comFound = true);
+    }
+    return link.pane?.showCom();
+  }
   if (port.comLooking) return;
   port.comLooking = true;
   link.pane?.showCom();
@@ -615,7 +648,7 @@ async function twFindCom(link, chosen = null) {
     const list = listed.ok ? await listed.json() : null;
     if (!Array.isArray(list)) return;
     const found = await resolveCom(port.getInfo?.(), list, chosen ? twOtherComs(link, port) : twTakenComs(link), chosen ? undefined : twPortBusy);
-    if (found.com) port.comName = found.com;
+    if (found.com) (port.comName = found.com), (port.comFound = true);
     else port.comMaybe = found.maybe;
   } catch {
   } finally {
@@ -624,6 +657,20 @@ async function twFindCom(link, chosen = null) {
   }
 }
 
+// Over the website, before a port is opened: the alike ports of the server's PC that are free
+// now (twFindCom looks which one is in use afterwards). At most 2 s.
+async function twComBefore(port) {
+  if (port.comName || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || (typeof isGuest === "function" && (await isGuest()))) return;
+  const look = async () => {
+    const r = await fetch("/api/serial/ports", { cache: "no-store", headers: { Accept: "application/json" } });
+    const { maybe, com } = await resolveCom(port.getInfo?.(), r.ok ? await r.json() : []);
+    const alike = com ? [com] : maybe;
+    const free = [];
+    for (const c of alike.slice(0, 6)) if (!(await twPortBusy(c))) free.push(c);
+    return free;
+  };
+  port.comBefore = await Promise.race([look().catch(() => null), twSleep(2000).then(() => null)]);
+}
 // What the empty black box (the board's messages) says: what it is, and what to do when
 // it stays empty.
 function twLogHint(on, vendorId, board) {
@@ -659,6 +706,120 @@ function testPane(chip, index) {
   // The chip's last upload (twUploadStatus): ⏳ uploading, ✓ completed, ✗ failed.
   const upState = el("span", "tw-upstate");
   upState.hidden = true;
+  // ── Port: the board this side works with, for the terminal and for ↥ Upload ──
+  // The boards this page may use (each picked once in the browser's own list), by COM number
+  // and by what they run; chosen here it stays, and an upload goes there without asking.
+  const pick = el("select", "tw-port");
+  pick.setAttribute("aria-label", "USB port of this board");
+  pick.title = "The board this side works with: ↥ Upload and the terminal use this port. Open the list to look again which ports there are";
+  pick.hidden = !webSerialSupported;
+  const book = new Map(); // SerialPort → { com, ex, id, state: "asking" | "ok" | "silent" | "used" }
+  let listed = []; // the ports as in the list
+  const named = (port, k) => {
+    const b = book.get(port) || {};
+    const live = port === pane.mon.port && pane.mon === browserSerial ? chipLast : null;
+    const id = live?.id || b.id || "";
+    const com = port.comName || comNotes()[id] || b.com || "";
+    const ex = live?.ex || b.ex || "";
+    const state = port === pane.mon.port ? "" : b.state === "used" ? " (in use: the other board, or another program)" : b.state === "asking" ? " (looking…)" : b.state === "silent" ? " (no answer)" : "";
+    const other = b.state === "used" && !com && [...book.values()].filter((x) => x.state === "used").length === 1 && window.parent.comOfOther?.(PANE)?.[0];
+    if (other) return `${other} (the other board)`;
+    return `${com || `USB port ${k + 1}`}${ex ? ` · #${ex}` : ""}${id ? ` · ${id}` : ""}${state}`;
+  };
+  const drawPorts = () => {
+    const sig = listed.map(named).join("|") + "|" + listed.indexOf(pane.chosen);
+    if (sig === pick.dataset.sig) return;
+    pick.dataset.sig = sig;
+    const opt = (value, text) => Object.assign(el("option", "", text), { value });
+    pick.replaceChildren(
+      opt("", listed.length ? "Port: choose…" : "No port yet: choose…"),
+      ...listed.map((p, k) => opt(String(k), named(p, k))),
+      opt("new", "＋ Another port… (the browser's list)"),
+      opt("com", "✎ Note the COM number…"),
+    );
+    pick.querySelector('option[value="com"]').hidden = !pane.chosen || !!pane.chosen.comFound;
+    pick.value = pane.chosen && listed.includes(pane.chosen) ? String(listed.indexOf(pane.chosen)) : "";
+  };
+  // What there is now. ask: boards not known yet are asked what they run.
+  pane.showPorts = async (ask = false) => {
+    if (!webSerialSupported) return;
+    if (pane.mon.port) pane.chosen = pane.mon.port;
+    listed = (await navigator.serial.getPorts()).filter((p) => p.connected !== false);
+    if (pane.chosen && !listed.includes(pane.chosen)) {
+      if (pane.chosen.connected === false) pane.chosen = null; // unplugged
+      else listed.push(pane.chosen);
+    }
+    drawPorts();
+    if (!ask || pane.usbBusy) return;
+    await Promise.all(
+      listed.map(async (p) => {
+        const b = book.get(p) || {};
+        if (p === pane.mon.port || b.state === "asking" || (b.state === "ok" && Date.now() - b.at < 60000)) return;
+        book.set(p, { ...b, state: "asking" });
+        const s = await askPort(p, { tries: 4 });
+        book.set(p, { ...b, ...(s && !s.silent ? { ex: s.ex || "", id: s.id } : {}), state: !s ? "used" : s.silent ? "silent" : "ok", at: Date.now() });
+      }),
+    );
+    // Not redrawn while the list is open: it would close.
+    if (twView().document.activeElement !== pick) drawPorts();
+  };
+  // The COM number, typed once: the browser showed it in its list a moment ago.
+  const askCom = (port) => {
+    const text = twView().prompt("Which COM port is it? (As in the browser's list, e.g. COM7. It is remembered.)", port.comName || "COM");
+    const com = comNumber(text);
+    if (!com) return;
+    if ((window.parent.comOfOther?.(PANE) || []).includes(com)) return twNotice(`${com} is the other board's port.`);
+    port.comName = com;
+    port.comTyped = true;
+    const id = port === pane.mon.port && chipLast?.id;
+    if (id) setComNote(id, com);
+  };
+  pick.onchange = twAttempt(async () => {
+    const v = pick.value;
+    pick.dataset.sig = "";
+    pick.blur();
+    let port = null;
+    if (v === "com") {
+      if (pane.chosen) askCom(pane.chosen);
+      pane.showConnect();
+      return drawPorts();
+    }
+    if (v === "new")
+      try {
+        port = await twPickPort();
+        if (!port.comName) await twComBefore(port); // found by itself on the server's PC
+        if (!port.comName && !port.comBefore?.length) askCom(port);
+      } catch (e) {
+        drawPorts();
+        if (e.name === "NotFoundError") return;
+        throw e;
+      }
+    else port = listed[Number(v)];
+    if (!port || v === "") return drawPorts();
+    await pane.usePort(port);
+  });
+  pane.usePort = async (port) => {
+    if (port !== pane.mon.port) {
+      if (emuActive) await stopEmulation().catch(() => {});
+      if (pane.local()) await api("serial/disconnect", {}).catch(() => {});
+      if (pane.mon.port) await pane.mon.disconnect().catch(() => {});
+      if (typeof chipLast !== "undefined") chipLast = null;
+      pane.chosen = port;
+      pane.linkError = "";
+      await pane.connect(port).catch((e) => {
+        pane.chosen = null;
+        pane.showPorts();
+        throw e;
+      });
+    }
+    await pane.showPorts();
+  };
+  if (webSerialSupported) {
+    pick.addEventListener("pointerdown", () => pane.showPorts(true).catch(() => {}));
+    navigator.serial.addEventListener?.("connect", () => pane.showPorts().catch(() => {}));
+    navigator.serial.addEventListener?.("disconnect", () => pane.showPorts().catch(() => {}));
+    twLater(() => pane.showPorts().catch(() => {}), 100);
+  }
   // The next board on the same project: lets this one go and shows the browser's list.
   const swap = el("button", "tw-swap", "⇄ Another board");
   swap.title = "Disconnects this board and lets you choose the port of another one (its next upload goes there)";
@@ -679,7 +840,32 @@ function testPane(chip, index) {
     pane.say("— another board —\n");
     await pane.connect(port);
   });
-  head.append(dot, name, com, swap, upState, state);
+  // Which of the boards on the desk is this one? Its own RGB LED blinks (when the program on
+  // it has that LED, as #76).
+  const blink = el("button", "tw-blink", "💡 Which board?");
+  blink.title = "Blinks the RGB LED on this board, so you see which one it is";
+  blink.hidden = true;
+  const ownLed = () =>
+    pane.mon.port && chipLast && progWanted && autoProgram(chipLast, progWanted).state === "same" ? autoModel(flow).outputs.find((o) => o.own) : null;
+  pane.showBlink = () => (blink.hidden = !!pane.usbBusy || pane.mon !== browserSerial || !ownLed());
+  blink.onclick = twAttempt(async () => {
+    const led = ownLed();
+    if (!led) return;
+    const was = nodeValues.get(led.id) || "0";
+    blink.disabled = true;
+    try {
+      for (let k = 0; k < 5; k++) {
+        await pane.send(`send ${led.id} white`);
+        await twSleep(300);
+        await pane.send(`send ${led.id} 0`);
+        await twSleep(300);
+      }
+      if (was !== "0") await pane.send(`send ${led.id} ${was}`);
+    } finally {
+      blink.disabled = false;
+    }
+  });
+  head.append(dot, name, com, pick, blink, swap, upState, state);
   // The terminal's own bar, above the black box: connect and talk to the chip without
   // uploading anything.
   const bar = el("div", "tw-termbar");
@@ -703,7 +889,7 @@ function testPane(chip, index) {
     rate.value = baud;
     rate.disabled = !!pane.usbBusy || !!pane.linking || $("baudRate").disabled;
     rate.title = $("baudRate").title || "Programs uploaded by Microflow talk at 115200 baud";
-    const usb = port ? port.comName || (typeof UART_BRIDGES !== "undefined" && UART_BRIDGES[port.getInfo?.().usbVendorId]) || (port.getInfo?.().usbVendorId === 0x303a ? "native USB" : "USB") : localSerialPath || "";
+    const usb = port ? port.comName || "USB" : localSerialPath || "";
     const [kind, text] = pane.usbBusy
       ? ["busy", "Uploading: connects again when it has finished"]
       : pane.linking
@@ -735,6 +921,7 @@ function testPane(chip, index) {
   pane.showConnect = () => {
     const port = pane.mon.port;
     pane.showComLabel();
+    pane.showBlink();
     swap.hidden = !webSerialSupported || !pane.live() || !!pane.usbBusy || !!pane.linking;
     connect.disabled = !!pane.usbBusy || !!pane.linking;
     if (pane.usbBusy) {
@@ -788,8 +975,13 @@ function testPane(chip, index) {
         : "";
     const port = server ? null : open || testWin.ports.get(chip.id);
     com.classList.toggle("tw-com-none", !server && !port);
-    com.classList.remove("tw-com-ask");
+    // The list says it, unless the board hangs on the server's PC (its own port field).
+    com.hidden = webSerialSupported && !server;
+    pick.hidden = !com.hidden;
+    if (open && pane.chosen !== open) pane.chosen = open;
+    if (com.hidden && twView().document.activeElement !== pick) pane.showPorts().catch(() => {});
     com.onclick = null;
+    com.style.cursor = "";
     if (!port) {
       com.textContent = server || "COM: not chosen yet";
       com.title = server ? `${server}: this chip's port on the PC running Microflow` : "Shows this chip's COM port once you connect its terminal or upload to it";
@@ -799,17 +991,17 @@ function testPane(chip, index) {
     const bridge =
       (typeof UART_BRIDGES !== "undefined" && UART_BRIDGES[info.usbVendorId]) ||
       (info.usbVendorId === 0x303a ? "native USB" : "USB");
-    // A web page is told the USB chip, not the COM number: the person can type the one
-    // they picked in the browser's list, and it then shows everywhere.
-    const ask = !port.comLooking && (!port.comName || !!port.comTyped);
-    com.classList.toggle("tw-com-ask", ask && !port.comName);
-    com.onclick = ask ? () => twTypeCom(pane.mon) : null;
-    com.textContent = port.comName || (port.comMaybe?.length ? `${port.comMaybe.join(" or ")}?` : port.comLooking ? "COM…" : `${bridge} · COM number? ✎`);
+    // Windows gives the COM number, and the browser does not tell it to a web page: then the
+    // board's own Device ID says which one it is (💡 lights its LED). Nothing to type.
+    const id = open && open === browserSerial.port && chipLast?.id;
+    com.textContent = port.comName || (port.comMaybe?.length ? `${port.comMaybe.join(" or ")}?` : port.comLooking ? "COM…" : `USB${id ? ` · ${id}${comNotes()[id] ? ` (${comNotes()[id]})` : " (COM ?)"}` : ""}`);
+    com.onclick = !port.comName && id ? () => askComNote(id, twView()) : null;
+    com.style.cursor = com.onclick ? "pointer" : "";
     com.title = port.comName
-      ? `${port.comName} · ${bridge}${port.comTyped ? " (typed by you: click to change)" : ""}`
+      ? `${port.comName} · ${bridge}`
       : port.comMaybe?.length
         ? `${bridge}: one of ${port.comMaybe.join(", ")} (alike USB ports that could not be told apart)`
-        : `${bridge}: the browser does not tell a web page the COM number. Click to type the one you picked in its list.`;
+        : `${bridge}${id ? `, Device ID ${id}` : ""}. The browser does not tell a web page the COM number: click to note it.`;
   };
   pane.showCom = () => {
     pane.showConnect();
@@ -924,6 +1116,7 @@ function testPane(chip, index) {
     if (!port) port = await twPickPort();
     const other = [...serialLinks.values()].find((l) => l !== pane.mon && l.port === port);
     if (other) throw Error(`That port is open for ${chipsOf().find((c) => c.id === other.chipId)?.name || "another chip"} already.`);
+    await twComBefore(port);
     await pane.mon.connect(Number($("baudRate").value) || 115200, port);
     // Its start-up lines (the chip on screen: app.js serialHello asks) and its command
     // list (older firmware: unknown command).

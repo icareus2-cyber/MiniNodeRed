@@ -192,3 +192,29 @@ test("pin check: which pins the firmware tries, and what the result means", () =
   assert.equal(autoPinRows({ io: 0, n: 1, bad: [[0, 1]], busy: [] }, model)[0].ok, false);
   assert.equal(autoPinRows(null, model)[0].ok, null);
 });
+
+test("📡 MQTT test: a message to itself and to the other board, on a node that moves nothing", async () => {
+  const { autoMqtt } = require("../public/autotest.js");
+  const { ioModel } = require("../public/iopanel.js");
+  const ok = { wifi: 3, mqtt: 0, ip: "1.2.3.4" };
+  const sides = chat().map((flow, k) => ({ name: `Board ${"AB"[k]}`, flow, id: `chat-${"ab"[k]}`, model: ioModel(flow), status: ok }));
+  const { rows, tests } = autoMqtt(sides);
+  assert.deepEqual(rows.map((r) => r.ok), [true, true]);
+  assert.deepEqual(tests.map((t) => t.name), ["Board A: its own message, to the broker and back", "Board A → broker → Board B", "Board B: its own message, to the broker and back", "Board B → broker → Board A"]);
+  for (const t of tests) {
+    const [, id, node] = /^pub microflow\/(chat-[ab])\/cmd send (\S+) mq/.exec(t.steps[0].text);
+    assert.equal(sides[t.steps[1].board].id, id);
+    assert.equal(sides[t.steps[1].board].flow.nodes.find((n) => n.id === node).type, "debug");
+  }
+  // Lost on the way: told as such.
+  let now = 0;
+  const [r] = await runAutoTests(tests.slice(0, 1), { act: async () => {}, traces: () => [], now: () => now, sleep: async (ms) => (now += ms) });
+  assert.match(r.detail, /No feedback within 8 s/);
+  // What the boards say already.
+  const say = (a, b = ok) => autoMqtt([{ ...sides[0], status: a }, { ...sides[1], status: b }]);
+  assert.match(say({ wifi: 3, mqtt: -2 }).rows[0].name, /broker is not reached/);
+  assert.equal(say({ wifi: 3, mqtt: -2 }).tests.length, 1); // B to itself
+  assert.match(say({ wifi: 1, mqtt: -1 }).rows[0].name, /no WiFi/);
+  assert.equal(say({ net: 0 }).rows[0].ok, null);
+  assert.match(autoMqtt([sides[0], { ...sides[1], id: "chat-a" }]).rows[2].name, /same Device ID/);
+});

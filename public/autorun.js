@@ -49,7 +49,7 @@ async function autoPinCheck() {
 }
 // Which program the board has, against the flow on screen (asked fresh).
 async function autoProgramHere() {
-  const status = await handshake();
+  const status = await handshake(14);
   const { prog } = await api("analyze", { flow: chipFlow(), board: $("board").value });
   // Built for another board than the project's: its pins may be other ones.
   const kin = (id) => boards.find((b) => b.id === id)?.variantOf || id;
@@ -70,6 +70,7 @@ async function autoPreflight(program = null) {
 }
 // The real board of this page, ready for a test: node reports on. Returns "real" or "io".
 async function autoRealReady() {
+  if (ioState() === "wait") await handshake(14); // busy with its WiFi or broker: up to 20 s
   const state = ioState();
   if (!state) throw Error("The board is not connected. Press 🔌 Connect terminal first.");
   if (state === "wait") throw Error("The board does not answer. Upload this program to it first (Debug build).");
@@ -216,6 +217,14 @@ if (PANE)
       }
       autoBegin();
       return { state: "sim", rows: [] };
+    },
+    // 📡 MQTT test: this board as it is now, without the pin check.
+    beginMqtt: async () => {
+      await autoRealReady();
+      const p = await autoProgramHere();
+      if (p.state !== "same") throw Error(p.text);
+      autoBegin();
+      return { name: `Board ${PANE}`, flow: structuredClone(flow), id: chipLast.id, model: autoModel(flow), status: { ...chipLast } };
     },
     side: () => ({ name: `Board ${PANE}`, flow: structuredClone(flow), id: $("deviceId").value.trim() || "sim", model: autoModel(flow) }),
     act: (step) => autoActHere(step, autoModel(flow)),

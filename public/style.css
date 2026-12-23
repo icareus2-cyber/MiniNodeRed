@@ -4715,13 +4715,6 @@ body.test-window .test-log {
   color: #5f6f67;
   border-style: dashed;
 }
-/* The COM number is not known (a web site is not told it): click to type it. */
-.tw-com.tw-com-ask {
-  background: #fff4e0;
-  color: #7a4d00;
-  border-color: #d98a1f;
-  cursor: pointer;
-}
 /* A pane's Connect button while connected: "Connected COM19" (click disconnects). */
 button.tw-connected {
   background: #bfe3c9; /* deeper than the light green of other buttons */
@@ -5670,4 +5663,13 @@ button.stop-upload {
   border-color: #b3261e88;
   font-weight: 700;
   white-space: nowrap;
+}
+/* The pane's list of ports (testwindow.js) */
+select.tw-port {
+  width: auto;
+  min-width: 170px;
+  max-width: 340px;
+  margin: 0;
+  font: 600 14px Consolas, monospace;
+  padding: 3px 8px;
 }

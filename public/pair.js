@@ -201,19 +201,25 @@ if (!PANE) {
   };
   // Connects to the board that gives this answer (program and Device ID), among the ports
   // the browser lets this page use: pair.html has asked them before.
+  // want.any: a port whose board did not answer; it is connected all the same, so that its
+  // messages show. The one tried first is the port at the same place in the list.
   window.paneConnect = async (want) => {
     const p = testWin.panes[0];
     if (!p) return false;
     ioFollow.wait = true; // no ▶ Start real on a board that is let go again
     try {
-      for (const port of await navigator.serial.getPorts()) {
+      const ports = await navigator.serial.getPorts();
+      const first = ports[want.at];
+      for (const port of [...new Set([first, ...ports])].filter(Boolean)) {
         if (port.connected === false || p.mon.port) continue;
         try {
           await p.connect(port);
         } catch {
           continue; // open elsewhere
         }
-        const s = await handshake(3, 1200);
+        if (want.any) return true;
+        const s = await handshake(18, 1200);
+        if (!s && port === first) return true; // busy with its network now: it answered before
         if (s?.prog === want.prog && s.id === want.id) return true;
         await p.mon.disconnect().catch(() => {});
         chipLast = null;
@@ -222,6 +228,13 @@ if (!PANE) {
     } finally {
       ioFollow.wait = false;
     }
+  };
+  window.paneNoteCom = () => askComNote(chipLast?.id, window.parent);
+  // The board's way to the other one: "" when it is there, else what is missing.
+  const paneNet = (s) => {
+    if (!flow.nodes.some((n) => /^mqtt-/.test(n.type) && (n.config?.protocol || "mqtt") === "mqtt")) return null;
+    if (s.wifi !== undefined && s.wifi !== 3) return `no WiFi: ${describeWifi(s.wifi, selectedBoard()?.family)}`;
+    return s.mqtt === undefined || s.mqtt === 0 ? "" : `no MQTT broker: ${describeMqtt(s.mqtt)}`;
   };
   // What this side is, for the line above it.
   window.paneInfo = () => {
@@ -232,6 +245,11 @@ if (!PANE) {
       board: shortBoard($("board").value),
       link,
       state: p?.state || "",
+      com: comOfBoard(), // testwindow.js
+      comFound: !!browserSerial.port?.comFound,
+      id: chipLast?.id || "",
+      // Can it talk to the other board? null: not known, or it does not use MQTT.
+      net: link && link !== "wait" && chipLast ? paneNet(chipLast) : null,
       has: chipLast?.prog ? { ex: chipLast.ex || "", name: chipLast.flow || "", status: { prog: chipLast.prog, id: chipLast.id, flow: chipLast.flow, ex: chipLast.ex, board: chipLast.board } } : null,
     };
   };

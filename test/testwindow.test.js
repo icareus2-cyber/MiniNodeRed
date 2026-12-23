@@ -210,7 +210,9 @@ test("each pane always names its chip's COM port: open, for the upload, or the l
   assert.match(label, /open \|\| testWin\.ports\.get\(chip\.id\)/);
   assert.match(label, /chip\.id === currentChipId\(\) \? \$\("serialPort"\)\.value : chip\.serialPort/);
   assert.match(label, /COM: not chosen yet/);
-  assert.doesNotMatch(js, /com\.hidden = /);
+  // In the browser the list of ports says it, and an upload goes to the port chosen there.
+  assert.match(label, /com\.hidden = webSerialSupported && !server;\n\s+pick\.hidden = !com\.hidden;/);
+  assert.match(js, /pane\.chosen && pane\.chosen\.connected !== false\) return pane\.chosen;/);
   // Looked up while the upload uses the port: never opened to try it.
   assert.match(js, /chosen \? undefined : twPortBusy/);
   // No "Upload all chips" button: each chip has its own ↥ Upload.
@@ -257,7 +259,7 @@ test("an upload finds the pane's COM port once: the alike port that its pane jus
 
   const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8").replace(/\r\n/g, "\n");
   const fn = /async function testWinComForUpload\(chipId\) \{[\s\S]*?\n\}\n/.exec(js)[0];
-  assert.match(fn, /if \(port\.comName && !port\.comTyped\) return \{ com: port\.comName, lent: null \};/);
+  assert.match(fn, /if \(port\.comName\) return \{ com: port\.comName, lent: null \};/);
   assert.ok(fn.indexOf("await testWinTakePort(chipId)") < fn.indexOf("resolveCom("));
   assert.match(fn, /async \(path\) => !\(await twPortBusy\(path\)\)/);
   const panels = fs.readFileSync(path.join(__dirname, "../public/panels.js"), "utf8").replace(/\r\n/g, "\n");
@@ -367,12 +369,14 @@ test("a browser upload takes the chosen port from a pane of another chip (else i
   assert.match(said[0][1], /port taken by an upload/);
   assert.equal(await release({}), false);
   const flash = fs.readFileSync(path.join(__dirname, "../public/webflash.js"), "utf8").replace(/\r\n/g, "\n");
-  assert.match(flash, /const port = await navigator\.serial\.requestPort\(\);\n\s+\/\/[^\n]*\n\s+if \(typeof testWinRelease === "function"\) await testWinRelease\(port\);/);
+  assert.match(flash, /const port = await navigator\.serial\.requestPort\(\);\n[^\n]*\n\s+\/\/[^\n]*\n\s+if \(typeof testWinRelease === "function"\) await testWinRelease\(port\);/);
 });
 
-test("the COM number a person types is read; anything else is refused", () => {
+test("a COM number that the browser does not tell can be noted once per board", () => {
   const { comNumber } = require("../public/testwindow");
   assert.deepEqual(["COM7", "com 12", " 7 ", "COM", "", null, "COM0", "tty"].map(comNumber), ["COM7", "COM12", "COM7", "", "", "", "", ""]);
+  const flash = fs.readFileSync(path.join(__dirname, "../public/webflash.js"), "utf8");
+  assert.match(flash, /uploadPicked === port && !port\.comName/); // a newly picked port: noted again
 });
 
 test("⟲ Reboot of the pane restarts its own board, also one on the chip's own USB (no reset line)", () => {

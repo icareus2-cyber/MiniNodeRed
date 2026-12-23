@@ -2800,6 +2800,7 @@ function boardCheck() {
         board: $("board").value,
       });
       progWanted = prog || null; // the board's program is compared with it (iopanel.js)
+      if (typeof testWin !== "undefined") for (const p of testWin.panes) p.showBlink?.();
       ioModeShow();
       box.replaceChildren(
         ...errors.map((m) => el("div", "check-error", "✗ " + m)),

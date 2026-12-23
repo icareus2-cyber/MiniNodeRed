@@ -27,7 +27,8 @@ function layout() {
   by("empty").hidden = !!shown().length;
   by("add").hidden = pairMode !== "real";
   by("again").hidden = pairMode !== "sim";
-  for (const id of ["autotest", "flows", "again"]) by(id).disabled = !shown().length;
+  by("mqtt").hidden = pairMode !== "real";
+  for (const id of ["autotest", "mqtt", "flows", "again"]) by(id).disabled = !shown().length;
   by("sim").setAttribute("aria-pressed", String(pairMode === "sim"));
   by("real").setAttribute("aria-pressed", String(pairMode === "real"));
   by("real").disabled = !usb;
@@ -96,18 +97,26 @@ async function start() {
 }
 // ── The boards on USB ──
 let finding = false;
+let waiting = null;
 // Asks every port this page may use that is not connected here, and opens what each board
 // runs: #76A on the left, #76B on the right, anything else on a free side.
 async function findBoards(ports = null) {
   if (finding || pairMode !== "real") return;
   finding = true;
-  for (const id of ["add", "sim", "autotest"]) by(id).disabled = true;
+  for (const id of ["add", "sim", "autotest", "mqtt"]) by(id).disabled = true;
   try {
-    note("🔎 Looking for boards on USB…");
-    const all = (ports || (await navigator.serial.getPorts())).filter((p) => p.connected !== false);
+    const t0 = Date.now();
+    const wait = () => note(`🔎 Asking the boards on USB which program they run… ${Math.round((Date.now() - t0) / 1000)} s (a board that is looking for its WiFi or MQTT broker answers after up to 20 s)`);
+    wait();
+    waiting = setInterval(wait, 1000);
+    const granted = await navigator.serial.getPorts();
+    const all = (ports || granted).filter((p) => p.connected !== false);
     if (!all.length)
       return note("Press 🔌 Choose a board and pick its port (only the first time: the browser asks once for each board). Microflow then sees by itself which program it runs.");
-    const answers = (await Promise.all(all.map((p) => askPort(p)))).filter(Boolean);
+    const heard = (await Promise.all(all.map(async (p) => ({ at: granted.indexOf(p), s: await askPort(p) })))).filter((x) => x.s);
+    clearInterval(waiting);
+    const answers = heard.filter((x) => !x.s.silent).map((x) => ({ ...x.s, at: x.at }));
+    const quiet = heard.filter((x) => x.s.silent);
     const told = answers.filter((s) => s.prog);
     const connected = new Set(shown().filter((s) => paneOf(s)?.paneInfo?.()?.link));
     const taken = new Set(connected);
@@ -134,7 +143,7 @@ async function findBoards(ports = null) {
     await listFlows();
     if (place.length) {
       // Sides without a board go (the second one comes back with ＋ Second board).
-      for (const side of shown()) if (!taken.has(side)) openSide(side, "");
+      if (heard.length <= place.length) for (const side of shown()) if (!taken.has(side)) openSide(side, "");
       const changed = place.filter((p) => pair[p.side] !== p.id || !frames[p.side]);
       for (const p of changed) openSide(p.side, p.id);
       layout();
@@ -142,18 +151,26 @@ async function findBoards(ports = null) {
       // One after the other: each side takes the port whose board gives this answer.
       for (const p of place) {
         note(`🔌 Connecting ${p.status.ex ? "#" + p.status.ex : `“${p.status.flow}”`}…`);
-        await (await frames[p.side]).paneConnect({ prog: p.status.prog, id: p.status.id });
+        await (await frames[p.side]).paneConnect({ prog: p.status.prog, id: p.status.id, at: p.status.at });
       }
     }
+    // Ports that opened, but whose board said nothing: connected to the sides that are free,
+    // so that what the board prints shows there.
+    const mute = [...quiet, ...answers.filter((s) => !s.prog)];
+    for (const side of shown()) {
+      if (!mute.length || paneOf(side)?.paneInfo?.()?.link) continue;
+      await (await frames[side]).paneConnect({ any: true, at: mute.shift().at });
+    }
     const old = answers.length - told.length,
-      silent = all.length - answers.length - connected.size;
+      silent = all.length - heard.length - connected.size;
     note(
       [
         full && "Two boards are open already: more cannot be shown.",
         ...unknown.map((name) => `A board runs “${name}”, which is not among your saved projects, so it cannot be opened here.`),
         old > 0 && `A board is there whose program does not say its name (uploaded with an older Microflow). ${shown().length ? "Upload the project below to it once more" : "Press ◀ Back to editing, open its project and upload it once more"}; then it is recognised.`,
-        !answers.length && !connected.size && `No board answered. It needs a Microflow program (Debug build) and a free port (close PuTTY and other Microflow tabs). A new board: ${shown().length ? "↥ Upload the project below to it" : "press ◀ Back to editing, open a project and upload it"}.`,
-        answers.length && silent > 0 && "Another USB port did not answer: no Microflow program there, or it is open elsewhere.",
+        quiet.length > 0 && `${quiet.length === 1 ? "A USB port is" : quiet.length + " USB ports are"} open, but the board does not answer. ${shown().length ? "Look at its messages in the terminal below, or press ⟲ Reboot. No messages at all: it has no Microflow program yet (↥ Upload), or it is another device." : "It has no Microflow program yet, or it is another device: press ◀ Back to editing, open a project and upload it."}`,
+        !heard.length && !connected.size && `No board answered. It needs a Microflow program (Debug build) and a free port (close PuTTY and other Microflow tabs). A new board: ${shown().length ? "↥ Upload the project below to it" : "press ◀ Back to editing, open a project and upload it"}.`,
+        heard.length > 0 && silent > 0 && "Another USB port could not be opened: another page or program uses it.",
       ]
         .filter(Boolean)
         .join("\n"),
@@ -161,6 +178,7 @@ async function findBoards(ports = null) {
   } catch (e) {
     note("⚠ " + (e.detail || e.message));
   } finally {
+    clearInterval(waiting);
     finding = false;
     by("add").disabled = by("sim").disabled = false;
     layout();
@@ -185,15 +203,26 @@ setInterval(() => {
   for (const side of shown()) {
     const info = paneOf(side)?.paneInfo?.();
     if (!info) continue;
-    const key = JSON.stringify(info);
+    const key = JSON.stringify([info, pairMode, shown().length]);
     const box = by("id" + side);
     if (box.dataset.key === key) continue;
     box.dataset.key = key;
     const other = info.link && info.has && (info.state === "other" || info.state === "older");
+    // "Board A (COM7)": found by itself, or noted by a click.
+    const title = by("title" + side);
+    title.textContent = `${shown().length < 2 ? "Board" : "Board " + side}${pairMode === "real" && info.link ? ` (${info.com || "COM ?"})` : ""}`;
+    const canNote = pairMode === "real" && info.link && !info.comFound && !!info.id;
+    title.onclick = canNote ? () => paneOf(side)?.paneNoteCom() : null;
+    title.classList.toggle("note", canNote);
+    title.title = canNote ? "The browser does not tell the COM number. Click to note it: it is remembered for this board" : "";
     const tag = Object.assign(document.createElement("b"), { className: "tag", textContent: info.ex ? "#" + info.ex : "", hidden: !info.ex });
-    const text = pairMode === "sim" ? "simulated" : !info.link ? "not connected" : info.state === "same" ? (info.link === "real" ? "✓ on the board, without Simulate" : "✓ on the board") : other ? (info.state === "older" ? "⚠ the board has another version" : `⚠ the board runs ${info.has.ex ? "#" + info.has.ex : `“${info.has.name}”`}`) : info.link === "wait" ? "waiting for the board…" : "connected";
-    const state = Object.assign(document.createElement("span"), { className: `state ${pairMode === "sim" || !info.link ? "" : info.state === "same" && info.link !== "real" ? "good" : "warn"}`, textContent: text });
+    const text = pairMode === "sim" ? "simulated" : !info.link ? "🔌 NOT CONNECTED: press Choose a board" : info.state === "same" ? (info.link === "real" ? "✓ on the board, without Simulate" : "✓ on the board") : other ? (info.state === "older" ? "⚠ the board has another version" : `⚠ the board runs ${info.has.ex ? "#" + info.has.ex : `“${info.has.name}”`}`) : info.link === "wait" ? "waiting for the board…" : "connected";
+    const state = Object.assign(document.createElement("span"), { className: `state ${pairMode === "sim" ? "" : !info.link ? "warn" : info.state === "same" && info.link !== "real" ? "good" : "warn"}`, textContent: text });
     box.replaceChildren(tag, state);
+    // Its USB port, and whether it reaches the other board.
+    if (pairMode === "real" && info.link) {
+      if (info.net !== null) box.append(Object.assign(document.createElement("span"), { className: `state ${info.net ? "warn" : "good"}`, title: info.net, textContent: info.net ? `⚠ ${/^no WiFi/.test(info.net) ? "no WiFi" : "MQTT broker not reached"}: it cannot talk to the other board` : "· MQTT ✓" }));
+    }
     if (other && info.state === "other") {
       const open = Object.assign(document.createElement("button"), { textContent: "Open it", title: "Opens the project this board runs" });
       open.onclick = async () => {
@@ -261,7 +290,8 @@ for (const side of SIDES) {
 }
 // 🧪 Auto test (autotest.js): the boards as they run now, simulated or real.
 let autoStop = false;
-by("autotest").onclick = async () => {
+// The result list with its ■ Stop and ✕ Close; busy(on) locks the page meanwhile.
+function resultArea() {
   const area = by("autoResults");
   const view = autoResultsView(() => (autoStop = true));
   area.replaceChildren(view.box);
@@ -269,12 +299,52 @@ by("autotest").onclick = async () => {
   const close = Object.assign(document.createElement("button"), { textContent: "✕ Close", onclick: () => (area.hidden = true), hidden: true });
   view.stop.after(close);
   const busy = (on) => {
-    for (const id of ["autotest", "sim", "real", "again", "back", "add", "second", "editA", "editB", "pickA", "pickB"]) by(id).disabled = on;
+    for (const id of ["autotest", "mqtt", "sim", "real", "again", "back", "add", "second", "editA", "editB", "pickA", "pickB"]) by(id).disabled = on;
     view.stop.hidden = !on;
     close.hidden = on;
   };
   busy(true);
   autoStop = false;
+  return { view, busy };
+}
+const pageIo = (panes) => ({
+  boards: panes.map((_, k) => k),
+  now: () => Date.now(),
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  stopped: () => autoStop,
+  traces: (k) => panes[k].paneAuto.traces(),
+  act: (k, step) => panes[k].paneAuto.act(step),
+});
+// 📡 MQTT test: is there feedback from the broker? (autotest.js autoMqtt)
+by("mqtt").onclick = async () => {
+  const { view, busy } = resultArea();
+  view.say("Asking the boards… (up to 20 s while a board looks for its broker)");
+  const panes = [],
+    sides = [];
+  try {
+    for (const side of shown()) {
+      const w = await frames[side];
+      sides.push(
+        await w.paneAuto.beginMqtt().catch((e) => {
+          throw Error((shown().length > 1 ? `Board ${side}: ` : "") + e.message);
+        }),
+      );
+      panes.push(w);
+    }
+    const { rows, tests } = autoMqtt(sides);
+    view.say("Sending messages through the broker…");
+    const results = await runAutoTests(tests, pageIo(panes), { before: rows, report: view.add, nodeName: (k, id) => `${shown().length > 1 ? `Board ${shown()[k]} · ` : ""}${sides[k].flow.nodes.find((n) => n.id === id)?.label || "the board"}` });
+    const bad = results.filter((r) => r.ok === false).length;
+    view.say(autoStop ? "Stopped" : bad ? "✗ MQTT has a problem: see below" : tests.length ? "✓ MQTT works: every message came back" : "MQTT: see below");
+  } catch (e) {
+    view.say("✗ " + (e.detail || e.message));
+  } finally {
+    for (const w of panes) w.paneAuto.end();
+    busy(false);
+  }
+};
+by("autotest").onclick = async () => {
+  const { view, busy } = resultArea();
   view.say("Starting…");
   const panes = [];
   const on = shown(),
@@ -309,14 +379,7 @@ by("autotest").onclick = async () => {
     const { tests, notes } = autoTests(sides, { simulated: pairMode === "sim" });
     const name = (k, id) => `${many ? `Board ${on[k]} · ` : ""}${id === null ? "the board" : sides[k].flow.nodes.find((n) => n.id === id)?.label || id}`;
     view.say(`Testing… (${tests.length} tests)`);
-    const io = {
-      boards: on.map((_, k) => k),
-      now: () => Date.now(),
-      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-      stopped: () => autoStop,
-      traces: (k) => panes[k].paneAuto.traces(),
-      act: (k, step) => panes[k].paneAuto.act(step),
-    };
+    const io = pageIo(panes);
     const results = await runAutoTests(tests, io, { real: states.includes("real"), nodeName: name, report: view.add, before });
     for (const n of notes) view.note(n);
     view.say(

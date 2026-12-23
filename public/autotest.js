@@ -174,6 +174,54 @@ function autoTests(sides, { model, simulated = true } = {}) {
   return { tests, notes };
 }
 
+// ── 📡 MQTT test ──
+// Does a message come back from the broker? Each board sends one to its own command topic
+// (microflow/<Device ID>/cmd, every Debug build listens there) that gives a value to one of
+// its nodes, and with two boards also to the other's. The node is one that moves nothing.
+// sides: { name, flow, id, model, status } (status: what the board says of itself).
+// Returns { rows, tests }: what the boards say, and the messages to try.
+function autoMqtt(sides) {
+  const rows = [],
+    tests = [];
+  const many = sides.length > 1;
+  const on = (k) => (many ? `${sides[k].name}: ` : "");
+  const quiet = ({ flow: doc, model }) => {
+    const outs = new Set(model.outputs.map((o) => o.id));
+    const moves = (id, seen = new Set()) =>
+      outs.has(id) || (!seen.has(id) && (seen.add(id), doc.edges.some((e) => e.from === id && moves(e.to, seen))));
+    // A Debug box first; else a box that nothing follows, or that reaches no output or radio.
+    const ends = (n) => !doc.edges.some((e) => e.from === n.id);
+    return doc.nodes.find((n) => n.type === "debug") || doc.nodes.find((n) => ends(n) && !outs.has(n.id) && !/-out$|^web-/.test(n.type)) || doc.nodes.find((n) => n.type === "mqtt-in" && !moves(n.id)) || null;
+  };
+  const up = sides.map((s, k) => {
+    const { wifi, mqtt, net, ip } = s.status || {};
+    if (net === 0) return rows.push({ name: `${on(k)}MQTT is not in this program`, ok: null, detail: "It was built without MQTT (Device panel: Use MQTT)." }), false;
+    if (wifi !== undefined && wifi !== 3) return rows.push({ name: `${on(k)}no WiFi`, ok: false, detail: "Check the network name and password in the Device panel, and upload again. The boards need 2.4 GHz." }), false;
+    if (mqtt !== 0)
+      return rows.push({ name: `${on(k)}the MQTT broker is not reached`, ok: false, detail: `WiFi is connected${ip ? ` (${ip})` : ""}, but the broker gave no answer (state ${mqtt}). A public broker may be down: try again later, or upload with another broker.` }), false;
+    rows.push({ name: `${on(k)}WiFi and broker connected`, ok: true, detail: ip ? `Address ${ip}` : "" });
+    return true;
+  });
+  if (many && sides[0].id && sides[0].id === sides[1].id)
+    rows.push({ name: "Both boards have the same Device ID", ok: false, detail: `“${sides[0].id}”: the broker keeps only one of them connected. Give each its own (Device panel), and upload again.` });
+  else
+    for (const a of sides.keys())
+      for (const b of a ? [a, 0] : [...sides.keys()]) {
+        const to = quiet(sides[b]);
+        if (!up[a] || !up[b] || !to) continue;
+        const token = `mq${a}${b}${Math.random().toString(36).slice(2, 6)}`;
+        tests.push({
+          name: a === b ? `${on(a)}its own message, to the broker and back` : `${sides[a].name} → broker → ${sides[b].name}`,
+          moves: false,
+          steps: [
+            { board: a, do: "command", text: `pub microflow/${sides[b].id}/cmd send ${to.id} ${token}` },
+            { board: b, do: "expect", node: to.id, value: token, ms: 8000, lost: "No feedback within 8 s: the message was lost on the way." },
+          ],
+        });
+      }
+  return { rows, tests };
+}
+
 // ── Before a real board is tested ──
 // Does it run the flow on screen? status: what the board says of itself; want: the flow's
 // { hash, name, ex } (lib/progfw.js). state: same | older (another version of it) | other |
@@ -314,7 +362,7 @@ async function runAutoTests(tests, io, { real = false, nodeName = (_, id) => id,
       }
       const want = s.value !== undefined ? `“${s.value}”` : s.contains !== undefined ? `something with “${s.contains}”` : "a value";
       const others = [...new Set(seen().map((x) => `“${String(x.value).slice(0, 60)}”`))].slice(0, 4);
-      failed = `${nodeName(s.board, s.node)} did not handle ${want} within ${ms / 1000} s${others.length ? `; it handled ${others.join(", ")}` : ""}.`;
+      failed = s.lost || `${nodeName(s.board, s.node)} did not handle ${want} within ${ms / 1000} s${others.length ? `; it handled ${others.join(", ")}` : ""}.`;
       break;
     }
     if (io.stopped?.()) break;
@@ -369,4 +417,4 @@ function autoResultsView(onStop) {
     clear: () => list.replaceChildren(),
   };
 }
-if (typeof module !== "undefined") module.exports = { autoProgram, autoPinRows, autoTests, autoCheckTests, runAutoTests, autoSummary, autoReportText, autoReaches };
+if (typeof module !== "undefined") module.exports = { autoMqtt, autoProgram, autoPinRows, autoTests, autoCheckTests, runAutoTests, autoSummary, autoReportText, autoReaches };

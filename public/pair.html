@@ -37,7 +37,8 @@
       .auto-skip b { color: #7a5200; }
       [hidden] { display: none !important; }
       main.one { grid-template-columns: 1fr; }
-      .id { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+      .id { display: inline-flex; align-items: center; gap: 2px 8px; flex-wrap: wrap; }
+      section b.note { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 4px; }
       .id .tag { font-size: 24px; background: #1e6b40; color: #fff; padding: 0 10px; border-radius: 8px; }
       .id .state { color: #4c6359; }
       .id .good { color: #1e7a45; font-weight: 700; }
@@ -59,6 +60,7 @@
       <button id="sim" aria-pressed="false" title="Runs on this PC; two boards with MQTT and ESP-NOW between them. No board needed">▶ Simulate</button>
       <button id="real" aria-pressed="false" title="The boards on this computer's USB: found by themselves, each with its own connection">⚙ Real board</button>
       <button id="autotest" title="Microflow tries the board by itself: every command, message, input, output and timer, and tells what works">🧪 Auto test</button>
+      <button id="mqtt" title="Each board sends a message to the MQTT broker, and Microflow looks whether it comes back; two boards also to each other. No pin moves">📡 MQTT test</button>
       <button id="flows" aria-pressed="false" title="Shows each board's flow above its panel">⌘ Show flows</button>
       <button id="again" title="Start the simulation again">↻ Restart</button>
     </header>
