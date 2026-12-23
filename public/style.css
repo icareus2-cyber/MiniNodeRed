@@ -5757,3 +5757,114 @@ dialog.upload-port::backdrop {
 .upload-port .up-known[hidden] {
   display: none;
 }
+.upload-port button.up-forget {
+  margin-left: auto;
+  border-color: transparent;
+  background: transparent;
+  color: #a3271b;
+}
+/* An RGB LED's lamp is a button, with colours beside it (iopanel.js) */
+button.io-lamp.io-act {
+  width: 24px;
+  height: 24px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  background: #fff;
+}
+.io-colours {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.io-row button.io-colour {
+  width: 22px;
+  height: 22px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border-radius: 5px;
+  border: 1px solid #8a978f;
+}
+.io-row button.io-colour:disabled,
+button.io-lamp:disabled {
+  opacity: 0.4;
+}
+/* 🧪 Test board: what is above the inputs, outputs and terminal takes few lines (pair.js) */
+.pane-real .test-pane {
+  gap: 4px;
+}
+.pane-real .test-pane-head {
+  gap: 6px;
+}
+.pane-real .test-pane-head > strong,
+.pane-real .test-pane-head:has(.test-dot.on) > .muted {
+  display: none;
+}
+.pane-real .test-pane-head > .muted {
+  flex: 0 1 auto;
+}
+.pane-real .test-pane-head button {
+  padding: 3px 8px;
+  min-height: 0;
+}
+.pane-real .tw-port {
+  flex: 1 1 150px;
+  min-width: 120px;
+}
+.pane-real .tw-upload {
+  padding-bottom: 4px;
+}
+.pane-real .tw-upload > div {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.pane-real .tw-upload > div > * {
+  flex: 1 1 100%;
+  order: 3;
+}
+.pane-real .tw-upload > div > .with-simulate {
+  flex: 0 0 auto;
+  order: 1;
+  align-items: center;
+  margin: 0;
+  padding: 4px 9px;
+}
+.pane-real .with-simulate .muted {
+  display: none;
+}
+.pane-real .tw-upload > div > .upload-row {
+  flex: 1 1 300px;
+  order: 2;
+}
+.pane-real .tw-upload > div > .upload-broker:not([open]),
+.pane-real .tw-upload > div > .upload-details:not([open]),
+.pane-real .tw-upload > div > .upload-line {
+  flex: 0 1 auto;
+  order: 4;
+}
+.pane-real .tw-upload > div > .upload-line {
+  order: 5;
+  margin-left: auto;
+}
+.pane-dock .io-mode {
+  padding: 3px 10px;
+  flex-wrap: nowrap;
+}
+.pane-dock .io-mode > span:not(.io-prog) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* (The line above the window says that the board has this program.) */
+.pane-dock .io-prog-same {
+  display: none;
+}
+.pane-dock .io-mode:has(.io-prog:not(.io-prog-same)) {
+  flex-wrap: wrap;
+}

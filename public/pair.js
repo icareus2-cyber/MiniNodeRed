@@ -161,7 +161,7 @@ if (!PANE) {
     testWinBuild();
     const pane = testWin.panes[0].box;
     pane.querySelector(".pane-real-bar")?.remove();
-    pane.prepend(bar);
+    pane.querySelector(".test-pane-head").append(bar); // one line: port, boards, start / stop
     testWin.panes[0].upload.after(ioPanelBox());
     testWinUploads(true);
   }

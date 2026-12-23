@@ -27,12 +27,13 @@ function autoTopic(filter, topic) {
   }
   return f.length === t.length;
 }
-const isRadio = (n, dir) => n.type === "mqtt-" + dir;
-const radioProtocol = (n) => n.config?.protocol || "mqtt";
+const isRadio = (n, dir) => n.type === "mqtt-" + dir || n.type === "ble-" + dir;
+const radioProtocol = (n) => (/^ble-/.test(n.type) ? "ble" : n.config?.protocol || "mqtt");
 // Does what Radio out o (board a) sends reach Radio in i (board b)?
 function autoReaches(o, a, i, b, ids, simulated) {
   const p = radioProtocol(o),
     q = radioProtocol(i);
+  if (p === "ble" || q === "ble") return p === q && a !== b && o.config?.link === i.config?.link;
   if (p === "i2c" || q === "i2c")
     return !simulated && p === q && a !== b && (o.config.i2cRole || "controller") !== (i.config.i2cRole || "controller");
   const at = (n, k) => String(n.config?.topic || "").replaceAll("{{device}}", ids[k] || "{{device}}");
@@ -104,7 +105,7 @@ function autoTests(sides, { model, simulated = true } = {}) {
       if (!to.length) {
         if (many)
           notes.push(
-            `${on(k)}“${label(o)}” sends to ${radioProtocol(o) === "i2c" ? "an I2C address" : `“${o.config?.topic || ""}”`}, and no Radio in of these two projects listens there${simulated && radioProtocol(o) === "i2c" ? " (I2C is not simulated between boards)" : ""}.`,
+            `${on(k)}“${label(o)}” sends to ${radioProtocol(o) === "i2c" ? "an I2C address" : `“${o.config?.topic || o.config?.link || ""}”`}, and no Radio in of these two projects listens there${simulated && radioProtocol(o) === "i2c" ? " (I2C is not simulated between boards)" : ""}.`,
           );
         continue;
       }

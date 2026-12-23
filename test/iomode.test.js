@@ -150,3 +150,10 @@ test("With Simulate: always in Serial I/O mode, on any board, without a jumper; 
   assert.doesNotMatch(make("esp32"), /mfIo\b/);
   assert.match(make("freenove-s3cam"), /mfIo = mfIoJumper\(\);/);
 });
+
+test("the panel's RGB LED is a button: it lights this board's LED without MQTT", () => {
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "../public/iopanel.js"), "utf8");
+  assert.match(js, /ioCommand\(`send \$\{r\.id\} \$\{colour\}`\)/);
+  assert.match(js, /lamp\.onclick = \(\) => light\(lit \? "off" : "green"\)/);
+  assert.match(js, /emuSend\("sim on"\)/); // real pins: the board is asked to report
+});

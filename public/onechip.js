@@ -54,6 +54,8 @@ const TWO_BOARDS = {
   "esp32s3-two-chip-mqtt-test": [["Chip 1 · Pinger", "esp32s3"], ["Chip 2 · Echo", "esp32s3"]],
   "esp8266-esp32-i2c-link-test": [["Chip 1 · ESP8266 (controller)", "esp8266"], ["Chip 2 · ESP32 (peripheral)", "esp32"]],
   "freenove-s3-two-board-chat": [["Board A", "freenove-s3cam"], ["Board B", "freenove-s3cam"]],
+  "freenove-s3-two-board-chat-espnow": [["Board A", "freenove-s3cam"], ["Board B", "freenove-s3cam"]],
+  "freenove-s3-two-board-chat-bluetooth": [["Board A", "freenove-s3cam"], ["Board B", "freenove-s3cam"]],
 };
 // The list's entries: such an example as its two boards, each for its own board.
 function exampleEntries(list, board, boards) {

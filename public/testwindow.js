@@ -1023,6 +1023,7 @@ function testPane(chip, index) {
     if (!on && /^Serial read failed: /.test(message)) pane.linkError = `the connection was lost: ${message.slice(20)}`;
     if (on && typeof clearPortMissing === "function") clearPortMissing(); // panels.js
     state.textContent = !on && (pane.uploading || pane.usbBusy) ? "uploading…" : message.replace(/^Web Serial /, "");
+    dot.title = state.textContent; // the green dot tells it in 🧪 Test board (no room for the words)
     pane.showCom(); // and the Connect button: "Connected COM19" or Connect
   };
   pane.mon = serialLinkFor(chip.id);

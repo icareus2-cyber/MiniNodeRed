@@ -98,7 +98,7 @@ async function askUploadPort(chipId, job = null) {
       row.append(input, go);
       const others = window.parent.comOfOther?.(PANE) || [];
       const known = [...new Set(Object.values(comNotes()))].sort((a, b) => a.slice(3) - b.slice(3));
-      const last = port.comName || comNotes()[$("deviceId").value.trim()] || "";
+      let last = port.comName || comNotes()[$("deviceId").value.trim()] || "";
       // The numbers used before: one click, nothing to type wrong.
       const quick = el("div", "up-row up-known");
       for (const com of known.filter((c) => !others.includes(c)).slice(0, 8)) {
@@ -107,16 +107,28 @@ async function askUploadPort(chipId, job = null) {
         b.onclick = () => ((input.value = com), form.requestSubmit());
         quick.append(b);
       }
-      quick.hidden = !quick.children.length;
+      // They are only notes, and one may be wrong: said so, and cleared with one click.
+      const typed = el("p", "", "Numbers you typed before (not read from the browser). Press one only if it is the one you chose just now:");
+      const forget = el("button", "up-forget", "✕ Forget these numbers");
+      forget.type = "button";
+      forget.onclick = () => {
+        for (const id of Object.keys(comNotes())) if (!others.includes(comNotes()[id])) setComNote(id, "");
+        known.length = 0;
+        last = port.comName = input.value = "";
+        typed.hidden = quick.hidden = true;
+        input.oninput();
+        input.focus();
+      };
+      typed.hidden = quick.hidden = !quick.children.length;
+      quick.append(forget);
       let sure = ""; // the number asked about: pressed again, it is taken
       input.oninput = () => ((sure = ""), (wrong.textContent = ""), (go.textContent = "↥ Upload to this board"));
-      form.append(el("strong", "", "Which COM number did you choose?"), el("p", "", "The browser keeps it to itself. Typed here, it shows beside this board. You can also leave it empty."), quick, row, wrong);
+      form.append(el("strong", "", "Which COM number did you choose?"), el("p", "", "The browser keeps it to itself. Typed here, it shows beside this board. You can also leave it empty."), typed, quick, row, wrong);
       form.onsubmit = (e) => {
         e.preventDefault();
         const com = comNumber(input.value);
         if (input.value.trim() && !com) return void (wrong.textContent = "Type a number such as COM7, or leave it empty.");
-        if (com && others.includes(com)) return void (wrong.textContent = `${com} is the other board. Cancel and choose this board's port.`);
-        const doubt = sure === com ? "" : comDoubt(com, last, known);
+        const doubt = sure === com ? "" : com && others.includes(com) ? `${com} is noted for the other board. Did you choose this board's port? If ${com} is right, the other board's number is wrong: correct it there.` : comDoubt(com, last, known);
         if (doubt) {
           sure = com;
           go.textContent = `Yes, it is ${com}: upload`;

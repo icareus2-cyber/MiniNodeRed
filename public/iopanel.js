@@ -117,6 +117,7 @@ function simulateBox() {
       : tick.checked
         ? "for 🧪 Test board: the program runs on the chip, but its pins are worked from this PC and what is wired to them does not move"
         : "the finished program on its real pins; 🧪 Test board can then try only commands and messages";
+    label.title = say.textContent; // 🧪 Test board shows only the tick
     label.classList.toggle("on", tick.checked);
   };
   tick.onchange = () => {
@@ -215,11 +216,15 @@ function ioPanelBuild(force = false) {
         if (c.answer) ioPanel.rows.set(c.answer, { show: (x) => (v.textContent = x.slice(0, 200)) });
         continue;
       }
+      // "Type: led red" on the box: its example, also sent when nothing is typed.
+      const example = c.label.match(new RegExp(`^Type: ${c.word} (.+)$`))?.[1] || "";
       const text = field(`Text after ${c.word}`, kept(c.id, ""));
+      if (example) text.placeholder = `e.g. ${example}`;
       const go = el("button", "io-act", "Send");
       go.title = `Types “${c.word} <text>” in the board's terminal`;
       g.append(
         form([el("b", "io-word", c.word), text, go, ...(c.protocol ? [where(c)] : [])], () => {
+          if (!text.value.trim()) text.value = example;
           ioPanel.sent.set(c.id, text.value);
           return ioCommand(`${c.word} ${text.value}`.trim());
         }),
@@ -307,12 +312,53 @@ function ioPanelBuild(force = false) {
     const g = group("Outputs");
     for (const r of m.outputs) {
       const row = el("div", "io-row"),
-        lamp = el("span", "io-lamp"),
+        lamp = el(r.kind === "colour" ? "button" : "span", "io-lamp"),
         v = el("output", "io-value", "—");
       row.append(...(r.kind === "value" ? [] : [lamp]), el("span", "io-name", r.label), v, gpio(r));
       g.append(row);
+      let waits = null; // a click whose answer is not there yet
+      let lit = false;
+      if (r.kind === "colour") {
+        // The LED itself, without the other board or MQTT: a click lights it or puts it out,
+        // the colours beside it choose one. The lamp follows what the board reports.
+        const light = (colour) =>
+          attempt(async () => {
+            clearTimeout(waits);
+            v.textContent = "…";
+            waits = setTimeout(() => (v.textContent = "no answer from the board: press ⟲ Reboot, or upload again"), 3000);
+            try {
+              await ioCommand(`send ${r.id} ${colour}`);
+            } catch (e) {
+              clearTimeout(waits);
+              v.textContent = "not sent";
+              throw e;
+            }
+          })();
+        lamp.classList.add("io-act");
+        lamp.type = "button";
+        lamp.setAttribute("aria-label", `${r.label}: on or off`);
+        lamp.title = "Lights this board's LED, or puts it out";
+        lamp.onclick = () => light(lit ? "off" : "green");
+        const colours = el("span", "io-colours");
+        for (const c of ["red", "green", "blue"]) {
+          const b = el("button", "io-act io-colour");
+          b.type = "button";
+          b.style.background = c;
+          b.title = c;
+          b.setAttribute("aria-label", `${r.label}: ${c}`);
+          b.onclick = () => light(c);
+          colours.append(b);
+        }
+        const off = el("button", "io-act", "Off");
+        off.type = "button";
+        off.onclick = () => light("off");
+        colours.append(off);
+        v.before(colours);
+      }
       ioPanel.rows.set(r.id, {
         show: (x) => {
+          clearTimeout(waits);
+          lit = !ioOff(x);
           const colour = r.kind === "colour" ? ioColour(x) : ioOff(x) ? "" : "#f5a623";
           lamp.style.background = colour;
           v.textContent = r.kind === "lamp" ? (ioOff(x) ? "off" : "on") : x.slice(0, 80);
@@ -347,6 +393,7 @@ function ioModeShow() {
     "": ["Not connected", `Connect the terminal below, or upload first. ${how}`],
   }[state];
   ioPanel.mode.replaceChildren(el("b", "", name), el("span", "", text));
+  ioPanel.mode.title = text;
   // Which program the board has.
   if (prog) ioPanel.mode.append(el("span", `io-prog io-prog-${prog.state}`, prog.state === "same" ? `✓ On the board: ${prog.text}` : `⚠ ${prog.text}`));
   for (const c of ioPanel.body.querySelectorAll(".io-act, .io-pin")) c.disabled = c.classList.contains("io-pin") ? !live : !state;
@@ -356,6 +403,10 @@ function ioModeShow() {
 let ioFollowing = false;
 function ioFollow(status) {
   if (ioFollow.wait) return; // pair.js: looking for its board
+  // On its real pins a board reports nothing until it is asked: then the lamps and values
+  // here stayed empty though the board worked. The reports change nothing on the pins.
+  if (status.emu && !status.io && !status.sim && !emuActive && ioPanel.box?.isConnected && serialConnected() && !$("upload").disabled)
+    emuSend("sim on").catch(() => {});
   if (status.io && !emuActive && !$("upload").disabled && !ioFollowing) {
     ioFollowing = true;
     startEmulation()

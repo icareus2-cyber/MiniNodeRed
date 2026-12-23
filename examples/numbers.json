@@ -74,5 +74,7 @@
   "batch-mixing-tank": 73,
   "lifting-platform": 74,
   "products/fysetc-e4": 75,
-  "freenove-s3-two-board-chat": 76
+  "freenove-s3-two-board-chat": 76,
+  "freenove-s3-two-board-chat-espnow": 77,
+  "freenove-s3-two-board-chat-bluetooth": 78
 }

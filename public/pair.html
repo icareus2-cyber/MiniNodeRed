@@ -7,7 +7,8 @@
     <style>
       * { box-sizing: border-box; }
       body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: #193d32; font: 14px "DM Sans", system-ui, sans-serif; color: #eaf5e3; }
-      header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; flex-wrap: wrap; }
+      header { display: flex; align-items: center; gap: 8px; padding: 5px 12px; flex-wrap: wrap; }
+      header button { padding: 4px 11px; }
       header strong { font-size: 16px; }
       header .spacer { flex: 1; }
       button, select { font: inherit; border-radius: 8px; border: 1px solid #ffffff55; background: #24584a; color: #eaf5e3; padding: 6px 12px; cursor: pointer; }
@@ -18,7 +19,7 @@
       #note:empty { display: none; }
       main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 8px 8px; }
       section { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fff; border-radius: 10px; overflow: hidden; }
-      section > div { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #dff0e4; color: #17362c; }
+      section > div { display: flex; align-items: center; gap: 10px; padding: 3px 10px; background: #dff0e4; color: #17362c; }
       section b { font-size: 18px; white-space: nowrap; }
       section .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       section .name small { color: #4c6359; margin-left: 6px; }
@@ -37,13 +38,16 @@
       .auto-skip b { color: #7a5200; }
       [hidden] { display: none !important; }
       main.one { grid-template-columns: 1fr; }
-      .id { display: inline-flex; align-items: center; gap: 2px 8px; flex-wrap: wrap; }
+      .id { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; }
+      section > div > button { white-space: nowrap; padding: 3px 10px; }
+      section > div > select { min-width: 70px; padding: 3px 8px; }
       section b.note { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 4px; }
-      .id .tag { font-size: 24px; background: #1e6b40; color: #fff; padding: 0 10px; border-radius: 8px; }
+      .id .tag { font-size: 21px; background: #1e6b40; color: #fff; padding: 0 10px; border-radius: 8px; }
       .id .state { color: #4c6359; }
       .id .good { color: #1e7a45; font-weight: 700; }
       .id .warn { color: #a3271b; font-weight: 700; }
-      section small { color: #4c6359; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      main:not(.one) section small { display: none; }
+      section small { color: #4c6359; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       #empty { margin: 12vh auto; text-align: center; font-size: 18px; max-width: 560px; }
       #empty button { font-size: 20px; padding: 12px 24px; background: #c3e7aa; color: #122e26; font-weight: 700; }
       iframe { flex: 1; width: 100%; border: 0; }

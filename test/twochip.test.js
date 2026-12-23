@@ -243,8 +243,10 @@ test("JSON over ESP-NOW, returned by ESP-NOW and MQTT: both chips build; on the 
 });
 
 // #76: two Freenove ESP32-S3 boards, nothing wired: say, led and ping in the terminal of either.
-const chat = require("../examples/freenove-s3-two-board-chat.json");
-test("two-board chat: both boards build; say, led and ping reach the other board, both ways; no answer is reported", async () => {
+// #77 and #78: the same over ESP-NOW and Bluetooth, with WiFi and MQTT off.
+for (const [link, name] of [["MQTT", "chat"], ["ESP-NOW", "chat-espnow"], ["Bluetooth", "chat-bluetooth"]]) {
+const chat = require(`../examples/freenove-s3-two-board-${name}.json`);
+test(`two-board chat over ${link}: both boards build; say, led and ping reach the other board, both ways; no answer is reported`, async () => {
   const p = validate(structuredClone(chat.flow));
   for (const c of p.chips) {
     assert.deepEqual(analyze(partOf(p, c.id), c.board).errors, [], c.name);
@@ -272,3 +274,4 @@ test("two-board chat: both boards build; say, led and ping reach the other board
     sims.stop();
   }
 });
+}

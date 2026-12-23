@@ -1,0 +1,514 @@
+{
+  "description": "Two Freenove ESP32-S3 WROOM CAM boards talk to each other directly by radio (ESP-NOW): no WiFi router, no broker, no internet. The same chat as #76, which goes over MQTT. Nothing to wire: only a USB cable to each board. You type in the terminal of either one:\nsay hello = the text appears in the other board's terminal;\nled red = the RGB LED on the other board turns red (also green, blue, #ff8000, off);\nping = asks the other board to answer, and shows how long it took, or that there was no answer after 3 s.\nSet up: nothing to fill in. WiFi and MQTT stay off, and both boards use radio channel 1. Upload each board with ↥ Upload in its window (Debug build, the USB-C socket marked UART).\nIf the other board does not answer: both must run this example, on the same channel. A board that joins a WiFi network moves to its router's channel. Messages are up to about 180 bytes and are not encrypted, and every ESP32 nearby that runs this example hears them: change the topics (nowchat/...) for a chat of your own. This example has two boards: A and B in the list, a project each (opening one adds the other to Saved flows), and 🧪 Test board (or ▶ Simulate) runs them side by side, each in its own window with its own USB port, terminal and Reboot.",
+  "flow": {
+    "name": "Two Freenove ESP32-S3 boards · terminal chat over ESP-NOW",
+    "mqtt": false,
+    "chips": [
+      {
+        "id": "c1",
+        "name": "Board A",
+        "board": "freenove-s3cam",
+        "deviceId": "now-a",
+        "serialPort": ""
+      },
+      {
+        "id": "c2",
+        "name": "Board B",
+        "board": "freenove-s3cam",
+        "deviceId": "now-b",
+        "serialPort": ""
+      }
+    ],
+    "tabs": [
+      {
+        "id": "t1",
+        "name": "Board A",
+        "chip": "c1"
+      },
+      {
+        "id": "t2",
+        "name": "Board B",
+        "chip": "c2"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "saya",
+        "type": "terminal",
+        "label": "Type: say hello",
+        "tab": "t1",
+        "x": 45,
+        "y": 40,
+        "config": {
+          "command": "say"
+        }
+      },
+      {
+        "id": "sayOuta",
+        "type": "mqtt-out",
+        "label": "Text to Board B",
+        "tab": "t1",
+        "x": 330,
+        "y": 40,
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/b/say",
+          "channel": 1
+        }
+      },
+      {
+        "id": "sayIna",
+        "type": "mqtt-in",
+        "label": "Text from Board B",
+        "tab": "t1",
+        "x": 45,
+        "y": 140,
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/a/say",
+          "channel": 1
+        }
+      },
+      {
+        "id": "sayLoga",
+        "type": "debug",
+        "label": "Board B says",
+        "tab": "t1",
+        "x": 330,
+        "y": 140,
+        "config": {}
+      },
+      {
+        "id": "leda",
+        "type": "terminal",
+        "label": "Type: led red",
+        "tab": "t1",
+        "x": 45,
+        "y": 270,
+        "config": {
+          "command": "led"
+        }
+      },
+      {
+        "id": "ledOuta",
+        "type": "mqtt-out",
+        "label": "Colour to Board B",
+        "tab": "t1",
+        "x": 330,
+        "y": 270,
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/b/led",
+          "channel": 1
+        }
+      },
+      {
+        "id": "ledIna",
+        "type": "mqtt-in",
+        "label": "Colour from Board B",
+        "tab": "t1",
+        "x": 45,
+        "y": 370,
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/a/led",
+          "channel": 1
+        }
+      },
+      {
+        "id": "rgba",
+        "type": "pin-out",
+        "label": "RGB LED (on the board)",
+        "tab": "t1",
+        "x": 330,
+        "y": 370,
+        "config": {
+          "kind": "rgbled",
+          "signal": "color",
+          "pin": 48
+        }
+      },
+      {
+        "id": "pinga",
+        "type": "terminal",
+        "label": "Type: ping",
+        "tab": "t1",
+        "x": 45,
+        "y": 500,
+        "name": "PINGCMDA",
+        "config": {
+          "command": "ping"
+        }
+      },
+      {
+        "id": "ponga",
+        "type": "mqtt-in",
+        "label": "Answer from Board B",
+        "tab": "t1",
+        "x": 45,
+        "y": 600,
+        "name": "PONGA",
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/a/pong",
+          "channel": 1
+        }
+      },
+      {
+        "id": "codea",
+        "type": "arduino",
+        "label": "How long did it take?",
+        "tab": "t1",
+        "x": 310,
+        "y": 540,
+        "config": {
+          "vars": "unsigned long sentAt = 0; // when the ping left\nbool waiting = false;",
+          "setup": "",
+          "message": "if (from == \"PINGCMDA\") { // you typed ping\n  sentAt = millis();\n  waiting = true;\n  PINGA = String(sentAt);\n}\nif (from == \"PONGA\" && waiting && value == String(sentAt)) { // it came back\n  waiting = false;\n  ANSWERA = String(\"Board B answered in \") + (millis() - sentAt) + \" ms\";\n}",
+          "loop": "if (waiting && millis() - sentAt > 3000) {\n  waiting = false;\n  ANSWERA = \"No answer from Board B: is it on, and near?\";\n}"
+        }
+      },
+      {
+        "id": "pingOuta",
+        "type": "mqtt-out",
+        "label": "Ping to Board B",
+        "tab": "t1",
+        "x": 600,
+        "y": 500,
+        "name": "PINGA",
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/b/ping",
+          "channel": 1
+        }
+      },
+      {
+        "id": "answera",
+        "type": "debug",
+        "label": "Ping",
+        "tab": "t1",
+        "x": 600,
+        "y": 600,
+        "name": "ANSWERA",
+        "config": {}
+      },
+      {
+        "id": "backa",
+        "type": "mqtt-in",
+        "label": "Ping from Board B",
+        "tab": "t1",
+        "x": 45,
+        "y": 730,
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/a/ping",
+          "channel": 1
+        }
+      },
+      {
+        "id": "backOuta",
+        "type": "mqtt-out",
+        "label": "Send it straight back",
+        "tab": "t1",
+        "x": 330,
+        "y": 730,
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/b/pong",
+          "channel": 1
+        }
+      },
+      {
+        "id": "sayb",
+        "type": "terminal",
+        "label": "Type: say hello",
+        "tab": "t2",
+        "x": 45,
+        "y": 40,
+        "config": {
+          "command": "say"
+        }
+      },
+      {
+        "id": "sayOutb",
+        "type": "mqtt-out",
+        "label": "Text to Board A",
+        "tab": "t2",
+        "x": 330,
+        "y": 40,
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/a/say",
+          "channel": 1
+        }
+      },
+      {
+        "id": "sayInb",
+        "type": "mqtt-in",
+        "label": "Text from Board A",
+        "tab": "t2",
+        "x": 45,
+        "y": 140,
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/b/say",
+          "channel": 1
+        }
+      },
+      {
+        "id": "sayLogb",
+        "type": "debug",
+        "label": "Board A says",
+        "tab": "t2",
+        "x": 330,
+        "y": 140,
+        "config": {}
+      },
+      {
+        "id": "ledb",
+        "type": "terminal",
+        "label": "Type: led red",
+        "tab": "t2",
+        "x": 45,
+        "y": 270,
+        "config": {
+          "command": "led"
+        }
+      },
+      {
+        "id": "ledOutb",
+        "type": "mqtt-out",
+        "label": "Colour to Board A",
+        "tab": "t2",
+        "x": 330,
+        "y": 270,
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/a/led",
+          "channel": 1
+        }
+      },
+      {
+        "id": "ledInb",
+        "type": "mqtt-in",
+        "label": "Colour from Board A",
+        "tab": "t2",
+        "x": 45,
+        "y": 370,
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/b/led",
+          "channel": 1
+        }
+      },
+      {
+        "id": "rgbb",
+        "type": "pin-out",
+        "label": "RGB LED (on the board)",
+        "tab": "t2",
+        "x": 330,
+        "y": 370,
+        "config": {
+          "kind": "rgbled",
+          "signal": "color",
+          "pin": 48
+        }
+      },
+      {
+        "id": "pingb",
+        "type": "terminal",
+        "label": "Type: ping",
+        "tab": "t2",
+        "x": 45,
+        "y": 500,
+        "name": "PINGCMDB",
+        "config": {
+          "command": "ping"
+        }
+      },
+      {
+        "id": "pongb",
+        "type": "mqtt-in",
+        "label": "Answer from Board A",
+        "tab": "t2",
+        "x": 45,
+        "y": 600,
+        "name": "PONGB",
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/b/pong",
+          "channel": 1
+        }
+      },
+      {
+        "id": "codeb",
+        "type": "arduino",
+        "label": "How long did it take?",
+        "tab": "t2",
+        "x": 310,
+        "y": 540,
+        "config": {
+          "vars": "unsigned long sentAt = 0; // when the ping left\nbool waiting = false;",
+          "setup": "",
+          "message": "if (from == \"PINGCMDB\") { // you typed ping\n  sentAt = millis();\n  waiting = true;\n  PINGB = String(sentAt);\n}\nif (from == \"PONGB\" && waiting && value == String(sentAt)) { // it came back\n  waiting = false;\n  ANSWERB = String(\"Board A answered in \") + (millis() - sentAt) + \" ms\";\n}",
+          "loop": "if (waiting && millis() - sentAt > 3000) {\n  waiting = false;\n  ANSWERB = \"No answer from Board A: is it on, and near?\";\n}"
+        }
+      },
+      {
+        "id": "pingOutb",
+        "type": "mqtt-out",
+        "label": "Ping to Board A",
+        "tab": "t2",
+        "x": 600,
+        "y": 500,
+        "name": "PINGB",
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/a/ping",
+          "channel": 1
+        }
+      },
+      {
+        "id": "answerb",
+        "type": "debug",
+        "label": "Ping",
+        "tab": "t2",
+        "x": 600,
+        "y": 600,
+        "name": "ANSWERB",
+        "config": {}
+      },
+      {
+        "id": "backb",
+        "type": "mqtt-in",
+        "label": "Ping from Board A",
+        "tab": "t2",
+        "x": 45,
+        "y": 730,
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/b/ping",
+          "channel": 1
+        }
+      },
+      {
+        "id": "backOutb",
+        "type": "mqtt-out",
+        "label": "Send it straight back",
+        "tab": "t2",
+        "x": 330,
+        "y": 730,
+        "config": {
+          "protocol": "espnow",
+          "topic": "nowchat/a/pong",
+          "channel": 1
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "saya",
+        "to": "sayOuta"
+      },
+      {
+        "from": "sayIna",
+        "to": "sayLoga"
+      },
+      {
+        "from": "leda",
+        "to": "ledOuta"
+      },
+      {
+        "from": "ledIna",
+        "to": "rgba"
+      },
+      {
+        "from": "pinga",
+        "to": "codea"
+      },
+      {
+        "from": "ponga",
+        "to": "codea"
+      },
+      {
+        "from": "codea",
+        "to": "pingOuta"
+      },
+      {
+        "from": "codea",
+        "to": "answera"
+      },
+      {
+        "from": "backa",
+        "to": "backOuta"
+      },
+      {
+        "from": "sayb",
+        "to": "sayOutb"
+      },
+      {
+        "from": "sayInb",
+        "to": "sayLogb"
+      },
+      {
+        "from": "ledb",
+        "to": "ledOutb"
+      },
+      {
+        "from": "ledInb",
+        "to": "rgbb"
+      },
+      {
+        "from": "pingb",
+        "to": "codeb"
+      },
+      {
+        "from": "pongb",
+        "to": "codeb"
+      },
+      {
+        "from": "codeb",
+        "to": "pingOutb"
+      },
+      {
+        "from": "codeb",
+        "to": "answerb"
+      },
+      {
+        "from": "backb",
+        "to": "backOutb"
+      }
+    ],
+    "parts": [
+      {
+        "id": "rgbpa",
+        "type": "rgbled",
+        "name": "Onboard RGB LED (GPIO 48)",
+        "chip": "c1",
+        "pins": {
+          "pin": 48
+        },
+        "config": {
+          "count": 1,
+          "order": "GRB",
+          "brightness": 30
+        }
+      },
+      {
+        "id": "rgbpb",
+        "type": "rgbled",
+        "name": "Onboard RGB LED (GPIO 48)",
+        "chip": "c2",
+        "pins": {
+          "pin": 48
+        },
+        "config": {
+          "count": 1,
+          "order": "GRB",
+          "brightness": 30
+        }
+      }
+    ]
+  },
+  "tests": []
+}

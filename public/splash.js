@@ -4,6 +4,14 @@
 (() => {
   const splash = document.getElementById("splash");
   if (!splash) return;
+  // Once per tab, and never on the way to a project (◀ Back to editing, ✎ Edit, a link):
+  // then the editor is wanted at once.
+  let seen = new URLSearchParams(location.search).has("flow");
+  try {
+    seen ||= sessionStorage.getItem("mf.intro") === "1";
+    sessionStorage.setItem("mf.intro", "1");
+  } catch {}
+  if (seen) return splash.remove();
   const close = () => {
     if (splash.classList.contains("leaving")) return;
     clearTimeout(timer);

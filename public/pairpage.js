@@ -324,6 +324,9 @@ async function startSome(side = "") {
 }
 const edit = async (side) => {
   if (pairMode === "sim") await api("runtime/stop", {}).catch(() => {});
+  try {
+    sessionStorage.setItem("mf.intro", "1"); // straight to the editor (splash.js)
+  } catch {}
   location.href = "/" + (pair[side] ? "?flow=" + encodeURIComponent(pair[side]) : "");
 };
 by("back").onclick = () => edit(shown()[0] || "A");
