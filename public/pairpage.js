@@ -35,6 +35,31 @@ function layout() {
   const q = new URLSearchParams({ mode: pairMode });
   for (const side of shown()) q.set(side.toLowerCase(), pair[side]);
   history.replaceState(null, "", "?" + q);
+  if (shown().length)
+    try {
+      localStorage.setItem(LAST_PAIR, JSON.stringify(pair));
+    } catch {}
+}
+// The page is never empty while there is a project to show: without one in its address it
+// opens those of the last time, else the newest one that has a partner, else the newest.
+// Each side can then be connected and uploaded by hand, whatever the search for boards says.
+const LAST_PAIR = "mf.testPair";
+async function openLast() {
+  const known = new Set(flowList.map((f) => f.id));
+  let last = {};
+  try {
+    last = JSON.parse(localStorage.getItem(LAST_PAIR)) || {};
+  } catch {}
+  let ids = SIDES.map((s) => (known.has(last[s]) ? last[s] : ""));
+  if (!ids.some(Boolean)) {
+    const docs = await Promise.all(flowList.slice(0, 8).map((f) => api("flows/" + encodeURIComponent(f.id)).catch(() => null)));
+    const two = docs.find((d) => d && !d.chips?.length && known.has(d.partner));
+    const one = two || docs.find((d) => d && !d.chips?.length);
+    if (!one) return;
+    ids = [one.id, two?.partner || ""];
+    if (one.side === 1) ids.reverse();
+  }
+  SIDES.forEach((s, k) => ids[k] && openSide(s, ids[k]));
 }
 function openSide(side, id) {
   pair[side] = id;
@@ -97,6 +122,8 @@ async function start() {
 }
 // ── The boards on USB ──
 let finding = false;
+// (Each side has its own port objects: only that one is connected can be told.)
+const paneHas = () => shown().some((s) => paneOf(s)?.paneInfo?.()?.link);
 let waiting = null;
 // Asks every port this page may use that is not connected here, and opens what each board
 // runs: #76A on the left, #76B on the right, anything else on a free side.
@@ -113,7 +140,8 @@ async function findBoards(ports = null) {
     const all = (ports || granted).filter((p) => p.connected !== false);
     if (!all.length)
       return note("Press 🔌 Choose a board and pick its port (only the first time: the browser asks once for each board). Microflow then sees by itself which program it runs.");
-    const heard = (await Promise.all(all.map(async (p) => ({ at: granted.indexOf(p), s: await askPort(p) })))).filter((x) => x.s);
+    const why = []; // per port: why it did not open
+    const heard = (await Promise.all(all.map(async (p) => ({ at: granted.indexOf(p), s: await askPort(p, { failed: (m) => paneHas() || why.push(m) }) })))).filter((x) => x.s);
     clearInterval(waiting);
     const answers = heard.filter((x) => !x.s.silent).map((x) => ({ ...x.s, at: x.at }));
     const quiet = heard.filter((x) => x.s.silent);
@@ -169,7 +197,9 @@ async function findBoards(ports = null) {
         ...unknown.map((name) => `A board runs “${name}”, which is not among your saved projects, so it cannot be opened here.`),
         old > 0 && `A board is there whose program does not say its name (uploaded with an older Microflow). ${shown().length ? "Upload the project below to it once more" : "Press ◀ Back to editing, open its project and upload it once more"}; then it is recognised.`,
         quiet.length > 0 && `${quiet.length === 1 ? "A USB port is" : quiet.length + " USB ports are"} open, but the board does not answer. ${shown().length ? "Look at its messages in the terminal below, or press ⟲ Reboot. No messages at all: it has no Microflow program yet (↥ Upload), or it is another device." : "It has no Microflow program yet, or it is another device: press ◀ Back to editing, open a project and upload it."}`,
-        !heard.length && !connected.size && `No board answered. It needs a Microflow program (Debug build) and a free port (close PuTTY and other Microflow tabs). A new board: ${shown().length ? "↥ Upload the project below to it" : "press ◀ Back to editing, open a project and upload it"}.`,
+        !heard.length && !connected.size && `⚠ The board's USB port could not be opened: another program uses it. Close Arduino IDE, PuTTY or any other serial monitor (and other Microflow tabs), then press 🔌 Choose a board again. Still the same: unplug the board and plug it in again.`,
+        why.length > 0 && `Chrome says: ${[...new Set(why)].join(" · ")}`,
+        ...quiet.map((x) => (x.s.text.trim() ? `The board that does not answer printed: ${x.s.text.replace(/\s+/g, " ").trim().slice(-160)}` : "The board that does not answer printed nothing.")),
         heard.length > 0 && silent > 0 && "Another USB port could not be opened: another page or program uses it.",
       ]
         .filter(Boolean)
@@ -184,6 +214,22 @@ async function findBoards(ports = null) {
     layout();
   }
 }
+// Nothing saved yet: the example with two boards.
+by("example").onclick = async () => {
+  by("example").disabled = true;
+  try {
+    const p = await projectOf({ prog: "-", ex: "76A", flow: "" });
+    await listFlows();
+    const doc = await api("flows/" + encodeURIComponent(p.id));
+    openSide("A", p.id);
+    if (doc.partner) openSide("B", doc.partner);
+    await start();
+  } catch (e) {
+    note("⚠ " + (e.detail || e.message));
+  } finally {
+    by("example").disabled = false;
+  }
+};
 by("add").onclick = by("choose").onclick = async () => {
   if (!usb) return note("Real boards need Chrome or Edge on a computer (Web Serial).");
   let port;
@@ -403,6 +449,7 @@ window.addEventListener("message", (event) => {
   await listFlows();
   const known = new Set(flowList.map((f) => f.id));
   for (const side of SIDES) if (known.has(pair[side])) openSide(side, pair[side]); else pair[side] = "";
+  if (!shown().length) await openLast();
   await start();
   if (pairMode === "real") await findBoards();
   else if (!shown().length) note("");

@@ -30,9 +30,9 @@ function flashChipName(boardId) {
   return names[m] || "ESP32";
 }
 
+// For 🔍 Chip info (uploads ask each time: uploadport.js).
 // The board's port: the one the console already uses (closed for flashing), else
 // the browser's port list. Call it first in a click: the list needs the click.
-let uploadPicked = null;
 async function pickFlashPort() {
   if (!webFlashSupported())
     throw Error(
@@ -66,7 +66,6 @@ async function pickFlashPort() {
   }
   try {
     const port = await navigator.serial.requestPort();
-    uploadPicked = port; // its COM number is not known yet (testwindow.js comNotes)
     // Open in the Test window for another chip: let go first, or it cannot be opened.
     if (typeof testWinRelease === "function") await testWinRelease(port);
     await releaseOthers(port);
@@ -292,7 +291,8 @@ async function uploadInBrowser({ flow, settings, stage, progress, job = null }) 
   if (typeof syncSerialLink === "function") syncSerialLink(true); // this chip's connection (seriallink.js)
   const consoleWasOpen = !!browserSerial.port;
   const chipId = currentChipId();
-  const port = await pickFlashPort();
+  if (!webFlashSupported()) await pickFlashPort(); // says what is missing
+  const port = await askUploadPort(chipId, job); // every time anew (uploadport.js)
   // The chip's pane shows its COM port from now on (testwindow.js).
   if (typeof testRememberPort === "function") {
     testRememberPort(chipId, port);
@@ -338,9 +338,8 @@ async function uploadInBrowser({ flow, settings, stage, progress, job = null }) 
       psram: r.resources?.psram,
       job,
     });
-    // Another board may be on the port just picked: the number noted for this Device ID goes.
-    if (uploadPicked === port && !port.comName && settings.deviceId && typeof setComNote === "function") setComNote(settings.deviceId, "");
-    uploadPicked = null;
+    // The number noted for this Device ID is this port's from now on (none: not known).
+    if (settings.deviceId && !port.comFound && typeof setComNote === "function") setComNote(settings.deviceId, port.comName || "");
     note(`Browser upload done: ${done.chip} at ${done.baudrate} baud. The board restarts.`);
     if (typeof testRememberPort === "function") testRememberPort(chipId, port);
     if (toTest) {

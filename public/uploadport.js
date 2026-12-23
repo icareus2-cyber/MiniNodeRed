@@ -1,0 +1,202 @@
+// ── Which board gets the upload: asked before every upload over the browser's USB ──
+// The connection in use is closed first, then the board is connected anew: unplugged and
+// plugged in again (the page sees which port leaves and comes back), or chosen in the
+// browser's own list, the only place that shows the COM numbers. So an upload never goes to
+// the board that merely was connected last.
+
+// Tells which port comes back or is new. ports: those plugged in when it starts.
+// look(ports now, time) → { state: "wait" | "gone" | "found" | "many", port, lost }
+function replugWatch(ports) {
+  const here = new Set(ports);
+  let lost = []; // [{ port, at }]
+  return function look(now, t) {
+    for (const p of [...here]) if (!now.includes(p)) here.delete(p), lost.push({ port: p, at: t });
+    const back = now.filter((p) => !here.has(p));
+    // A board with its own USB leaves and returns at once when it restarts: not a cable.
+    if (back.length && lost.length && t - lost.at(-1).at < 700) {
+      back.forEach((p) => here.add(p));
+      lost = [];
+      return { state: "wait" };
+    }
+    if (back.length > 1) {
+      back.forEach((p) => here.add(p));
+      lost = [];
+      return { state: "many" };
+    }
+    if (back.length) return { state: "found", port: back[0], lost: lost.length === 1 ? lost[0].port : null };
+    return { state: lost.length ? "gone" : "wait" };
+  };
+}
+// The browser does not tell the number, so a slip can only be found by what was noted before.
+// typed against last (this port, or this project's board), known (every number noted here):
+// a question to confirm, or "".
+function comDoubt(com, last, known) {
+  if (!com) return "";
+  if (last && com !== last) return `Last time it was ${last}, now you typed ${com}. Is ${com} right?`;
+  if (!last && known.length && !known.includes(com)) return `${com} was never used here (noted before: ${known.join(", ")}). Is ${com} right?`;
+  return "";
+}
+const portsPluggedIn = async () => (await navigator.serial.getPorts()).filter((p) => p.connected !== false);
+
+// Shows the question; resolves with the port, or throws (cancelled, stopped).
+async function askUploadPort(chipId, job = null) {
+  const pane = typeof testWin !== "undefined" ? testWin.panes.find((p) => p.chip.id === chipId) : null;
+  const link = serialLinkFor(chipId);
+  const before = link.port;
+  const beforeCom = before?.comName || (before && comOfBoard()) || "";
+  if (pane) pane.uploading = true;
+  await releaseAllPorts(); // this chip's and every other connection of this page
+  if (pane && before) pane.say("— disconnected: the upload asks for the board —\n");
+  const known = await portsPluggedIn();
+
+  const view = twView();
+  const box = view.document.createElement("dialog");
+  box.className = "upload-port";
+  const what = `${progWanted?.ex ? `#${progWanted.ex} ` : ""}${flow.name}`;
+  const status = el("p", "up-status");
+  status.setAttribute("role", "status");
+  const list = el("button", "primary", "Choose in the browser's list…");
+  const cancel = el("button", "", "Cancel");
+  const steps = el("div", "up-steps");
+  const one = el("div", "up-way");
+  one.append(el("strong", "", "Unplug and plug in"), el("p", "", "Unplug this board's USB cable, then plug it in again. The upload starts on that board by itself."), status);
+  const two = el("div", "up-way");
+  two.append(el("strong", "", "Or choose the COM port"), el("p", "", "The browser's list shows the COM numbers. A board plugged in while the list is open appears in it."), list);
+  // Nothing was ever chosen on this page: the browser does not tell it about new boards.
+  if (known.length) steps.append(one);
+  else two.firstChild.textContent = "Choose the COM port";
+  steps.append(two);
+  const foot = el("div", "up-foot");
+  foot.append(cancel);
+  box.append(
+    el("h3", "", "Which board gets this program?"),
+    el("p", "up-what", what),
+    ...(before ? [el("p", "muted", `${beforeCom || "The board connected before"} is disconnected now.`)] : []),
+    steps,
+    foot,
+  );
+  view.document.body.append(box);
+
+  let timer = null;
+  let check = null;
+  const done = new Promise((resolve, reject) => {
+    const cancelled = () => reject(uploadStopped("Not uploaded: no board was chosen. The board keeps its program."));
+    cancel.onclick = cancelled;
+    box.oncancel = (e) => (e.preventDefault(), cancelled());
+    let picking = false;
+    // ── The COM number, noted where it was just seen ──
+    const noteCom = (port) => {
+      const form = view.document.createElement("form");
+      const input = el("input");
+      input.placeholder = "e.g. COM7";
+      input.setAttribute("aria-label", "COM number");
+      input.value = port.comName || "";
+      const go = el("button", "primary", "↥ Upload to this board");
+      const wrong = el("p", "up-wrong");
+      wrong.setAttribute("role", "alert");
+      const row = el("div", "up-row");
+      row.append(input, go);
+      const others = window.parent.comOfOther?.(PANE) || [];
+      const known = [...new Set(Object.values(comNotes()))].sort((a, b) => a.slice(3) - b.slice(3));
+      const last = port.comName || comNotes()[$("deviceId").value.trim()] || "";
+      // The numbers used before: one click, nothing to type wrong.
+      const quick = el("div", "up-row up-known");
+      for (const com of known.filter((c) => !others.includes(c)).slice(0, 8)) {
+        const b = el("button", "", com);
+        b.type = "button";
+        b.onclick = () => ((input.value = com), form.requestSubmit());
+        quick.append(b);
+      }
+      quick.hidden = !quick.children.length;
+      let sure = ""; // the number asked about: pressed again, it is taken
+      input.oninput = () => ((sure = ""), (wrong.textContent = ""), (go.textContent = "↥ Upload to this board"));
+      form.append(el("strong", "", "Which COM number did you choose?"), el("p", "", "The browser keeps it to itself. Typed here, it shows beside this board. You can also leave it empty."), quick, row, wrong);
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const com = comNumber(input.value);
+        if (input.value.trim() && !com) return void (wrong.textContent = "Type a number such as COM7, or leave it empty.");
+        if (com && others.includes(com)) return void (wrong.textContent = `${com} is the other board. Cancel and choose this board's port.`);
+        const doubt = sure === com ? "" : comDoubt(com, last, known);
+        if (doubt) {
+          sure = com;
+          go.textContent = `Yes, it is ${com}: upload`;
+          return void (wrong.textContent = doubt);
+        }
+        port.comName = com;
+        port.comTyped = !!com;
+        resolve(port);
+      };
+      steps.replaceChildren(form);
+      input.focus();
+    };
+    list.onclick = async () => {
+      picking = true;
+      try {
+        const port = await twPickPort();
+        clearInterval(timer);
+        await twFindCom(link, port); // by itself on the PC that runs Microflow
+        if (port.comFound) resolve(port);
+        else noteCom(port);
+      } catch (e) {
+        picking = false; // its list was closed: the cable still works
+        if (e.name !== "NotFoundError") reject(e);
+      }
+    };
+    // ── The cable ──
+    if (!known.length) return;
+    const look = replugWatch(known);
+    let goneAt = 0;
+    let settling = false;
+    status.textContent = "Waiting for you to unplug it…";
+    check = async () => {
+      if (picking || settling) return;
+      const r = look(await portsPluggedIn(), Date.now());
+      if (picking || settling) return;
+      if (r.state !== "gone") goneAt = 0;
+      if (r.state === "gone") {
+        goneAt ||= Date.now();
+        status.className = "up-status gone";
+        status.textContent =
+          Date.now() - goneAt < 15000
+            ? "Unplugged. Now plug it in again…"
+            : "Plugged in already? The browser does not recognise this board by itself: choose it in the list below.";
+      } else if (r.state === "many") {
+        status.className = "up-status";
+        status.textContent = "Several boards came back together. Unplug only the one for this program.";
+      } else if (r.state === "found") {
+        settling = true;
+        clearInterval(timer);
+        const a = r.port.getInfo?.() || {}, b = r.lost?.getInfo?.() || {};
+        // The same board in the same socket keeps its COM number.
+        if (r.lost && r.lost !== r.port && !r.port.comName && a.usbVendorId === b.usbVendorId && a.usbProductId === b.usbProductId) {
+          r.port.comName = r.lost.comName;
+          r.port.comTyped = r.lost.comTyped;
+        }
+        status.className = "up-status found";
+        status.textContent = `✓ Found${r.port.comName ? `: ${r.port.comName}` : ""}. Starting the upload…`;
+        setTimeout(() => resolve(r.port), 1200); // Windows sets the port up
+      }
+    };
+    timer = setInterval(() => check().catch(() => {}), 300);
+    for (const e of ["connect", "disconnect"]) navigator.serial.addEventListener?.(e, check);
+  });
+  try {
+    box.showModal();
+    const port = await (job ? job.race(done) : done);
+    if ((await askOtherTabs()) === "uploading") throw Error("Not uploaded: another Microflow tab is uploading to a board. Wait until it is done, or close that tab.");
+    if (pane) pane.chosen = port;
+    return port;
+  } catch (e) {
+    if (pane) pane.uploading = false;
+    // Nothing is uploaded: the terminal goes on with the board it had.
+    if (before && before.connected !== false) await link.connect(Number($("baudRate").value) || 115200, before).catch(() => {});
+    pane?.showConnect?.();
+    throw e;
+  } finally {
+    clearInterval(timer);
+    if (check) for (const e of ["connect", "disconnect"]) navigator.serial.removeEventListener?.(e, check);
+    box.close();
+    box.remove();
+  }
+}
+if (typeof module !== "undefined") module.exports = { replugWatch, comDoubt };

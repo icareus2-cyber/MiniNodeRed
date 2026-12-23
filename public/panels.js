@@ -1482,7 +1482,7 @@ async function uploadArea(compact = false) {
       go.textContent = "↥ Upload (USB, this computer)";
       go.disabled = !webFlashSupported();
       details.append(
-        el("p", "muted", `${$("board").selectedOptions[0].text}. Upload replaces the board's current program; pick the board's port in the browser's list.`),
+        el("p", "muted", `${$("board").selectedOptions[0].text}. Upload replaces the board's current program; it asks which board first: unplug and plug it in, or choose its COM port.`),
         el("p", "muted", "Log in to save on the server and upload over WiFi (MQTT or LAN). Guest firmware has no remote update."),
         download,
       );

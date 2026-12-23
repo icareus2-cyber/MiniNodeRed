@@ -9,6 +9,59 @@ async function quietLines(port) {
       : { dataTerminalReady: false, requestToSend: false },
   ).catch(() => {});
 }
+// ── Other tabs of Microflow ──
+// A USB port serves one page at a time: an older tab that still has the board connected kept
+// it from the tab the person works in, which then could only say "in use". So a tab that
+// cannot open a port asks the others to let theirs go. One that uploads keeps it.
+const openMonitors = new Set(); // this page's connected BrowserSerialMonitors
+const tabsChannel = typeof document !== "undefined" && typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("microflow-ports") : null;
+// The same for a page and the windows inside it (the two sides of pair.html).
+const tabId = () => (window.top.__mfTab ||= String(Math.random()).slice(2));
+if (tabsChannel)
+  tabsChannel.addEventListener("message", async ({ data }) => {
+    if (data?.type !== "release" || data.tab === tabId()) return;
+    if (typeof stopJob !== "undefined" && stopJob) return tabsChannel.postMessage({ type: "uploading", ask: data.ask });
+    if (!openMonitors.size) return;
+    tabsChannel.postMessage({ type: "wait", ask: data.ask });
+    if (typeof emuActive !== "undefined" && emuActive) await stopEmulation().catch(() => {});
+    for (const m of [...openMonitors]) {
+      m.pane?.say?.("— disconnected: another Microflow tab uses the boards now —\n");
+      await m.disconnect().catch(() => {});
+    }
+    if (typeof toast === "function") toast("Disconnected: another Microflow tab uses the boards now.");
+    tabsChannel.postMessage({ type: "released", ask: data.ask });
+  });
+// → "released" (an other tab let go), "uploading" (one cannot now), or "" (no tab had any).
+let tabsAsked = null; // two ports tried at once: asked once
+function askOtherTabs() {
+  if (!tabsChannel) return Promise.resolve("");
+  return (tabsAsked ||= new Promise((resolve) => {
+    const ask = String(Math.random());
+    let waiting = 0, got = "";
+    const end = () => {
+      clearTimeout(timer);
+      tabsChannel.removeEventListener("message", hear);
+      tabsAsked = null;
+      resolve(got);
+    };
+    let timer = setTimeout(end, 600);
+    const hear = ({ data }) => {
+      if (data?.ask !== ask || data.type === "release") return;
+      if (data.type === "uploading") got = "uploading";
+      if (data.type === "wait") {
+        waiting++;
+        clearTimeout(timer);
+        timer = setTimeout(end, 5000);
+      }
+      if (data.type === "released") {
+        got ||= "released";
+        if (--waiting <= 0) clearTimeout(timer), (timer = setTimeout(end, 300)); // Windows lets go
+      }
+    };
+    tabsChannel.addEventListener("message", hear);
+    tabsChannel.postMessage({ type: "release", tab: tabId(), ask });
+  }));
+}
 class BrowserSerialMonitor {
   constructor(serial, onData, onStatus) {
     this.serial = serial;
@@ -45,6 +98,12 @@ class BrowserSerialMonitor {
         again = await port.open(options).then(() => null, (e) => e);
         if (!again) error = null;
       }
+      // Open somewhere else: perhaps in another tab of Microflow.
+      if (error && !again) {
+        const others = await askOtherTabs();
+        if (others === "uploading") throw Error("Another Microflow tab is uploading to a board: wait until it is done, or close that tab.");
+        if (others === "released") error = await port.open(options).then(() => null, (e) => e);
+      }
       if (error)
         throw Error(
           again
@@ -61,6 +120,7 @@ class BrowserSerialMonitor {
     this.rate = baudRate;
     this.reopened = [];
     this.port = port;
+    openMonitors.add(this);
     this.closing = false;
     this.onStatus(true, `Web Serial connected · ${baudRate} baud`);
     this.readTask = this.readLoop(port);
@@ -107,7 +167,7 @@ class BrowserSerialMonitor {
         } catch {}
         // Still plugged in: opened again by itself (3 times in 20 s at most).
         if (!this.closing && this.port === port && (await this.reopen(port))) return;
-        if (this.port === port) this.port = null;
+        if (this.port === port) (this.port = null), openMonitors.delete(this);
         this.onStatus(false, `Serial read failed: ${why}`);
       }
     }
@@ -140,6 +200,7 @@ class BrowserSerialMonitor {
       await port.close();
     } finally {
       this.port = null;
+      openMonitors.delete(this);
       this.onStatus(false, "Web Serial disconnected");
     }
   }

@@ -5673,3 +5673,87 @@ select.tw-port {
   font: 600 14px Consolas, monospace;
   padding: 3px 8px;
 }
+/* Which board gets the upload (uploadport.js) */
+dialog.upload-port[open] {
+  display: block;
+  max-height: 90vh;
+  overflow: auto;
+  height: fit-content;
+  min-height: 0;
+  resize: none;
+  width: min(560px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 20px 22px;
+  border: 1px solid #b9c4d0;
+  border-radius: 10px;
+  background: #fff;
+  color: #1c2733;
+  font-size: 16px;
+  line-height: 1.45;
+}
+dialog.upload-port::backdrop {
+  background: #10203066;
+}
+.upload-port h3 {
+  margin: 0 0 2px;
+  font-size: 20px;
+}
+.upload-port p {
+  margin: 4px 0 8px;
+}
+.upload-port .up-what {
+  font-weight: 700;
+  color: #0b5cad;
+}
+.upload-port .up-way {
+  padding: 12px 0;
+  border-top: 1px solid #dbe2ea;
+}
+.upload-port .up-status {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #eef2f6;
+  font-weight: 600;
+}
+.upload-port .up-status.gone {
+  background: #fff3d6;
+  color: #6b4700;
+}
+.upload-port .up-status.found {
+  background: #d9f0e0;
+  color: #12572f;
+}
+.upload-port .up-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.upload-port .up-row input {
+  width: 130px;
+  margin: 0;
+  font: 600 16px Consolas, monospace;
+}
+.upload-port .up-row button,
+.upload-port .up-foot button,
+.upload-port .up-way button {
+  width: auto;
+  font-size: 15px;
+}
+.upload-port .up-wrong {
+  color: #b3261e;
+  min-height: 1.4em;
+}
+.upload-port .up-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 12px;
+  border-top: 1px solid #dbe2ea;
+}
+.upload-port .up-known {
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.upload-port .up-known[hidden] {
+  display: none;
+}

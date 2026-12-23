@@ -5,14 +5,17 @@
 
 // Asks the board on a port. A board that is trying to reach its WiFi or MQTT broker answers
 // nothing meanwhile, for up to 20 s: it is waited for. null: the port is open elsewhere (the
-// other side of the page, another tab, PuTTY); { silent }: it opened, but nobody answered.
-async function askPort(port, { tries = 18, ms = 1200, Monitor = BrowserSerialMonitor } = {}) {
+// other side of the page, another tab, PuTTY); { silent, text }: it opened, but nobody
+// answered; text: what the board printed. failed(message): why it did not open.
+async function askPort(port, { tries = 18, ms = 1200, Monitor = BrowserSerialMonitor, failed = () => {} } = {}) {
   let status = null;
+  let text = "";
   const parser = new ChipStatusParser((s) => typeof s.n !== "string" && s.build && (status = s));
-  const link = new Monitor(navigator.serial, (text) => parser.feed(text), () => {});
+  const link = new Monitor(navigator.serial, (t) => ((text = (text + t).slice(-400)), parser.feed(t)), () => {});
   try {
     await link.connect(115200, port);
-  } catch {
+  } catch (e) {
+    failed(e.message);
     return null;
   }
   try {
@@ -23,7 +26,7 @@ async function askPort(port, { tries = 18, ms = 1200, Monitor = BrowserSerialMon
   } finally {
     await link.disconnect().catch(() => {});
   }
-  return status || { silent: true };
+  return status || { silent: true, text };
 }
 // As lib/progfw.js writes a project's name.
 const nameOnBoard = (name) => String(name || "").replace(/[\x00-\x1f"\\]/g, " ").trim().slice(0, 60).trim();

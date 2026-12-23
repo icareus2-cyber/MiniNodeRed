@@ -706,12 +706,12 @@ function testPane(chip, index) {
   // The chip's last upload (twUploadStatus): ⏳ uploading, ✓ completed, ✗ failed.
   const upState = el("span", "tw-upstate");
   upState.hidden = true;
-  // ── Port: the board this side works with, for the terminal and for ↥ Upload ──
+  // ── Port: the board this side works with (↥ Upload asks each time: uploadport.js) ──
   // The boards this page may use (each picked once in the browser's own list), by COM number
-  // and by what they run; chosen here it stays, and an upload goes there without asking.
+  // and by what they run; chosen here it stays.
   const pick = el("select", "tw-port");
   pick.setAttribute("aria-label", "USB port of this board");
-  pick.title = "The board this side works with: ↥ Upload and the terminal use this port. Open the list to look again which ports there are";
+  pick.title = "The board this side's terminal and tests work with (↥ Upload asks each time). Open the list to look again which ports there are";
   pick.hidden = !webSerialSupported;
   const book = new Map(); // SerialPort → { com, ex, id, state: "asking" | "ok" | "silent" | "used" }
   let listed = []; // the ports as in the list
@@ -822,7 +822,7 @@ function testPane(chip, index) {
   }
   // The next board on the same project: lets this one go and shows the browser's list.
   const swap = el("button", "tw-swap", "⇄ Another board");
-  swap.title = "Disconnects this board and lets you choose the port of another one (its next upload goes there)";
+  swap.title = "Disconnects this board and lets you choose the port of another one";
   swap.hidden = true;
   swap.onclick = twAttempt(async () => {
     let port;

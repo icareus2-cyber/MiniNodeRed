@@ -76,7 +76,11 @@ Before a real board is tested, two checks: **the program** (every build says in 
 
 **📡 MQTT test** (🧪 Test board, real boards): tells whether each board has its WiFi and its broker, then each sends a message to the broker for itself and for the other board, and the page looks whether it arrives (8 s). The message only sets the value of a box that moves nothing, so no pin and no upload is needed. The line above each board shows the same all the time: MQTT ✓, or what is missing.
 
-**Port list:** each board's pane has a drop-down of the USB ports this page may use, by COM number, example and Device ID; the terminal and ↥ Upload use the one chosen. A browser shows a new port to the page only after it was picked once in its own list (**＋ Another port…**), and does not tell its COM number: it is found by itself on the PC that runs Microflow, elsewhere it is typed once and remembered for that board.
+**Port list:** each board's pane has a drop-down of the USB ports this page may use, by COM number, example and Device ID; the terminal and the tests use the one chosen. A browser shows a new port to the page only after it was picked once in its own list (**＋ Another port…**), and does not tell its COM number: it is found by itself on the PC that runs Microflow, elsewhere it is typed once and remembered for that board.
+
+**Every upload asks for its board** (USB of this computer): the connection in use is closed, then you either unplug the board and plug it in again (the page sees which one comes back and uploads to it), or choose it in the browser's list, which shows the COM numbers; the number is noted right there (numbers used before are buttons; one that differs from last time is asked about, as the browser itself never tells it). So the program never goes to the board that was only connected last. Cancel uploads nothing and gives the terminal its board back. (`public/uploadport.js`)
+
+**Several Microflow tabs:** a USB port serves one page at a time. The tab you connect or upload in asks the others to let their boards go (they say so); only a tab that is uploading keeps its port. (`public/serial.js`)
 
 **■ Stop an upload or compile:** the button shows beside ↥ Upload (and ✓ Compile) while it runs. Until the chip is being written it stops at once and the board keeps its program. While it is written, the first click asks and the second stops: the board then has no complete program until the next upload. Over MQTT or the LAN the board keeps its program either way. (`public/stopupload.js`, `lib/stopjob.js`)
 
