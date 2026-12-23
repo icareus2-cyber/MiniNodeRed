@@ -404,12 +404,7 @@
     const b = P.BROKERS[$("fBroker").value];
     $("hostRow").hidden = !b.needsHost;
     $("urlRow").hidden = !b.custom;
-    const hive = $("fBroker").value === "hivemq";
-    $("hostQ").hidden = hive; // (its help is EMQX's)
-    if (hive) $("hostHelp").hidden = true;
-    $("brokerHint").textContent = hive
-      ? "HiveMQ ends its free Serverless plan on 31 December 2026: move to EMQX Cloud Serverless. The board needs the new broker too (upload it again from Microflow)."
-      : b.needsHost
+    $("brokerHint").textContent = b.needsHost
         ? "Create a free Serverless deployment at cloud.emqx.com, then a username and password under Access Control → Authentication."
         : b.custom
           ? "The phone needs the broker's WebSocket address (wss://…)."

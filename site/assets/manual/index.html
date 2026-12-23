@@ -477,7 +477,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   </ol>
   <div class="warn">Anyone on your WiFi can see the page and the relays' state, but only phones that scanned their QR code (the key) can switch them. The page is plain <code>http://</code>, so the key crosses your WiFi unencrypted: your WiFi password is the wall. Keep it private, and use a guest WiFi for visitors.</div>
   <h3 id="qrkey">One QR code per phone: each is a key <small>(new)</small></h3>
-  <p>Every phone you list in the PWA button's window gets its own random <b>access key</b> and its own QR code. The board's firmware lists the keys, and the board ignores every command without one of them. The QR code also carries the broker password (HiveMQ Cloud), so family phones just scan it: nothing to type, no PIN to remember.</p>
+  <p>Every phone you list in the PWA button's window gets its own random <b>access key</b> and its own QR code. The board's firmware lists the keys, and the board ignores every command without one of them. The QR code also carries the broker password (EMQX Cloud Serverless), so family phones just scan it: nothing to type, no PIN to remember.</p>
   <ul>
     <li><b>Only you see it:</b> Microflow shows the QR codes behind your login, and keeps them under your account: <b>Account › My boards › 📱 QR</b> shows each phone's code again. A link copied from a phone's ⚙ Setup has no key and no password.</li>
     <li><b>Treat it like a house key:</b> until its phone has opened it, anyone who scans it, or gets a photo of it, could take its place (see Pairing below).</li>
@@ -510,7 +510,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <h3>1 · Prepare the board</h3>
   <ol class="steps">
     <li>Load example <b>#56 Phone switch panel (ESP32-C3)</b> from EXAMPLES.</li>
-    <li>In the Device tab set the firmware broker. For HiveMQ Cloud: host = your cluster address, port <code>8883</code>, and the login you created in the cluster's Access Management.</li>
+    <li>In the Device tab set the firmware broker. For EMQX Cloud Serverless: host = the deployment's address (<code>…emqxsl.com</code>), port <code>8883</code>, and the login you created under Access Control → Authentication.</li>
     <li>Set a <b>Device ID</b> (e.g. <code>c3panel</code>), then upload. Switch 1 is the onboard blue LED (GPIO 8); switches 2–4 are GPIO 5, 3 and 4.</li>
   </ol>
   <h3>2 · Set up the phone</h3>
@@ -525,7 +525,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <h3>Brokers</h3>
   <div class="wrap"><table>
     <tr><th>Broker</th><th>Phone (WebSocket)</th><th>Board (Device tab)</th></tr>
-    <tr><td>HiveMQ Cloud (free plan)</td><td><code>wss://&lt;cluster&gt;:8884/mqtt</code></td><td>host <code>&lt;cluster&gt;</code>, port <code>8883</code>, with login</td></tr>
+    <tr><td>EMQX Cloud Serverless (free quota)</td><td><code>wss://&lt;address&gt;:8084/mqtt</code></td><td>host <code>&lt;address&gt;</code>, port <code>8883</code>, with login (ESP32 only)</td></tr>
     <tr><td>HiveMQ public</td><td><code>wss://broker.hivemq.com:8884/mqtt</code></td><td>host <code>broker.hivemq.com</code>, port <code>8883</code> (ESP32) or <code>1883</code></td></tr>
     <tr><td>EMQX public</td><td><code>wss://broker.emqx.io:8084/mqtt</code></td><td>host <code>broker.emqx.io</code>, port <code>8883</code> (ESP32) or <code>1883</code></td></tr>
   </table></div>
@@ -680,7 +680,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <tr><td>Upload stops: wrong chip</td><td>The board chosen doesn't match the chip. Use the offered button to switch, or 🔍 Chip info to see which boards fit.</td></tr>
     <tr><td>ESP32-CAM won't upload</td><td>It has no USB of its own. <b>On the ESP32-CAM-MB base:</b> hold the base's IO0 button, press and release RST on the camera board, release IO0, then upload again; if that fails, use a short cable or a powered hub. <b>On a USB-serial adapter:</b> wire IO0 to GND, press RST, upload, then remove the wire and press RST to run.</td></tr>
     <tr><td>Unreadable text in the monitor</td><td>Set 115200 baud or use <b>Auto-detect baud</b>. Repeating <code>Fatal exception</code> lines at 74880 mean the chip is crash-looping: reset it and upload again.</td></tr>
-    <tr><td>Board doesn't reach MQTT</td><td><code>127.0.0.1</code> on a board means the board itself: use the broker's LAN address or a cloud broker. For HiveMQ Cloud use port 8883 on an ESP32.</td></tr>
+    <tr><td>Board doesn't reach MQTT</td><td><code>127.0.0.1</code> on a board means the board itself: use the broker's LAN address or a cloud broker. For EMQX Cloud Serverless use port 8883 on an ESP32.</td></tr>
     <tr><td>Two boards keep disconnecting</td><td>They share a Device ID. Give each board its own, or leave it blank for the automatic one.</td></tr>
     <tr><td>Display shows nothing</td><td>Run <code>i2c scan</code> to find which pins and address it answers on.</td></tr>
     <tr><td>Wire refused or drawn red</td><td>Analog into on/off (or the other way): add a C/C++ Threshold or a Map range between them.</td></tr>

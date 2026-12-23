@@ -17,19 +17,13 @@
   };
   // Brokers with a free plan. The phone uses WebSocket over TLS (wss://); the board
   // MQTT over TLS on port 8883 (Microflow's Firmware broker host / port).
-  // HiveMQ ends its free plan (Cloud Serverless) on 2026-12-31: its entry stays for the
-  // panels set up with it and for its paid plans.
+  // (HiveMQ Cloud left the list: its free Serverless plan ended on 2026-12-31. A saved
+  // or linked setup with broker "hivemq" falls back to the default.)
   const BROKERS = {
     emqx: {
       label: "EMQX Cloud Serverless (free, with login)",
       needsHost: true,
       ws: (host) => `wss://${host}:8084/mqtt`,
-      chip: (host) => ({ host, port: 8883 }),
-    },
-    hivemq: {
-      label: "HiveMQ Cloud (free Serverless ends 31 Dec 2026)",
-      needsHost: true,
-      ws: (host) => `wss://${host}:8884/mqtt`,
       chip: (host) => ({ host, port: 8883 }),
     },
     "hivemq-public": {

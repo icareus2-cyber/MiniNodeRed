@@ -45,7 +45,6 @@ Settings stay on the phone, in the browser's storage for this site. The MQTT pas
 | Broker | Phone (WebSocket) | Board (Microflow Device panel) | Login |
 |---|---|---|---|
 | EMQX Cloud Serverless (free quota) | `wss://<address>:8084/mqtt` | host `<address>`, port `8883` (TLS) | yes: create it in the deployment's Access Control → Authentication |
-| HiveMQ Cloud (its free Serverless plan ends on 2026-12-31) | `wss://<cluster>:8884/mqtt` | host `<cluster>`, port `8883` (TLS) | yes: create it in the cluster's Access Management |
 | HiveMQ public | `wss://broker.hivemq.com:8884/mqtt` | host `broker.hivemq.com`, port `8883` | none: **anyone can switch your board**, so use it for tests only |
 | EMQX public | `wss://broker.emqx.io:8084/mqtt` | host `broker.emqx.io`, port `8883` | none: tests only |
 

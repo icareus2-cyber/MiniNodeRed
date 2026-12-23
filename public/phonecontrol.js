@@ -16,8 +16,7 @@ const PHONE_TYPES = ["relay", "led", "gpio-out", "buzzer"];
 const PHONE_MAX = 10;
 // The brokers of the phone panel (phone-panel/panelcore.js BROKERS): the phone uses
 // WebSocket over TLS, the board plain MQTT (1883) or TLS (8883, ESP32 boards).
-// HiveMQ ends its free plan (Cloud Serverless) on 2026-12-31: its entry stays for the
-// boards set up with it and for its paid plans.
+// (HiveMQ Cloud left the list: its free Serverless plan ended on 2026-12-31.)
 const PHONE_BROKERS = {
   "emqx-public": {
     label: "EMQX public broker (free, no login)",
@@ -34,13 +33,6 @@ const PHONE_BROKERS = {
     login: true,
     tls: true,
     ws: (host) => `wss://${host}:8084/mqtt`,
-    board: (host) => ({ host, port: 8883 }),
-  },
-  hivemq: {
-    label: "HiveMQ Cloud (free Serverless ends 31 Dec 2026)",
-    login: true,
-    tls: true,
-    ws: (host) => `wss://${host}:8884/mqtt`,
     board: (host) => ({ host, port: 8883 }),
   },
 };
@@ -615,7 +607,6 @@ const randomDeviceId = (base) => {
 function phoneModeNow(tlsOk) {
   const { page, pwa } = phoneLogicNodes();
   if (page && !pwa) return PHONE_LOCAL;
-  if (tlsOk && /\.hivemq\.cloud$/i.test($("host").value.trim())) return "hivemq"; // any other address with a login: EMQX
   const was = Object.entries(PHONE_BROKERS).find(([, b]) => b.board($("host").value).host === $("host").value && (!b.tls || tlsOk));
   return was?.[0] || "emqx-public";
 }
@@ -965,9 +956,7 @@ async function phoneControl() {
     warn.textContent = local
       ? ""
       : b.login
-        ? brokerPick.value === "hivemq"
-          ? "HiveMQ ends its free Serverless plan on 31 December 2026: after that, the board and the phones cannot connect. Choose EMQX Cloud Serverless, upload the board again and scan the new QR codes."
-          : ""
+        ? ""
         : "Public broker: anyone can listen there, so the access key travels in plain sight. Fine for trying it out; for a relay on mains use EMQX Cloud Serverless (an ESP32 board), or this board on your WiFi.";
     warn.hidden = !warn.textContent;
   };

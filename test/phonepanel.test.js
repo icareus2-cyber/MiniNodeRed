@@ -19,15 +19,14 @@ test("panel settings: 1–10 controls with names, known styles and brokers", () 
   assert.equal(P.normalize({}).count, 2); // two switches to start with
 });
 
-test("panel brokers: HiveMQ Cloud needs a cluster and login; the board uses TLS on 8883", () => {
-  const cloud = P.normalize({ broker: "hivemq", host: "abc.s1.eu.hivemq.cloud", user: "u", pass: "p", device: "c3panel" });
-  assert.deepEqual(P.problems(cloud), []);
-  assert.equal(P.brokerUrl(cloud), "wss://abc.s1.eu.hivemq.cloud:8884/mqtt");
-  assert.deepEqual(P.chipBroker(cloud), { host: "abc.s1.eu.hivemq.cloud", port: 8883 });
-  const missing = P.problems(P.normalize({ broker: "hivemq" }));
-  assert.equal(missing.length, 3); // cluster, login, Device ID
+test("panel brokers: EMQX Cloud Serverless needs an address and login; the board uses TLS on 8883", () => {
+  // HiveMQ Cloud left the list (its free plan ended 2026-12-31): an old setup gets the default.
+  assert.equal(P.BROKERS.hivemq, undefined);
+  assert.equal(P.normalize({ broker: "hivemq" }).broker, "emqx");
+  const missing = P.problems(P.normalize({ broker: "emqx" }));
+  assert.equal(missing.length, 3); // address, login, Device ID
   assert.match(missing.join(" "), /cluster address.*username and password.*Device ID/);
-  // EMQX Cloud Serverless, which takes over from HiveMQ's free plan: WebSocket on 8084.
+  // WebSocket on 8084.
   const emqx = P.normalize({ broker: "emqx", host: "mqtts://abc.ala.eu-central-1.emqxsl.com:8883", user: "u", pass: "p", device: "c3panel" });
   assert.deepEqual(P.problems(emqx), []);
   assert.equal(P.brokerUrl(emqx), "wss://abc.ala.eu-central-1.emqxsl.com:8084/mqtt");
@@ -60,7 +59,7 @@ test("panel messages: the PWA node's topics, switch / push / state JSON", () => 
 });
 
 test("panel setup link: carries everything but the password", () => {
-  const c = P.normalize({ title: "Garage ☀", style: "toggle", count: 3, broker: "hivemq", host: "abc.s1.eu.hivemq.cloud", user: "u", pass: "secret", device: "c3panel" });
+  const c = P.normalize({ title: "Garage ☀", style: "toggle", count: 3, broker: "emqx", host: "abc.ala.eu-central-1.emqxsl.com", user: "u", pass: "secret", device: "c3panel" });
   const link = P.setupLink(c, "https://panel.example.pages.dev/#old");
   assert.match(link, /^https:\/\/panel\.example\.pages\.dev\/#setup=[A-Za-z0-9_-]+$/);
   assert.doesNotMatch(Buffer.from(link.split("=")[1], "base64").toString(), /secret/);
@@ -133,7 +132,7 @@ test("PWA button: same brokers and setup link as the panel", () => {
     vm.runInNewContext(`${pick("PHONE_BROKERS")}\n${src.slice(at, src.indexOf("\n}", at) + 2)}\nthis.mode = phoneModeNow;`, b);
     return b.mode(tls);
   };
-  assert.equal(mode("abc.s1.eu.hivemq.cloud"), "hivemq");
+  assert.equal(mode("abc.s1.eu.hivemq.cloud"), "emqx", "HiveMQ Cloud is gone: a login address is EMQX's");
   assert.equal(mode("abc.ala.eu-central-1.emqxsl.com"), "emqx");
   assert.equal(mode("broker.hivemq.com"), "hivemq-public");
   assert.equal(mode("192.168.1.10", false), "emqx-public");
@@ -151,7 +150,7 @@ test("access key: in every message; Microflow's QR link brings it and the passwo
   assert.equal(P.pushMessage(1, false, "k3y"), '{"key":"S1","n":1,"press":0,"k":"k3y"}');
   assert.equal(P.getMessage("k3y"), '{"key":"?","get":1,"k":"k3y"}');
   assert.equal(P.switchMessage(1, true), '{"key":"S1","n":1,"on":1}', "no key: as before (example #56)");
-  const json = JSON.stringify({ broker: "hivemq", host: "abc.s1.eu.hivemq.cloud", user: "u", pass: "pw", device: "pump-1", panel: "n1", key: "abc_DEF-9" });
+  const json = JSON.stringify({ broker: "emqx", host: "abc.ala.eu-central-1.emqxsl.com", user: "u", pass: "pw", device: "pump-1", panel: "n1", key: "abc_DEF-9" });
   const fromQr = P.parseSetupLink("#setup=" + Buffer.from(json).toString("base64url"));
   assert.equal(fromQr.key, "abc_DEF-9");
   assert.equal(fromQr.pass, "pw");
