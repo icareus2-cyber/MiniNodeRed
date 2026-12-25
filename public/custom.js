@@ -307,9 +307,13 @@ function customProps(box) {
 function customPalette() {
   const c = catalog.custom;
   if (!c) return;
-  $("palette").append(el("div", "group-label", "CUSTOM"));
+  // Without the NODES tab: the ones saved before, at the end of PARTS.
+  const box = $(nodesTab() ? "palette" : "customList");
+  $("customList").replaceChildren();
+  if (!nodesTab() && !customLib.length) return;
+  box.append(el("div", "group-label", "CUSTOM"));
   if (!customLib.length)
-    $("palette").append(
+    box.append(
       el(
         "p",
         "muted custom-hint",
@@ -343,7 +347,7 @@ function customPalette() {
       showNodesInView([n]);
       showNode();
     };
-    $("palette").append(b);
+    box.append(b);
   }
 }
 loadCustomLib();

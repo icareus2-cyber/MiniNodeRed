@@ -49,7 +49,7 @@
     "x": 330,
     "y": 120,
     "config": {
-     "vars": "// Starter: the onboard LED blinks. Each press of the button, or the terminal\n// command \"led blink\", \"led on\" or \"led off\", changes what it does.\nint mode = 0; // 0 blink, 1 on, 2 off\nbool lit = false;\nunsigned long ticks = 0, presses = 0;\nconst char* MODES[] = {\"blink\", \"on\", \"off\"};",
+     "vars": "// Starter: the onboard LED blinks. Each press of the button, or the terminal\n// command \"led blink\", \"led on\" or \"led off\", changes what it does.\nint mode = 0; // 0 blink, 1 on, 2 off\nbool lit = false;\nunsigned long ticks = 0, presses = 0;\nconst String MODES[] = {\"blink\", \"on\", \"off\"};",
      "setup": "message(\"ESP32-C3 starter: running. Press the button or type: led blink | led on | led off\");",
      "message": "if (from == \"TICK\") {\n  ticks++;\n  if (ticks % 20 == 0) send(String(\"alive · uptime \") + (millis() / 1000) + \" s · LED \" + MODES[mode] + \" · presses \" + presses);\n}\nif (from == \"BUTTON\" && !BUTTON) { // pressed: the button pulls its pin LOW\n  presses++;\n  mode = (mode + 1) % 3;\n  send(String(\"button pressed (\") + presses + \"): LED \" + MODES[mode]);\n}\nif (from == \"LEDCMD\") {\n  for (int i = 0; i < 3; i++) if (value == MODES[i]) mode = i;\n  send(String(\"LED \") + MODES[mode]);\n}\nif (mode == 0) { if (from == \"TICK\") lit = !lit; }\nelse lit = (mode == 1);\nLED = lit;",
      "loop": "",

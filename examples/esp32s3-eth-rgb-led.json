@@ -36,10 +36,10 @@
         "y": 160,
         "name": "SHOW",
         "config": {
-          "vars": "/* Waveshare's RGB_LED demo for one LED: red, green, blue (1 s each), then white,\n   red and blue each flashing 10 times (50 ms on, 100 ms off), again and again. */\nconst char* const WIPE[] = {\"#ff0000\", \"#00ff00\", \"#0000ff\"};\nconst char* const CHASE[] = {\"#7f7f7f\", \"#7f0000\", \"#00007f\"};\nconst int STEPS = 3 + 3 * 10 * 2;\nint step = 0;\nunsigned long last = 0, wait = 0;\nbool playing = true;  /* false: the page chose a colour */",
-          "setup": "",
-          "message": "/* From the page (Web in \"color\"): a colour holds it; \"show\" starts the show again. */\nif (value == \"show\") {\n  playing = true;\n  step = 0;\n  wait = 0;\n} else {\n  playing = false;\n  RGB21 = value;\n}\nCOLOR = value;",
-          "loop": "if (playing && millis() - last >= wait) {\n  last = millis();\n  String c;\n  if (step < 3) {\n    c = WIPE[step];\n    wait = 1000;\n  } else {\n    int k = step - 3;\n    bool on = k % 2 == 0;\n    c = on ? CHASE[k / 20] : \"off\";\n    wait = on ? 50 : 100;\n  }\n  step = (step + 1) % STEPS;\n  RGB21 = c;\n}"
+          "vars": "// Waveshare's RGB_LED demo for one LED: red, green, blue (1 s each), then white,\n// red and blue each flashing 10 times (50 ms on, 100 ms off), again and again.\nconst String WIPE[] = {\"#ff0000\", \"#00ff00\", \"#0000ff\"};\nconst String CHASE[] = {\"#7f7f7f\", \"#7f0000\", \"#00007f\"};\nconst int STEPS = 3 + 3 * 10 * 2;\nint step = 0;",
+          "setup": "startTimer(\"next\", 0); // the show starts",
+          "message": "// From the page (Web in \"color\"): a colour holds it; \"show\" starts the show again.\nif (value == \"show\") {\n  step = 0;\n  startTimer(\"next\", 0);\n} else {\n  stopTimer(\"next\");\n  RGB21 = value;\n}\nCOLOR = value;",
+          "loop": "if (timerDone(\"next\")) {\n  if (step < 3) {\n    RGB21 = WIPE[step];\n    startTimer(\"next\", 1000);\n  } else {\n    int k = step - 3;\n    bool on = k % 2 == 0;\n    RGB21 = on ? CHASE[k / 20] : \"off\";\n    startTimer(\"next\", on ? 50 : 100);\n  }\n  step = (step + 1) % STEPS;\n}"
         }
       },
       {

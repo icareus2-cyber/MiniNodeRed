@@ -3,7 +3,7 @@
 // was before (undoBase), and that earlier state is kept as one undo step. Typing in one
 // field, or several edits of it in a row, is one step. remember(what), called before an
 // edit, makes a step with a name of its own; the edit that follows joins it.
-const UNDO_KEYS = ["nodes", "edges", "tabs", "parts"];
+const UNDO_KEYS = ["nodes", "edges", "tabs", "parts", "places", "phone", "words", "uses"];
 const UNDO_STEPS = 100;
 const UNDO_CHARS = 30e6; // of all steps together (a large project's steps are large)
 const UNDO_PAUSE = 2000; // ms: edits of the same field closer together are one step
@@ -55,6 +55,10 @@ function undoDiff(a, b) {
     const more = (b.edges || []).length - (a.edges || []).length;
     return { key: "", what: more > 0 ? "add a connection" : more < 0 ? "delete a connection" : "change a connection" };
   }
+  if (!same(a.words, b.words)) return { key: "words", what: "change the text" };
+  if (!same(a.uses, b.uses)) return { key: "", what: "change what the chip uses" };
+  if (!same(a.phone, b.phone)) return { key: "", what: b.phone ? "add the phone" : "remove the phone" };
+  if (!same(a.places, b.places)) return { key: "", what: "move a part" };
   return same(a, b) ? null : { key: "", what: "change the flow" };
 }
 // changed() calls this: the edit may still be under way, so it is looked at just after.
@@ -106,6 +110,16 @@ function undo() {
   for (const key of UNDO_KEYS)
     if (was[key] === undefined) delete flow[key];
     else flow[key] = was[key];
+  // A board design had taken the place of this project (examples.js addDesign()).
+  if (last.project) {
+    for (const [key, v] of Object.entries(last.project))
+      if (v === undefined) delete flow[key];
+      else flow[key] = v;
+    $("flowName").value = flow.name;
+    showFlowInUrl();
+    showExampleTag();
+    updateTestsButton();
+  }
   currentTab = last.tab;
   selectedLink = pending = null;
   alsoSelected = new Set();

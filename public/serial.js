@@ -15,8 +15,9 @@ async function quietLines(port) {
 // cannot open a port asks the others to let theirs go. One that uploads keeps it.
 const openMonitors = new Set(); // this page's connected BrowserSerialMonitors
 const tabsChannel = typeof document !== "undefined" && typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("microflow-ports") : null;
-// The same for a page and the windows inside it (the two sides of pair.html).
-const tabId = () => (window.top.__mfTab ||= String(Math.random()).slice(2));
+// The same for pair.html and the two sides inside it. The editor that shows it beside the
+// flow (testdock.js) is another one: it lets its port go too.
+const tabId = () => ((typeof PANE !== "undefined" && PANE ? window.parent : window).__mfTab ||= String(Math.random()).slice(2));
 if (tabsChannel)
   tabsChannel.addEventListener("message", async ({ data }) => {
     if (data?.type !== "release" || data.tab === tabId()) return;

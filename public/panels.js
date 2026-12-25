@@ -1586,7 +1586,7 @@ async function uploadArea(compact = false) {
     const fold = el("details", "upload-broker");
     const host = chooser.host();
     fold.append(el("summary", "", host ? `MQTT broker: ${host}` : "MQTT broker: choose one (the board needs it)"), chooser.box);
-    fold.open = !host;
+    fold.open = !host && !PANE; // the Test board asks above its boards (mqttcheck.js)
     area.append(fold);
   } else if (chooser) area.append(chooser.box);
   // Realtek and Pico boards update over USB only (no remote update firmware).
@@ -1840,14 +1840,20 @@ async function uploadArea(compact = false) {
       throw Error(
         "Choose the MQTT broker the board connects to (MQTT broker section above).",
       );
-    if (
-      chooser &&
-      chooser.state.ok === false &&
-      !confirm(
-        `The broker ${chooser.state.host || "(none)"} does not answer, so the board will not reach MQTT after this upload.\n\nOK = upload anyway · Cancel = choose another broker`,
+    if (chooser) {
+      if (chooser.state.ok === null) await chooser.check();
+      const missing = [
+        wifiMissing(), // mqttready.js
+        chooser.state.ok === false && `The MQTT broker ${chooser.state.host} does not work.`,
+      ].filter(Boolean);
+      if (
+        missing.length &&
+        !confirm(
+          `${/^this flow uses MQTT/.test(brokerNeed) ? "This program uses MQTT, and MQTT cannot be tested like this" : "The board will not reach MQTT after this upload"}:\n\n• ${missing.join("\n• ")}\n\nOK = upload anyway · Cancel = put it right first`,
+        )
       )
-    )
-      return;
+        return;
+    }
     chooser?.commit(); // the broker chosen here becomes the Device panel setting
     // The Upload & Test window stays open while the flow is edited: this pane's chip,
     // as it is now (the editor may show another chip by then).

@@ -62,8 +62,8 @@ async function autoProgramHere() {
 async function autoPreflight(program = null) {
   const state = await autoRealReady();
   const p = program || (await autoProgramHere());
-  if (p.state === "older" || p.state === "other") throw Error(p.text);
-  const rows = [{ name: p.state === "same" ? "The board runs this program" : "Program on the board unknown", ok: p.state === "same" ? true : null, detail: p.text, hw: true }];
+  if (p.state !== "same") throw Error(`Not tested. ${p.text}`);
+  const rows = [{ name: "The board runs this program", ok: true, detail: p.text, hw: true }];
   if (state === "real")
     rows.push({ name: "Uploaded without Simulate", ok: null, detail: "Only commands and messages are tested; its pins are left alone. To test all of it: tick With Simulate, ↥ Upload, then test again.", hw: true });
   return { state, rows: [...rows, ...autoPinRows(await autoPinCheck(), autoModel(flow), /:esp32s3\b/.test(selectedBoard()?.fqbn || ""))] };

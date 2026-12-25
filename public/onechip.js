@@ -14,6 +14,19 @@ function paneHears(event) {
   return !event.chip && document.getElementById("upload").disabled;
 }
 
+// Two versions of a project with the same boxes, settings and links? Where the boxes lie, and
+// when it was saved, does not count.
+function sameProgram(a, b) {
+  const plain = (doc) =>
+    JSON.stringify([doc.name, doc.board, doc.deviceId || "", doc.mqtt !== false, doc.nodes, doc.edges, doc.parts || [], doc.tabs || []], (key, value) =>
+      key === "x" || key === "y"
+        ? undefined
+        : value && typeof value === "object" && !Array.isArray(value)
+          ? Object.fromEntries(Object.entries(value).sort(([p], [q]) => (p < q ? -1 : 1)))
+          : value,
+    );
+  return plain(a) === plain(b);
+}
 // A project from before, with several chips, as one project per chip: its own tabs,
 // nodes, wires, parts, board, product and Device ID. (No page needed, for tests.)
 function splitChips(flow) {
@@ -73,4 +86,4 @@ function exampleEntries(list, board, boards) {
   );
 }
 
-if (typeof module !== "undefined") module.exports = { splitChips, TWO_BOARDS, exampleEntries };
+if (typeof module !== "undefined") module.exports = { sameProgram, splitChips, TWO_BOARDS, exampleEntries };

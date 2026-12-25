@@ -41,6 +41,7 @@ const { SimGroup } = require("./lib/simgroup");
 const { validateTest, runTest } = require("./lib/testrunner");
 const { trimBlank } = require("./lib/flashimage");
 const { verifyBoard, brokerLoopback } = require("./lib/verify");
+const { PcBroker } = require("./lib/pcbroker");
 const { checkResources, resourceLines } = require("./lib/resources");
 const { diagnoseRemote } = require("./lib/diagnose");
 const { LocalSerialMonitor } = require("./lib/serial");
@@ -1365,6 +1366,46 @@ app.post(
     });
   }),
 );
+// Does a broker really work? A message is sent through it and must come back, at the
+// address the board will use. (The probe above only sees whether something listens.)
+app.post(
+  "/api/broker/ready",
+  route(async (req) => {
+    const host = String(req.body.host || "").trim();
+    const port = Number(req.body.port || 1883);
+    if (!/^[A-Za-z0-9.-]{1,253}$/.test(host)) throw Error("Enter a broker host name or IP address.");
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error("Invalid broker port.");
+    const lan = lanAddress();
+    if (/^(127\.|localhost$|0\.0\.0\.0$)/.test(host))
+      return { ok: false, lan, message: `${host} means “this device” on the board itself, not this PC.${lan ? ` This PC is ${lan}.` : ""}` };
+    const started = Date.now();
+    const report = await brokerLoopback(
+      { url: `${port === 8883 ? "mqtts" : "mqtt"}://${host}:${port}`, username: String(req.body.username || ""), password: String(req.body.password || "") },
+      { count: 1, timeout: 4000, qos1: false },
+    );
+    const bad = report.steps.find((x) => x.ok === false);
+    return { ok: report.ok, lan, message: report.ok ? `${host}:${port} works: a test message came back (${Date.now() - started} ms).` : `${host}:${port}: ${bad?.detail || "does not answer"}` };
+  }),
+);
+// The MQTT broker on this PC (lib/pcbroker.js). It opens a port of this PC to the local
+// network, so with accounts only an admin starts or stops it. Started again with Microflow.
+const PC_BROKER = "pcBroker";
+const pcBroker = new PcBroker({ port: Number(process.env.PC_BROKER_PORT) || 1883, own: ownAddresses });
+const mayBroker = (req) => !req.guest && !!(req.openMode || req.user?.admin);
+const pcBrokerState = async (req) => ({ ...(await pcBroker.state()), lan: lanAddress(), may: mayBroker(req) });
+app.get("/api/broker/pc", route(pcBrokerState));
+app.post(
+  "/api/broker/pc",
+  route(async (req) => {
+    if (!mayBroker(req))
+      throw Object.assign(Error("Only an admin can start or stop the MQTT broker of the PC that runs Microflow."), { status: 403 });
+    const on = req.body?.on === true;
+    if (on && !lanAddress()) throw Error("The PC that runs Microflow is on no local network, so no board could reach its broker.");
+    await (on ? pcBroker.start() : pcBroker.stop());
+    store.saveSettings({ [PC_BROKER]: on && pcBroker.running ? "on" : "" });
+    return pcBrokerState(req);
+  }),
+);
 app.post(
   "/api/validate",
   route((req) => upgrade(req.body)),
@@ -1615,16 +1656,18 @@ app.get(
 // One sketch folder per board, overwritten each build, and a persistent build cache
 // so repeat compiles are incremental and credentials do not pile up in old folders.
 // This PC's IPv4 address on the LAN, for a broker running here (null if none).
+const lanAdapters = () =>
+  Object.entries(require("node:os").networkInterfaces()).flatMap(([name, list]) =>
+    (list || []).filter((a) => a.family === "IPv4" && !a.internal).map((a) => ({ name, address: a.address })),
+  );
+function ownAddresses() {
+  return lanAdapters().map((a) => a.address);
+}
+// The adapters of virtual machines and VPNs come last: no board is on their network.
+const VIRTUAL_NET = /vethernet|virtual|vmware|vbox|hyper-v|wsl|docker|tailscale|zerotier|vpn|^br-|^veth|^tun|^tap/i;
 function lanAddress() {
-  for (const list of Object.values(require("node:os").networkInterfaces()))
-    for (const a of list || [])
-      if (
-        a.family === "IPv4" &&
-        !a.internal &&
-        /^(10|172|192)\./.test(a.address)
-      )
-        return a.address;
-  return null;
+  const all = lanAdapters().filter((a) => /^(10|172|192)\./.test(a.address));
+  return (all.find((a) => !VIRTUAL_NET.test(a.name)) || all[0])?.address || null;
 }
 // Progress bar for a compile or an upload (lib/progress.js), sent as "progress"
 // events; stage times are kept per board for the next estimate.
@@ -2532,8 +2575,10 @@ const stop = () => {
   runtime.stop();
   panelHub.stop();
   phoneHub.stop();
+  pcBroker.stop().catch(() => {});
 };
 if (require.main === module) {
+  if (store.getSettings()[PC_BROKER] === "on") pcBroker.start().catch((e) => console.error("MQTT broker: " + e.message));
   const port = Number(process.env.PORT) || 3500;
   app.listen(port, "127.0.0.1", () =>
     console.log(`Microflow → http://127.0.0.1:${port}`),
@@ -2546,6 +2591,7 @@ module.exports = {
   runtime,
   panelHub,
   phoneHub,
+  pcBroker,
   matches,
   stop,
   withPortHint,

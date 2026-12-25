@@ -230,6 +230,31 @@ function renderBoardTests() {
   box.append(all);
 }
 
+// The example the project on screen was opened from, "#76A", before its name and in the
+// browser tab. (A name like "Board A · Two Freenove ESP32-S3…" is cut before it tells.)
+let exampleNumbers = null; // example → number
+function exampleTagOf(doc, numbers) {
+  const no = doc?.example && numbers?.get(doc.example);
+  return no ? `#${no}${doc.side === 0 || doc.side === 1 ? "AB"[doc.side] : ""}` : "";
+}
+function showExampleTag() {
+  const tag = exampleTagOf(flow, exampleNumbers);
+  $("exampleTag").textContent = tag;
+  $("exampleTag").hidden = !tag;
+  $("exampleTag").title = tag ? `This project was opened from example ${tag}` : "";
+  $("flowName").title = flow.name || "";
+  document.title = `${tag ? tag + " " : ""}${flow.name} · Microflow`;
+  if (flow.example && !exampleNumbers) {
+    exampleNumbers = new Map(); // asked once
+    Promise.all([api("examples"), loadProducts()])
+      .then(([list, made]) => {
+        for (const e of list) if (e.number) exampleNumbers.set(e.name, e.number);
+        for (const p of made) if (p.number) exampleNumbers.set("products/" + p.name, p.number);
+        showExampleTag();
+      })
+      .catch(() => (exampleNumbers = null));
+  }
+}
 // Opens an example as a new project. A and B of one example belong together: with one of
 // them on screen, the other opens as its partner, not as another copy.
 async function openExample(e) {
@@ -327,10 +352,23 @@ async function renderPartExamples() {
     box.append(item);
   }
 }
-// Adds a design's parts to the board on screen (this chip), as one undo step.
+// Puts a design on the board as a new project: what was there, parts and program, goes
+// (it would not belong to this board). One undo step brings it back; a saved project
+// stays as it was saved, as this is another one.
 // Each takes its pin when that pin is free and suits the board, else a free one.
 function addDesign(e) {
-  remember(`add ${e.title}`);
+  const old = flow.nodes.length || flow.parts?.length || flow.words;
+  remember(`open ${e.title}`);
+  const project = ["id", "name", "example", "side", "product", "partner"];
+  undoStack.at(-1).project = Object.fromEntries(project.map((k) => [k, flow[k]])); // Undo: that project again
+  Object.assign(flow, { name: e.title, nodes: [], edges: [], parts: [] });
+  for (const k of ["id", "words", "uses", "phone", "places", "tabs", "example", "side", "product", "partner"]) delete flow[k];
+  currentTab = null;
+  selected = selectedLink = pending = null;
+  updateTestsButton();
+  $("flowName").value = flow.name;
+  showFlowInUrl();
+  showExampleTag();
   const board = periBoard();
   const moved = [],
     short = [];
@@ -347,11 +385,15 @@ function addDesign(e) {
   selectedPart = null;
   changed();
   render();
+  autoBoxes(); // the program's boxes for these parts
+  $("properties").replaceChildren(el("p", "muted", "Select a node to edit."));
+  panel(false); // (it showed a node or part that is gone)
   toast(
-    `Added ${added} part${added === 1 ? "" : "s"} of “${e.title}” to the board.` +
+    `“${e.title}”: ${added} part${added === 1 ? "" : "s"} on the board.` +
+      (old ? " What was there is cleared, the program too; Undo brings it back." : "") +
       (moved.length ? ` On other pins (taken or not on this board): ${moved.join(", ")}.` : "") +
       (short.length ? ` No free pin for ${short.join(", ")}: choose one in Properties.` : "") +
-      " Read and write them with Input pin / Output pin nodes in the CPU program.",
+      " Next: ⚙ Gen code.",
   );
 }
 
@@ -378,6 +420,7 @@ for (const b of document.querySelectorAll(".example-side"))
 
 // The tabs at the top of the left column.
 function showPaletteTab(name) {
+  if (name === "library" && !nodesTab()) name = "parts"; // app.js: boxes come from the board
   for (const t of document.querySelectorAll(".palette-tab"))
     t.setAttribute("aria-selected", String(t.dataset.tab === name));
   $("libraryPane").hidden = name !== "library";

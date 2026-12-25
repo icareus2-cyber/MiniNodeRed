@@ -236,7 +236,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <div class="wrap"><table>
     <tr><th>Area</th><th>Use it to</th></tr>
     <tr><td><b>PARTS</b></td><td>Add hardware: buttons, LEDs, relays, sensors, servos, displays, serial port, SD card. Each part gets its pins and an Input pin or Output pin node.</td></tr>
-    <tr><td><b>NODES</b></td><td>Add logic: Inject, Timer, Map range, Template, C/C++, Radio in/out (MQTT, ESP-NOW, I2C), Web in/out, Debug, Status display…</td></tr>
+    <tr><td><b>NODES</b></td><td>Add logic: Inject, Timer, Map range, Template, C/C++, MQTT in/out, ESP-NOW in/out, Bluetooth, I2C, Web in/out, Debug, Status display…</td></tr>
     <tr><td><b>EXAMPLES</b></td><td>Load a ready-made flow or board test. Only the examples for the chosen board are listed; the others are folded under a button.</td></tr>
     <tr><td><b>PRODUCTS</b></td><td>Start from a complete circuit: a board with its parts wired, wiring steps and a starter flow (<a href="#product">below</a>). Only those for the chosen chip are listed; tick <b>All chips</b> for the rest.</td></tr>
     <tr><td><b>Device</b> tab</td><td>Product (or a bare board), serial port, WiFi, broker, Device ID, build type (Debug / Release), remote update, 🔍 Chip info, ✓ Verify board (grey until you have uploaded to the board).</td></tr>
@@ -294,7 +294,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <h3>Tabs, and two boards</h3>
   <ul>
     <li><b>Flow tabs</b> (+ at the end of the tabs) split one program over several pages. Connect them with <b>Link out</b> / <b>Link in</b> nodes of the same name.</li>
-    <li><b>One project is one chip.</b> All its tabs run on the board in the Device panel. A second board is a project of its own; they talk through <b>Radio in / out</b> with the same topic.</li>
+    <li><b>One project is one chip.</b> All its tabs run on the board in the Device panel. A second board is a project of its own; they talk through <b>MQTT in / out</b> (or ESP-NOW, Bluetooth) with the same topic.</li>
     <li><b>🧪 Test board</b> (bottom bar) tries one board or two. It reads which program each board on USB runs, opens that project by itself and shows its number in large letters (#76A, #76B). The browser asks once for each new board: <b>🔌 Choose a board</b>. Two boards show side by side, each with its own connection, COM port, upload, terminal and <b>⟲ Reboot</b>. <b>▶ Simulate</b> runs them without a board; <b>◀ Back to editing</b> returns to your project.</li>
     <li><b>🧪 Auto test</b> (in 🧪 Test board, and in <b>↥ Upload &amp; 🧪 Test</b>) tries every command, message, input, output and timer by itself and shows ✓ or ✗ with the reason. On a real board, pins are worked only in Serial I/O mode (the jumper).</li>
     <li>Before it tests a real board, Microflow reads <b>which program the board runs</b> (for example #76A) and compares it with the flow on screen. On the Freenove ESP32-S3 with the jumper on, it also looks for <b>dead or joined pins</b>. Both need a Debug build uploaded with this version.</li>
@@ -361,7 +361,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <ul>
     <li>Click inputs on the nodes: <b>PUSH</b> and <b>OFF / ON</b> on buttons, a <b>slider</b> on analog inputs (potentiometer, Analog sample).</li>
     <li>Outputs show on the VIRTUAL PINS strip and on the boxes; each box shows the last value it handled.</li>
-    <li>With two or more chips, all of them run at once with a built-in MQTT, so Radio out on one chip reaches Radio in on the others.</li>
+    <li>With two or more chips, all of them run at once with a built-in MQTT, so MQTT out on one chip reaches MQTT in on the others.</li>
     <li>If you edit while it runs, <b>Edited since ▶ Simulate</b> appears: press <b>↻ Restart</b> to run the new version.</li>
     <li><b>■ Stop</b> ends the run.</li>
   </ul>
@@ -555,7 +555,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <p>Keys in Design mode: arrows nudge, <kbd>Delete</kbd> removes, <kbd>Ctrl</kbd>+<kbd>D</kbd> copies, <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> undo and redo. The <b>⋯</b> menu duplicates, exports, imports and deletes panels.</p>
   <h3>How a widget talks to the board</h3>
   <ul>
-    <li>A widget reads <code>microflow/&lt;Device ID&gt;/&lt;topic&gt;</code>; on the board that is a <b>Radio out</b> (retained). It sends to a topic of its own; on the board that is a <b>Radio in</b>.</li>
+    <li>A widget reads <code>microflow/&lt;Device ID&gt;/&lt;topic&gt;</code>; on the board that is a <b>MQTT out</b> (retained). It sends to a topic of its own; on the board that is a <b>MQTT in</b>.</li>
     <li>The Device ID is the panel's, unless the widget names another board. A topic starting with <code>/</code> is used as written.</li>
     <li>Camera pictures come from <code>cameraPublish("&lt;topic&gt;")</code> in a C/C++ node.</li>
     <li>Pages never publish themselves: the server builds every message from the saved panel, and the broker password stays on the server.</li>
@@ -687,7 +687,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <tr><td>Display shows nothing</td><td>Run <code>i2c scan</code> to find which pins and address it answers on.</td></tr>
     <tr><td>Wire refused or drawn red</td><td>Analog into on/off (or the other way): add a C/C++ Threshold or a Map range between them.</td></tr>
     <tr><td>“Log in to use this” on ▶ Simulate or a panel</td><td>Guests can design flows, compile them and download the firmware. Log in for the simulator, control panels and the boards on the server.</td></tr>
-    <tr><td>A panel widget never changes</td><td>Check the panel's Device ID and broker, and that the board sends the topic as a retained Radio out. For JSON, check the widget's Field.</td></tr>
+    <tr><td>A panel widget never changes</td><td>Check the panel's Device ID and broker, and that the board sends the topic as a retained MQTT out. For JSON, check the widget's Field.</td></tr>
     <tr><td>Phone stops sending pictures or GPS</td><td>Keep the phone page open and on screen; Android stops a page in the background.</td></tr>
     <tr><td>Site says “Under maintenance”</td><td>The server is offline for a while; the page reloads by itself every 30 s. This manual and the phone panel keep working.</td></tr>
   </table></div>

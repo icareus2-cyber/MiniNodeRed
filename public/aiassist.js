@@ -34,9 +34,11 @@
       .filter(([, v]) => !v.legacy)
       .map(([k, v]) => `${k} [${v.group || ""}] ${v.label}: ${String(v.help || "").slice(0, 160)} | config: ${(v.fields || []).map(field).join(", ")}`);
     const parts = Object.entries(partTypes || {}).map(
-      ([k, v]) => `${k}: ${v.label} | pins: ${(v.pins || []).map((p) => p.key + "(" + p.use + ")").join(", ")} | config: ${(v.fields || []).map(field).join(", ")}`,
+      ([k, v]) => `${k}: ${v.label} | pins: ${(v.pins || []).map((p) => p.key + "(" + p.use + ")").join(", ")} | signals: ${(v.signals || []).map((s) => `${s.key}(${s.dir === "in" ? "pin-in" : "pin-out"}: ${s.label}${s.unit ? ", " + s.unit : ""})`).join(", ")} | config: ${(v.fields || []).map(field).join(", ")}`,
     );
-    return "NODE TYPES\n" + nodes.join("\n") + "\n\nPART TYPES (flow.parts, the pin nodes refer to them with config.part)\n" + parts.join("\n");
+    // Ready-made functions of the C/C++ node: shorter code than writing it out.
+    const functions = ((catalog || {}).arduino?.functions || []).flatMap((g) => Object.entries(g.names).map(([name, what]) => `${name}: ${what}`));
+    return "NODE TYPES\n" + nodes.join("\n") + "\n\nREADY-MADE FUNCTIONS of the C/C++ node (arduino); use them instead of writing timers with millis(), no #include\n" + functions.join("\n") + "\n\nPART TYPES (flow.parts, the pin nodes refer to them with config.part)\n" + parts.join("\n");
   }
 
   function hide(obj) {
@@ -109,9 +111,48 @@
     return analysis();
   }
 
+  // For 📄 In words (words.js): a question put to the AI window, which may open first …
+  let question = "";
+  function ask(text) {
+    question = text;
+    if (panel && !panel.closed) {
+      channel.postMessage({ type: "ask", page: me, text });
+      question = "";
+      panel.focus();
+    } else openPanel(); // it says "ready" when it can hear
+  }
+  // … and how a flow must look, for an AI outside Microflow (as in aipanel.js SYSTEM).
+  async function format() {
+    const c = await context();
+    return `## How your answer must look
+
+Microflow is a visual flow editor for ESP32 / ESP8266 boards. Answer with the whole program as ONE JSON object in a \`\`\`json block: {"nodes": [...], "edges": [...], "parts": [...]}.
+
+- A node is {"id","type","label","name","x","y","config"}. "type" is one of the NODE TYPES below, "name" an UPPERCASE C variable name, unique, and the config keys come from that type's list.
+- An edge is {"from": node id, "to": node id}: values go from node to node over edges.
+- "parts" is the wiring: return it exactly as it is in the current flow. The program reaches a part through a pin-in / pin-out node with config.kind = the part's type, config.part = its id, config.signal and config.pin.
+- Logic goes in "arduino" (C/C++) nodes: "On message" runs for every value that arrives (\`from\` = name of the node that sent it, \`value\` = its text), each node wired in is a variable with its latest value, and writing NAME = x; sends x to the node wired after it. No #include, no pinMode or digitalWrite, no delay().
+- Values shown as "__KEEP__" are secrets: leave them as they are.
+- Place the nodes 260 px apart left to right (x 30 to 1200) and 95 px apart top to bottom (y 20 to 750).
+
+The current flow:
+
+\`\`\`json
+${JSON.stringify({ nodes: c.flow.nodes, edges: c.flow.edges, parts: c.flow.parts || [] })}
+\`\`\`
+
+${c.catalog}
+`;
+  }
+  window.microflowAi = { ask, format, apply };
+
   const ANSWER = { hello: "context", apply: "applied", test: "tested" };
   channel.onmessage = async ({ data }) => {
     if (data.page && data.page !== me) return; // another tab's panel
+    if (data.type === "ready" && question) {
+      channel.postMessage({ type: "ask", page: me, text: question });
+      question = "";
+    }
     try {
       if (data.type === "hello") channel.postMessage({ type: "context", id: data.id, ...(await context()) });
       else if (data.type === "apply") {

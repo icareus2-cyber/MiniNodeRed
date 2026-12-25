@@ -1,4 +1,4 @@
-// ── 📱 PWA button (bottom of the Peripheral devices pane): control the board's
+// ── 📱 Phone, a part in Peripheral devices (PARTS → PHONE; its Properties set it up): control the board's
 // on/off outputs (relays, LEDs, outputs, buzzers) from a phone, either through the
 // phone panel at micrologiclink.com/pwa (phone-panel/ in this project) and an MQTT
 // broker on the internet, or (local mode) through a panel the board serves itself
@@ -709,7 +709,7 @@ async function myBoardsSection() {
   box.append(el("div", "group-label", "MY BOARDS · DEVICE IDS"));
   const ids = await myDeviceIds();
   if (!ids.length) {
-    box.append(el("p", "muted", "None yet: the 📱 PWA button (Peripheral devices) gives each board its own Device ID and keeps it here."));
+    box.append(el("p", "muted", "None yet: setting up a Phone (PARTS → PHONE) gives each board its own Device ID and keeps it here."));
     return box;
   }
   const table = el("table", "users-table");
@@ -1034,6 +1034,7 @@ async function phoneControl() {
       const withLinks = named.map((p) => ({ ...p, link: linkFor(p.key) }));
       await keepPhones(id, withLinks);
       (local ? phoneInstallLocal : phoneInstall)(withLinks, info);
+      if (selectedPart === "phone") showPhone(); // its Properties: set up now
     })();
   };
   modal("📱 Phone control (PWA)", form);
@@ -1109,7 +1110,7 @@ function phoneInstall(phones, made) {
   step("A phone that lost its pairing (browser data cleared, app reinstalled) pairs again after “phone unpair N” in the terminal (USB, any serial monitor at 115200), N its number above. No upload needed.");
   step("Optional: in ⚙ Setup set a PIN, so nobody else changes the settings on that phone.");
   step("Install it: Android (Chrome) ⋮ → Install app / Add to Home screen; iPhone (Safari) Share → Add to Home Screen.");
-  step("To lock one phone out later: press the PWA button again, Remove that phone, and upload. The other phones keep working.");
+  step("To lock one phone out later: click the Phone, 📱 Set up, Remove that phone, and upload. The other phones keep working.");
   box.append(steps);
   box.append(button("Done", () => $("modal").close(), "primary"));
   modal("📱 Install the phone panel", box);
@@ -1129,12 +1130,12 @@ function phoneInstallLocal(phones, made) {
   step(`On each phone, scan its own QR code with the camera: http://${made.host}${made.path || "/"} opens the panel, served by the board, and the phone keeps its key. It is now paired with its code: a copy on another phone does nothing. Always open it the same way (one Home screen icon): the .local name and the IP address count as two different phones.`);
   step(
     byName
-      ? `If the phone can't open the name (many Android phones don't know .local names), open the board's IP address once with the key: http://<IP>${made.path || "/"}#k=… (the end of the link above), or press the PWA button again with the board connected: the QR codes then carry its IP. The board prints “Web page: http://192.168…” on USB serial when it joins the WiFi, and your router lists it. Give the board a fixed IP in the router.`
-      : `Give the board the fixed IP ${made.host} in your router (DHCP reservation): if its address changes, the phones' links stop working until you press the PWA button again with the new one.`,
+      ? `If the phone can't open the name (many Android phones don't know .local names), open the board's IP address once with the key: http://<IP>${made.path || "/"}#k=… (the end of the link above), or set up the Phone again with the board connected: the QR codes then carry its IP. The board prints “Web page: http://192.168…” on USB serial when it joins the WiFi, and your router lists it. Give the board a fixed IP in the router.`
+      : `Give the board the fixed IP ${made.host} in your router (DHCP reservation): if its address changes, the phones' links stop working until you set up the Phone again with the new one.`,
   );
   step("Keep it on the phone: Android (Chrome) ⋮ → Add to Home screen; iPhone (Safari) Share → Add to Home Screen.");
   step("A phone that lost its pairing (browser data cleared, or opened by IP instead of the name) pairs again after “phone unpair N” in the terminal (USB, any serial monitor at 115200), N its number in the list. No upload needed.");
-  step("The switches show the board's real state (it checks every 1.5 s). Anyone on your WiFi can see the page, but only phones with a key can switch. To lock one out: PWA button → Remove → upload.");
+  step("The switches show the board's real state (it checks every 1.5 s). Anyone on your WiFi can see the page, but only phones with a key can switch. To lock one out: Phone → 📱 Set up → Remove → upload.");
   box.append(steps);
   box.append(button("Done", () => $("modal").close(), "primary"));
   modal("📱 Phone panel on your WiFi", box);
@@ -1148,7 +1149,7 @@ function phoneQrAgain(d) {
     el("p", "", `Board ${d.id}${d.flowName ? ` · ${d.flowName}` : ""}.`),
     phonePicker(phones),
     phoneKeyNote({ login: phones.some((p) => /"pass"/.test(phoneLinkJson(p.link))) }),
-    el("p", "muted", "To add or remove a phone: open the board's flow, press 📱 PWA · phone control, then upload."),
+    el("p", "muted", "To add or remove a phone: open the board's flow, click the Phone, 📱 Set up, then upload."),
   );
   box.append(button("Close", () => $("modal").close(), "primary"));
   modal("📱 Phones of this board", box);
@@ -1173,19 +1174,19 @@ function phonePanelOf(record) {
   return null;
 }
 
-// ── 🔒 Security (next to the PWA button): how phone control is kept safe, and what
+// ── 🔒 Security (in the Phone's Properties): how phone control is kept safe, and what
 // this board uses now.
 // Does this board's code pair each key with its first phone (built after pairing came)?
 const phonePairing = (code) => /\bphonePair\(/.test(code?.config?.message || "");
 function phoneSecurityNow() {
   const { code, pwa, page } = phoneLogicNodes();
-  const paired = phonePairing(code) ? " Each key works only on the phone that first used it (pairing)." : code ? " No pairing yet: press the PWA button again and upload, so each code works on one phone only." : "";
+  const paired = phonePairing(code) ? " Each key works only on the phone that first used it (pairing)." : code ? " No pairing yet: set up the Phone again and upload, so each code works on one phone only." : "";
   const id = $("deviceId").value.trim() || "(not set)";
-  if (!code) return { risky: false, text: "This board has no phone control yet: press 📱 PWA · phone control to add it." };
+  if (!code) return { risky: false, text: "This board has no phone control yet: set up its Phone (PARTS → PHONE)." };
   if (page && !pwa)
     return {
       risky: false,
-      text: `This board: on your WiFi only (Device ID ${id}), with ${phoneKeysOf(code).length ? `${phoneKeysOf(code).length} phone key${phoneKeysOf(code).length > 1 ? "s" : ""}: only those phones can switch it` : "no access key yet: press the PWA button again to add one"}. Nothing goes over the internet.${paired}`,
+      text: `This board: on your WiFi only (Device ID ${id}), with ${phoneKeysOf(code).length ? `${phoneKeysOf(code).length} phone key${phoneKeysOf(code).length > 1 ? "s" : ""}: only those phones can switch it` : "no access key yet: set up the Phone again to add one"}. Nothing goes over the internet.${paired}`,
     };
   const host = $("host").value.trim();
   const entry = Object.entries(PHONE_BROKERS).find(([, b]) => !b.login && b.board().host === host);
@@ -1196,7 +1197,7 @@ function phoneSecurityNow() {
     };
   return {
     risky: false,
-    text: `This board: broker ${host || "(not set)"} with ${$("username").value.trim() ? "a login" : "no login"} on port ${$("mqttPort").value} (Device ID ${id}), and ${phoneKeysOf(code).length ? `${phoneKeysOf(code).length} phone key${phoneKeysOf(code).length > 1 ? "s" : ""}: only those phones can switch it` : "no access key yet: press the PWA button again to add one"}.${paired}`,
+    text: `This board: broker ${host || "(not set)"} with ${$("username").value.trim() ? "a login" : "no login"} on port ${$("mqttPort").value} (Device ID ${id}), and ${phoneKeysOf(code).length ? `${phoneKeysOf(code).length} phone key${phoneKeysOf(code).length > 1 ? "s" : ""}: only those phones can switch it` : "no access key yet: set up the Phone again to add one"}.${paired}`,
   };
 }
 // The phones with a key for this board: their names under the account, else
@@ -1206,7 +1207,7 @@ async function phoneSecurityPhones() {
   if (!keys.length) return [];
   const own = flow.id && (await myDeviceIds()).find((d) => d.flowId === flow.id && d.chip === phoneChip());
   const named = new Map((own?.phones || []).map((p) => [p.key, p.name]));
-  return keys.map((k, i) => named.get(k) || `Phone ${i + 1} (not under your login yet: press the PWA button)`);
+  return keys.map((k, i) => named.get(k) || `Phone ${i + 1} (not under your login yet: set up the Phone again)`);
 }
 async function phoneSecurity() {
   const box = el("div", "phone-security");
@@ -1245,20 +1246,20 @@ async function phoneSecurity() {
   section("Pairing: each code works on one phone", [
     "Each phone makes up its own secret code the first time it opens the panel, and keeps it. The board pairs each key with the first phone that uses it (kept in the board's flash, through updates and power cuts) and then answers only that phone. Someone with a copy or a photo of the QR code, used after its phone, gets nothing.",
     "Whoever opens a code first owns it: scan each code on its own phone, in front of you. If a phone is refused right away, someone else used its code first: unpair it and scan again.",
-    "A phone loses its pairing when its browser data is cleared, the app is reinstalled, or it opens the panel another way (the .local name and the IP address count as two phones). Then: phone unpair N in the terminal (USB, any serial monitor at 115200; N is its number in the PWA button's list), and the phone pairs again when it opens its code. phone status lists which phones are paired.",
+    "A phone loses its pairing when its browser data is cleared, the app is reinstalled, or it opens the panel another way (the .local name and the IP address count as two phones). Then: phone unpair N in the terminal (USB, any serial monitor at 115200; N is its number in the Phone's list), and the phone pairs again when it opens its code. phone status lists which phones are paired.",
     "Pairing works on the board itself: Microflow and this PC don't need to be on, in either mode.",
     "It does not hide the key and the code on the way: on a public broker, or to someone listening on your WiFi (plain http), both can be copied.",
   ]);
   section("Your codes, and lost phones", [
     "Only you see them: Microflow shows the codes behind your login and keeps them under your account (Account → My boards → 📱 QR). A link copied from a phone's ⚙ Setup has no key and no password.",
     "The phone keeps its key in the panel's link and storage: a phone that is lost, sold or given away still has it. Don't send the link in a chat or e-mail (it stays there), and clear the browser's data on a phone you give away.",
-    "To lock one phone out (lost, sold, or a visitor's): press the PWA button, Remove that phone, and upload. The other phones keep working with their codes. Nothing changes until the upload: the board only knows the keys it was built with. (phone unpair alone doesn't lock a lost phone out: it could pair again.)",
+    "To lock one phone out (lost, sold, or a visitor's): click the Phone, 📱 Set up, Remove that phone, and upload. The other phones keep working with their codes. Nothing changes until the upload: the board only knows the keys it was built with. (phone unpair alone doesn't lock a lost phone out: it could pair again.)",
     "Sharing or exporting the flow shares its keys too (they are in its code): remove and re-add the phones after, then upload.",
     "⚙ Setup on each phone can be locked with a PIN, so nobody changes the broker or the names on it.",
   ]);
   section("Device IDs: one per board", [
     "Every message names the board's Device ID (microflow/<Device ID>/…), and each phone panel has its own random panel id.",
-    "The PWA button gives each board its own Device ID and keeps it under your account (Account window → My boards), so two boards never answer the same phone. Another account on this server can never use your IDs.",
+    "Setting up a Phone gives each board its own Device ID and keeps it under your account (Account window → My boards), so two boards never answer the same phone. Another account on this server can never use your IDs.",
   ]);
   section("Your WiFi only", [
     "The board serves the panel itself at http://<Device ID>.local/ (or its IP address). Nothing leaves your home network.",
@@ -1278,30 +1279,99 @@ async function phoneSecurity() {
   modal("🔒 Phone control security", box);
 }
 
-$("periPwa").onclick = attempt(phoneControl);
-$("periSecurity").onclick = attempt(phoneSecurity);
+// ── The Phone as a part: its button in PARTS, its card's Properties ──
+// flow.phone: a phone was added. A board set up for one before has it too.
+const phoneOnBoard = () => flow.phone === true || !!phoneLogicNodes().code;
+function phonePart() {
+  const b = el("button", "palette-node");
+  b.style.cssText = "--color:#2f8a5b;--tint:#2f8a5b1f";
+  b.title = "A phone with a switch for each output (LED, relay, buzzer …), over the internet or on your own WiFi. Click it on the board to set it up.";
+  const icon = el("span", "node-icon");
+  icon.append(partPic("phone"));
+  b.append(icon, el("b", "", "Phone"), el("span", "", "+"));
+  b.onclick = () => {
+    if (phoneOnBoard()) toast("The phone is on the board already. More phones: click it, then 📱 Set up.");
+    else {
+      const board = periBoard();
+      if (board && !board.features?.includes("wifi")) return toast(phoneNotHere(board, 1));
+      remember("add the phone");
+      flow.phone = true;
+      changed();
+    }
+    selectPhone();
+  };
+  return b;
+}
+function selectPhone() {
+  selectPart("phone");
+}
+function showPhone() {
+  panel(true);
+  const area = $("properties");
+  area.replaceChildren();
+  const kind = el("div", "node-kind");
+  kind.style.cssText = "--color:#2f8a5b;--tint:#2f8a5b1f";
+  const icon = el("span", "node-icon");
+  icon.append(partPic("phone"));
+  const text = el("div");
+  const title = el("div", "node-kind-name");
+  title.append(el("strong", "", "Phone"));
+  text.append(title, el("div", "node-kind-id", "PART · WiFi, no wires"));
+  kind.append(icon, text);
+  area.append(kind);
+  const outputs = phoneOutputs();
+  const made = !!phoneLogicNodes().code;
+  const why = phoneNotHere(periBoard(), outputs.length, !made && phoneOwnWork(flow, outputs));
+  area.append(el("div", "group-label", "WHAT IT SWITCHES"));
+  if (outputs.length) {
+    const list = el("ul", "phone-outs");
+    for (const o of outputs.slice(0, PHONE_MAX)) list.append(el("li", "", o.part.name));
+    area.append(list);
+  }
+  if (why) area.append(el("p", "pin-warn", why));
+  else area.append(el("p", "muted", made ? "Set up. Do it again after adding or removing an output or a phone, then upload." : "Not set up yet: 📱 Set up makes the program for it and shows the QR code for the phone."));
+  const setup = button("📱 Set up · QR codes", attempt(phoneControl), "primary");
+  setup.id = "phoneSetup";
+  setup.disabled = !!why;
+  const row = el("div", "phone-actions");
+  row.append(setup, button("🔒 Security", attempt(phoneSecurity)));
+  const remove = button("Remove the phone", removePhone);
+  area.append(row, remove);
+}
+// The card, and the program its set-up made (the outputs and their pin nodes stay).
+function removePhone() {
+  const { code, ...rest } = phoneLogicNodes();
+  remember("remove the phone");
+  const gone = new Set((code ? [code, ...Object.values(rest)] : []).filter(Boolean).map((n) => n.id));
+  flow.nodes = flow.nodes.filter((n) => !gone.has(n.id));
+  flow.edges = flow.edges.filter((e) => !gone.has(e.from) && !gone.has(e.to));
+  delete flow.phone;
+  selectedPart = null;
+  changed();
+  render();
+  panel(false);
+  toast(gone.size ? "Phone removed, with its nodes in the CPU program. Upload to make it so on the board. Undo takes it back." : "Phone removed from the board.");
+}
 // Why phone control is not for this circuit ("" when it is): the buttons are greyed out
 // then, e.g. an example with only a sensor.
-function phoneNotHere(board, outputs) {
+function phoneNotHere(board, outputs, ownWork = false) {
   if (board && !board.features?.includes("wifi")) return "This board has no WiFi, so a phone cannot reach it.";
   if (!outputs) return "Nothing here for a phone to switch: add a relay, LED or GPIO output from PARTS first.";
+  if (ownWork) return "This example does not use a phone: its own program works the outputs. (An output you add and leave unwired can be switched from a phone.)";
   return "";
 }
-function phoneButtons() {
-  if (!boards.length) return;
-  const why = phoneNotHere(periBoard(), phoneOutputs().length);
-  for (const id of ["periPwa", "periSecurity"]) {
-    const b = $(id);
-    b.dataset.title ??= b.title;
-    b.disabled = !!why;
-    b.title = why || b.dataset.title;
-  }
+// An example (not a product) without anything for a phone, whose program works every output
+// itself, such as #51: a phone switch would only fight with it.
+function phoneOwnWork(doc, outputs) {
+  if (typeof doc.example !== "string" || doc.example.startsWith("products/")) return false;
+  if (doc.nodes.some((n) => n.type === "pwa" || n.type === "ble-phone")) return false;
+  const pins = outputs.map((o) => Number(o.sig.gpio));
+  const fed = (pin) => doc.nodes.some((n) => Number(n.config?.pin) === pin && doc.edges.some((e) => e.to === n.id));
+  return pins.every(fed);
 }
-phoneButtons();
-
 // ── Before ↥ Upload: is the phone control set up? ──
 // A flow made to be switched from a phone (a BLE phone node, as product #69, or a
-// PWA node) is useless until 📱 PWA · phone control has set up its panel, WiFi, the
+// PWA node) is useless until 📱 Set up phone control has made its panel, WiFi, the
 // Device ID and the broker, so until then it is not uploaded. Flows where a phone is
 // optional (the relay cards) are not held back.
 // → [] when the flow may be uploaded, else what is missing.
@@ -1310,11 +1380,11 @@ function pwaMissing() {
   const panel = nodes.some((n) => n.type === "pwa" || String(n.config?.vars || "").includes(PHONE_MARK));
   const local = nodes.some((n) => String(n.config?.html || "").includes(PHONE_PAGE_MARK));
   const ble = nodes.some((n) => n.type === "ble-phone");
-  if (!panel && !local && !ble) return [];
+  if (!flow.phone && !panel && !local && !ble) return [];
   const missing = [];
   // The button's own program (cloud: the C/C++ node it marks; local: its web page).
   const made = local || nodes.some((n) => String(n.config?.vars || "").includes(PHONE_MARK));
-  if (!made) missing.push("the phone panel is not set up yet (📱 PWA · phone control)");
+  if (!made) missing.push("the phone panel is not set up yet (click the Phone in PERIPHERAL DEVICES, then 📱 Set up)");
   if (!$("netOn").checked) missing.push("WiFi and MQTT are switched off (Device panel)");
   else if (!$("ssid").value.trim()) missing.push("no WiFi name (SSID) in the Device panel");
   if (!$("deviceId").value.trim()) missing.push("no Device ID");
@@ -1328,7 +1398,7 @@ function pwaMissing() {
 function pwaUploadGuard() {
   const missing = pwaMissing();
   if (missing.length)
-    throw Error(`Set up phone control first (📱 PWA · phone control, under PERIPHERAL DEVICES): ${missing.join("; ")}.`);
+    throw Error(`Set up phone control first (click the Phone in PERIPHERAL DEVICES, then 📱 Set up): ${missing.join("; ")}.`);
 }
 // ↥ Upload to board: true = go on; otherwise a window explains and offers 📱 PWA.
 async function pwaReadyCheck() {

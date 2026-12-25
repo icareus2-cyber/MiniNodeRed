@@ -44,7 +44,7 @@ test("a port held by another Microflow tab: that tab is asked to let it go, unle
 });
 test("🧪 Test board always shows its sides: the last projects, else a saved pair", () => {
   const js = read("pairpage.js");
-  assert.match(js, /if \(!shown\(\)\.length\) await openLast\(\);\n  await start\(\);/);
+  assert.match(js, /kept = shown\(\)\.length > 0;\n  if \(!kept\) await openLast\(\);\n  await start\(\);/);
   assert.match(js, /localStorage\.setItem\(LAST_PAIR/);
   assert.match(js, /Chrome says: /);
   assert.match(read("pair.html"), /id="example"/);
@@ -56,4 +56,25 @@ test("a COM number typed otherwise than before is asked about", () => {
   assert.equal(comDoubt("COM40", "", ["COM39", "COM40"]), "");
   assert.equal(comDoubt("COM7", "", []), "", "the first one ever");
   assert.equal(comDoubt("", "COM39", ["COM39"]), "");
+});
+test("a project for one board: the other half of the page is empty, a second board is left alone", () => {
+  const js = read("pairpage.js");
+  assert.match(js, /by\("blank"\)\.hidden = shown\(\)\.length !== 1;/);
+  assert.match(js, /if \(shown\(\)\.length < 2\) spare\.push/);
+  assert.match(read("pair.html"), /<section id="blank" aria-label="Another program" hidden>/);
+});
+test("no COM number, no upload; an example that does not use a phone greys its button", () => {
+  const js = read("uploadport.js");
+  assert.match(js, /go\.disabled = !com;/);
+  assert.match(js, /if \(!com\) return void \(wrong\.textContent = "Not uploaded:/);
+  const phone = read("phonecontrol.js");
+  const from = phone.indexOf("function phoneOwnWork");
+  const ownWork = new Function(phone.slice(from, phone.indexOf("\n}\n", from) + 3) + "return phoneOwnWork;")();
+  const led = [{ sig: { gpio: 2 } }];
+  const doc = { example: "mqtt-loopback", nodes: [{ id: "led", type: "pin-out", config: { pin: 2 } }], edges: [{ from: "x", to: "led" }] };
+  assert.equal(ownWork(doc, led), true);
+  assert.equal(ownWork({ ...doc, example: undefined }, led), false, "one's own project");
+  assert.equal(ownWork({ ...doc, edges: [] }, led), false, "an output that nothing works yet");
+  assert.equal(ownWork({ ...doc, nodes: [...doc.nodes, { id: "p", type: "pwa" }] }, led), false);
+  assert.equal(ownWork({ ...doc, example: "products/relay" }, led), false);
 });

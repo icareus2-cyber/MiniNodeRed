@@ -12,6 +12,17 @@ boards, and runs flows on Linux boards (Luckfox) and in a PC simulator.
 - Examples have fixed numbers (shown as green #N): a new one needs the next free number in
   `examples/numbers.json` (board designs as `"parts/<name>"`); never renumber existing ones.
 
+## C/C++ in examples
+
+Keep example code short: use the ready-made functions of `lib/codelib.js` (every(), startTimer(),
+pingNext(), machineDevice() …; one source for the board and the simulator) instead of writing them
+out. Something that a second example needs too belongs in that library, with its help text.
+
+## Direction
+
+Read `docs/direction-notes.md` (Cantonese) before planning new features: what Microflow is for, what the user has
+decided, what is only suggested or not verified, and lessons from real boards. Keep it up to date.
+
 ## Sibling project: Remote Installer
 
 `C:\Projects\remote-installer` (Python / Tkinter desktop app, no git, no tests) looks after Linux boards. Its

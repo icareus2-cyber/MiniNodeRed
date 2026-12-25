@@ -173,3 +173,19 @@ test("two boards with the same project: each is restarted, clicked and commanded
     group.stop();
   }
 });
+
+test("millis() is one clock for all C/C++ nodes of a chip: #51 measures a real round trip", async () => {
+  const ex = require("../examples/mqtt-loopback.json");
+  const { validate } = require("../lib/flow");
+  const events = [];
+  const sims = new SimGroup((kind, message, extra = {}) => events.push(`${message} ${extra.payload ?? ""}`));
+  const flow = validate(structuredClone(ex.flow));
+  sims.start({ mode: "host", chips: [{ chip: "A", name: "A", deviceId: "x", flow }, { chip: "B", name: "none", deviceId: "none", flow: { name: "none", nodes: [], edges: [] } }] });
+  try {
+    for (let t = 0; t < 4000 && !events.some((e) => /rtt_ms/.test(e)); t += 50) await wait(50);
+    const rtt = Number(/"rtt_ms":(\d+)/.exec(events.find((e) => /rtt_ms/.test(e)))?.[1]);
+    assert.ok(rtt < 500, `rtt ${rtt}`);
+  } finally {
+    sims.stop();
+  }
+});

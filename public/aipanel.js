@@ -156,6 +156,12 @@ let waiting = {};
 let seq = 0;
 const PAGE = new URLSearchParams(location.search).get("page") || undefined; // the tab that opened this window
 channel.onmessage = ({ data }) => {
+  // 📄 In words on the Microflow page: its document, to make the program from.
+  if (data.type === "ask") {
+    if (data.page !== PAGE) return;
+    $("input").value = data.text;
+    return go();
+  }
   if (data.type === "progress") return waiting[data.to]?.progress?.(data);
   const w = waiting[data.id];
   if (w) {
@@ -394,3 +400,4 @@ $("input").onkeydown = (e) => {
 loadSettings();
 for (const m of history) say(m.role === "user" ? "you" : "ai", m.role === "user" ? m.text : parseReply(m.text).say || "");
 if (!history.length) say("sys", "Tell me what you want to build, for example: \"Blink an LED on GPIO 2 every second\" or \"add a temperature sensor and show it on a web page\". I change the flow on the canvas, test it on this PC and repair what fails; you check it and press Upload yourself.");
+channel.postMessage({ type: "ready", page: PAGE });

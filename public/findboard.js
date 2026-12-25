@@ -41,22 +41,32 @@ const exampleOf = (ex) => {
 async function projectOf(status, prefer = [], ask = api) {
   if (!status?.prog) return null;
   const flows = await ask("flows");
+  const ex = exampleOf(status.ex);
+  const examples = ex ? await ask("examples").catch(() => []) : [];
+  // A board tells 60 letters of a name, so two examples can look the same there: a project
+  // of another example, or of its other side, is not the one the board runs.
+  const other = (doc) => {
+    const no = ex && doc.example && examples.find((x) => x.name === doc.example)?.number;
+    return !!no && (no !== ex.number || (ex.side !== undefined && doc.side !== undefined && doc.side !== ex.side));
+  };
   const named = flows.filter((f) => nameOnBoard(f.name) === nameOnBoard(status.flow)).map((f) => f.id);
   const known = new Set(flows.map((f) => f.id));
   let older = null;
-  for (const id of [...new Set([...prefer.filter((x) => known.has(x)), ...named.slice(0, 12)])]) {
+  let asked = 0;
+  for (const id of [...new Set([...prefer.filter((x) => known.has(x)), ...named.slice(0, 60)])]) {
     const doc = await ask("flows/" + encodeURIComponent(id)).catch(() => null);
-    if (!doc || doc.chips?.length) continue;
+    if (!doc || doc.chips?.length || other(doc)) continue;
+    if (++asked > 14) break;
     const r = await ask("analyze", { flow: doc, board: status.board || doc.board || "esp32" }).catch(() => null);
     if (r?.prog?.hash === status.prog) return { id, state: "same" };
     if (named.includes(id)) older ||= { id, state: "older" };
   }
-  const ex = exampleOf(status.ex);
-  const e = ex && (await ask("examples").catch(() => [])).find((x) => x.number === ex.number);
+  const e = ex && examples.find((x) => x.number === ex.number);
   if (!e) return older;
   const saved = await ask("examples/" + encodeURIComponent(e.name), {});
   const side = ex.side ?? 0;
-  const parts = splitChips(saved).map((p, i, all) => ({ ...p, id: crypto.randomUUID(), example: e.name, ...(all.length > 1 ? { side: i } : {}), ...(status.board ? { board: status.board } : {}) }));
+  const split = saved.chips?.length ? splitChips(saved) : [saved]; // an example for one board has no chips
+  const parts = split.map((p, i, all) => ({ ...p, id: crypto.randomUUID(), example: e.name, ...(all.length > 1 ? { side: i } : {}), ...(status.board ? { board: status.board } : {}) }));
   await ask("flows/delete", { ids: [saved.id] }).catch(() => {});
   const mine = parts[side] || parts[0];
   const r = await ask("analyze", { flow: mine, board: mine.board || "esp32" }).catch(() => null);
@@ -65,7 +75,7 @@ async function projectOf(status, prefer = [], ask = api) {
   // (Two different boards of an example, e.g. #62: the other one keeps its own.)
   if (parts.length === 2) {
     const other = parts[1 - side];
-    if (status.board) other.board = splitChips(saved)[1 - side].board === splitChips(saved)[side].board ? status.board : splitChips(saved)[1 - side].board;
+    if (status.board) other.board = split[1 - side].board === split[side].board ? status.board : split[1 - side].board;
     [mine.partner, other.partner] = [other.id, mine.id];
     await ask("flows", other);
   }

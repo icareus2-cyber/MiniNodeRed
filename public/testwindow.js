@@ -1080,6 +1080,9 @@ function testPane(chip, index) {
     const job = queue.then(async () => {
       pane.cursor = pane.seen.length; // replies from now on count for the tests
       pane.say(`› ${command}\n`);
+      // A command of the program, while the board runs another one (iopanel.js).
+      const wrong = flow.nodes.some((n) => n.type === "terminal" && n.config?.command === command.split(" ")[0]) && typeof ioMismatch === "function" && ioMismatch();
+      if (wrong) pane.say(`⚠ This goes to another program: ${wrong.text}\n`);
       // A write the port never completes (the board resetting, the port lent to an
       // upload) must not hold up every later command and test.
       let timer;

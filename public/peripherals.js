@@ -13,7 +13,10 @@
 // nodes (GPIO, PWM, Input / Output device…), laid out for you; clicking a part
 // selects its node. All elements are kept as references (not looked up by id), so
 // the pane keeps working when it is floated into another window.
-const design = { ratio: 0.4, swapped: false, floated: null };
+// ratio: the left pane's part of the width. While no program is written yet the board has
+// nearly all of it (start), and the program pane gets its place when there is one.
+const design = { ratio: 0.4, start: 0.8, swapped: false, floated: null, words: false };
+const noProgram = () => !design.words && (!flow.nodes.length || noLogic());
 try {
   const r = Number(localStorage.getItem("microflow.designRatio"));
   if (r >= 0.15 && r <= 0.8) design.ratio = r;
@@ -27,7 +30,6 @@ const peri = {
   wires: $("periWires"),
   sub: $("periSub"),
   float: $("periFloat"),
-  foot: $("periFoot"),
 };
 function saveDesign() {
   try {
@@ -42,14 +44,17 @@ function layoutDesign() {
   $("periBack").hidden = !floated;
   $("progSwap").hidden = floated;
   $("design").classList.toggle("swapped", design.swapped);
-  peri.pane.style.flex = floated ? "" : `${design.ratio} 1 0`;
-  $("progPane").style.flex = floated ? "1 1 0" : `${1 - design.ratio} 1 0`;
+  const bare = noProgram();
+  const ratio = bare ? design.start : design.ratio;
+  $("progPane").classList.toggle("bare", bare && !floated);
+  peri.pane.style.flex = floated ? "" : `${ratio} 1 0`;
+  $("progPane").style.flex = floated ? "1 1 0" : `${1 - ratio} 1 0`;
 }
 // ── The vertical bar ──
 (() => {
   const grip = $("designGrip");
   const setRatio = (r) => {
-    design.ratio = Math.max(0.15, Math.min(0.8, r));
+    design[noProgram() ? "start" : "ratio"] = Math.max(0.15, Math.min(0.85, r));
     layoutDesign();
   };
   grip.onpointerdown = (event) => {
@@ -69,7 +74,7 @@ function layoutDesign() {
     };
   };
   grip.ondblclick = () => {
-    setRatio(0.4);
+    setRatio(noProgram() ? 0.8 : 0.4);
     saveDesign();
     renderPeripherals();
   };
@@ -77,7 +82,7 @@ function layoutDesign() {
     const step = { ArrowLeft: -0.03, ArrowRight: 0.03 }[event.key];
     if (!step) return;
     event.preventDefault();
-    setRatio(design.ratio + (design.swapped ? -step : step));
+    setRatio((noProgram() ? design.start : design.ratio) + (design.swapped ? -step : step));
     saveDesign();
   };
 })();
@@ -109,7 +114,7 @@ function floatPeripherals() {
   doc.body.className = "peri-window";
   const holder = doc.createElement("div");
   holder.className = "design-pane peri-pane floated";
-  holder.append(peri.head, peri.body, peri.foot); // moved, with their handlers
+  holder.append(peri.head, peri.body); // moved, with their handlers
   doc.body.replaceChildren(holder);
   peri.float.textContent = "◧ Dock";
   peri.float.title = "Bring this pane back into the main window";
@@ -123,7 +128,7 @@ function dockPeripherals() {
   const win = design.floated;
   if (!win) return;
   design.floated = null;
-  peri.pane.append(peri.head, peri.body, peri.foot);
+  peri.pane.append(peri.head, peri.body);
   peri.float.textContent = "⧉ Float";
   peri.float.title =
     "Open this pane in its own window (e.g. on a second monitor); close that window to bring it back";
@@ -138,9 +143,7 @@ window.addEventListener("pagehide", () => design.floated?.close());
 
 // ── Drawing: the CPU component and the parts around it ──
 const PERI_SVG = "http://www.w3.org/2000/svg";
-const PART_W = 196,
-  CPU_W = 184,
-  GAP = 84; // between a column of parts and the CPU
+const PART_W = 196; // the widest card
 function periEl(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -156,6 +159,9 @@ const periBoard = () => boards.find((b) => b.id === $("board").value);
 // How the board names a GPIO: its header label (D2, A0, TX) or GPIO n.
 function periPinName(board, gpio, use) {
   if (gpio === USB_ROW) return "USB serial";
+  if (gpio === CAMERA_ROW) return "Camera connector";
+  if (gpio === WIFI_ROW) return "WiFi";
+  if (gpio === BLE_ROW) return "Bluetooth";
   if (board && pinName(board, gpio, use) === "A0") return "A0";
   if (board && typeof boardColumns === "function") {
     const hit = boardColumns(board)
@@ -345,6 +351,35 @@ function partPinClash(p, x) {
   }
   return "";
 }
+// Best first: pins with no catch, then those of the SD card slot, the I2C bus, boot pins,
+// and last UART (serial log) and the like.
+const pinCatch = (board, g) =>
+  (!board.notes?.[g] ? 0 : /\bSD\b/.test(board.notes[g]) ? 3 : 9) +
+  (board.strapping?.[g] ? 7 : 0) +
+  (g === board.i2c?.sda || g === board.i2c?.scl ? 5 : 0) +
+  (Object.values(board.sd || {}).includes(g) ? 4 : 0); // the card slot's
+// Pins taken on this chip, by parts and by nodes (but: not by this one).
+const pinsTaken = (but = null) => new Set([...chipParts().flatMap(partPins), ...chipFlow().nodes.filter((n) => n !== but).flatMap(nodePins), ...(linkOnBoard() ? linkPins() : [])].map((x) => x.pin));
+// The pins of a part that is a node (microphone, speaker, Status display …): a screen on
+// the board's I2C bus, the others on free pins that suit them.
+function freeNodePins(n, board) {
+  if (!board) return;
+  const taken = pinsTaken(n);
+  for (const x of nodePins(n)) {
+    if ((x.key === "sda" || x.key === "scl") && board.i2c?.[x.key] !== undefined) {
+      n.config[x.key] = board.i2c[x.key];
+      continue;
+    }
+    const pin = suitablePins(board, x.use)
+      .filter((g) => !taken.has(g))
+      .sort((a, b) => pinCatch(board, a) - pinCatch(board, b))[0];
+    if (pin === undefined) toast(`${n.label}: no free pin that suits ${x.label || x.key} on this board. Choose one in its Properties.`);
+    else {
+      n.config[x.key] = pin;
+      taken.add(pin);
+    }
+  }
+}
 // A new part: free suitable pins on the board, a unique name, default settings.
 // want (a Peripheral example's part): { name, pins, config } it would like; a
 // wanted pin is used when it is free and suits the board. quiet: part of a
@@ -362,11 +397,7 @@ function addPart(type, want = null, quiet = false) {
   // An SD card on a board with its own card slot: that slot's wiring and pins.
   const slot = type === "sdcard" && !want?.pins && board?.sd;
   if (slot) config.bus = slot.bus;
-  const taken = new Set(
-    [...chipParts().flatMap(partPins), ...chipFlow().nodes.flatMap(nodePins)]
-      .filter((x) => !x.shared)
-      .map((x) => x.pin),
-  );
+  const taken = pinsTaken(); // (a bus too: only its own kind of part joins it)
   const pins = {};
   const short = [];
   for (const d of def.pins) {
@@ -390,16 +421,11 @@ function addPart(type, want = null, quiet = false) {
     )
       pin = wanted;
     if (pin === null) {
-      // Best first: the part's usual pin, then pins with no catch, keeping the
-      // I2C bus free; UART (serial log) and boot pins only when nothing else is left.
-      const catchOf = (g) =>
-        (board.notes?.[g] ? 4 : 0) +
-        (board.strapping?.[g] ? 2 : 0) +
-        (g === board.i2c?.sda || g === board.i2c?.scl ? 1 : 0);
+      // The part's usual pin first, then the best of the others.
       const fits = board
         ? suitablePins(board, d.use)
             .filter((g) => !taken.has(g))
-            .sort((a, b) => (a === d.default ? -1 : b === d.default ? 1 : catchOf(a) - catchOf(b)))
+            .sort((a, b) => (a === d.default ? -1 : b === d.default ? 1 : pinCatch(board, a) - pinCatch(board, b)))
         : [];
       pin = fits[0] ?? d.default;
       if (board && !fits.length) short.push(d.label);
@@ -423,6 +449,8 @@ function addPart(type, want = null, quiet = false) {
   if (quiet) return { part, short };
   selectPart(part.id);
   changed();
+  autoBoxes(); // its box in the program
+  showPart(); // with the list of what can be added to it (extras.js)
   if (short.length)
     toast(`${name}: no free pin that suits ${short.join(", ")} on this board. Choose one in Properties.`);
 }
@@ -435,23 +463,28 @@ function addSerialPort() {
   if (chipParts().some((p) => p.type === "uart")) return toast("A board has one Serial port part.");
   addPart("uart", { config: { mode: "terminal", baud: "115200" } });
   const part = chipParts().find((p) => p.type === "uart");
-  const sig = partSignals(part, board).find((s) => s.dir === "in");
-  addPinNode(part, sig);
-  flow.nodes.at(-1).label = part.name;
-  showPaletteTab("parts");
   selectPart(part.id);
 }
 function deletePart(id) {
+  if (id === "phone") return removePhone(); // phonecontrol.js
+  if (id.startsWith("use:")) return setUse(CHIP_USES.find((u) => u.id === id.slice(4)), false); // chipuses.js
   const p = (flow.parts || []).find((q) => q.id === id);
   if (!p) return;
   remember(`delete ${p.name}`);
+  // Its boxes in the program go with it.
+  const boxes = new Set(chipFlow().nodes.filter((n) => isPinNode(n) && pinNodeSignal(n)?.part?.id === id).map((n) => n.id));
+  for (const n of flow.nodes) if (n.extra && boxes.has(n.extra)) boxes.add(n.id); // what was added to it
+  const hubs = flow.edges.filter((e) => boxes.has(e.from) || boxes.has(e.to)).map((e) => flow.nodes.find((n) => n.id === (boxes.has(e.from) ? e.to : e.from)));
+  flow.nodes = flow.nodes.filter((n) => !boxes.has(n.id));
+  flow.edges = flow.edges.filter((e) => !boxes.has(e.from) && !boxes.has(e.to));
+  autoCodeTemplate(...hubs);
   flow.parts = flow.parts.filter((q) => q.id !== id);
   if (!flow.parts.length) delete flow.parts;
   if (selectedPart === id) selectedPart = null;
   changed();
   render();
   panel(false);
-  toast(`${p.name} removed from the board`);
+  toast(`${p.name} removed from the board${boxes.size ? ", and its box from the program" : ""}. Undo brings it back.`);
 }
 function selectPart(id) {
   selectedPart = id;
@@ -675,147 +708,157 @@ function addPinNode(part, sig) {
   showNode();
   showPaletteTab("library");
 }
-// ── Clicking the CPU: a CPU program made from the board design ──
-// Each part gets its Input pin / Output pin node (its first signal; both readings
-// of a DHT, both directions of a serial port), unless the program has one already. Inputs go left, outputs right:
-// with both, a C/C++ node in the middle wired to all of them, its code the
-// template from its wires (open in the pop-up editor); inputs only: a Debug
-// node each; outputs only: an Inject node each. Those keep their library
-// labels (Debug, Inject, C/C++). An Inject, Terminal or Serial port that is not wired
-// yet joins the inputs. One undo step.
-const STARTER_VALUE = { on: "1", brightness: "128", angle: "90", percent: "50", text: "Hello", color: "red" };
-function generateProgram() {
-  const board = periBoard();
-  const parts = chipParts();
-  const loose = flow.nodes.filter(
-    (n) =>
-      onTab(n) &&
-      (USB_PARTS.includes(n.type) || (n.type === "pin-in" && n.config.kind === "uart")) &&
-      !flow.edges.some((e) => e.from === n.id),
+// ── The program's boxes come by themselves from the board (left → right) ──
+// The board decides which boxes the program has: each part its Input pin / Output pin
+// (both readings of a DHT, both directions of a serial port), each tick on the CPU its
+// boxes (chipuses.js), and the camera, Inject and Terminal are boxes themselves. Inputs
+// stand left, outputs right; the first of each are wired together, and after that each
+// output's Properties say what controls it (sources.js). A program you wired yourself is left
+// as it is: a new part's box is then only put beside it (or joined to its one C/C++ node).
+const AUTO_X = { in: 40, hub: 280, out: 520 };
+const ownBoxes = () => new Set(Object.values(phoneLogicNodes()).filter(Boolean)); // of the phone
+const fromBoard = (n, phone = ownBoxes()) => nodeIsPart(n) || isPinNode(n) || !!chipUseOf(n) || isTestTool(n) || !!n.extra || phone.has(n);
+// Nothing but what the board put there: no program written yet.
+function noLogic() {
+  const phone = ownBoxes();
+  const hub = (n) => n.type === "arduino" && !phone.has(n) && codeUntouched(n);
+  const byId = new Map(flow.nodes.map((n) => [n.id, n]));
+  return (
+    flow.nodes.every((n) => fromBoard(n, phone) || hub(n)) &&
+    flow.edges.every((e) => {
+      const ends = [byId.get(e.from), byId.get(e.to)];
+      return ends.some((n) => n && (phone.has(n) || n.extra || hub(n))) || ends.every((n) => n && fromBoard(n, phone)); // (sources.js)
+    })
   );
-  if (!parts.length && !loose.length)
-    return toast("No parts on this board yet: add them from PARTS (left), then click the CPU.");
-  const want = [];
-  for (const part of parts) {
+}
+// The boxes the board asks for that are not in the program yet: [{ dir, … }].
+function missingBoxes() {
+  const board = periBoard();
+  const list = [];
+  for (const part of chipParts()) {
     const sigs = partSignals(part, board);
-    // A DHT's two readings and a serial port's two directions each get a node.
-    for (const sig of part.type === "dht" || part.type === "uart" ? sigs : sigs.slice(0, 1))
-      if (!pinNodeUsers(part, sig.key, sig.dir).length) want.push({ part, sig });
+    const all = part.type === "dht" || part.type === "uart";
+    // One is enough when there is any (another signal may have been chosen).
+    if (!all && sigs.some((s) => pinNodeUsers(part, s.key, s.dir).length)) continue;
+    for (const sig of all ? sigs : sigs.slice(0, 1)) if (!pinNodeUsers(part, sig.key, sig.dir).length) list.push({ dir: sig.dir, part, sig });
   }
-  if (!want.length && !loose.length)
-    return toast("Every part already has its Input pin / Output pin node in the CPU program.");
-  const ins = want.filter((x) => x.sig.dir === "in");
-  const outs = want.filter((x) => x.sig.dir === "out");
-  const inCount = ins.length + loose.length;
-  const extra = inCount && outs.length ? 1 : inCount || outs.length;
-  const onChip = chipFlow().nodes.length;
-  if (onChip + want.length + extra > 64)
-    return toast(`Too many nodes: this chip's program has ${onChip}, and at most 64 fit.`);
-  remember("make the CPU program from the parts");
-  // A part added later joins the program's C/C++ node (when it has one): its
-  // pin node goes in that node's column of inputs or outputs, wired to it.
-  const hubs = flow.nodes.filter((n) => onTab(n) && n.type === "arduino");
-  const hub = hubs.length === 1 ? hubs[0] : null;
-  // Below what is on this tab already (or beside it when there is no room).
-  const here = flow.nodes.filter((n) => onTab(n) && !loose.includes(n));
-  const rows = Math.max(inCount, outs.length, 1);
-  // Three columns (inputs, the C/C++ node, outputs) as wide apart as the canvas on
-  // screen allows: 270 px when there is room, down to 170 (boxes are 140 wide).
-  const view = canvasView();
-  const step = Math.round(Math.max(170, Math.min(270, (view.width - NODE_BOX.w - 60) / 2)));
-  let x0 = hub ? Math.max(30, hub.x - step) : view.left + 30,
-    y0 = here.length ? Math.max(...here.map((n) => Math.max(n.y + 120, n.y + nodeArea(n).h + 20))) : 50;
-  if (y0 + (rows - 1) * 95 > 750) {
-    x0 = hub ? x0 : Math.min(1200 - 2 * step, Math.max(...here.map((n) => n.x)) + 230);
-    y0 = hub ? Math.max(20, 750 - (rows - 1) * 95) : 50;
+  return [...list, ...usesPending()];
+}
+const boxDir = (n) =>
+  n.type === "status" ? ""
+  : ["camera", "speak", "display", "debug", "test-scope", "test-screen", "usb-out"].includes(n.type) ? "out"
+  : ["test-switch", "test-button", "func-gen", "pulse-train", "voice-in"].includes(n.type) ? "in"
+  : chipUseOf(n) || /^mqtt-/.test(n.type) ? { in: "in", ut: "out" }[n.type.slice(-2)] || "" : isPinNode(n) ? (pinDir(n) === "in" ? "in" : "out") : catalog[n.type].source ? "in" : catalog[n.type].sink ? "out" : "";
+// ── C/C++ in front of one output ──
+// Does this C/C++ box work for one part alone (extras.js)?
+const codeForOne = (n) => !!n.extra;
+// Puts one there. What came to the output goes through it; from a C/C++ box that is still
+// empty, it gets that box's inputs instead, to work out the value from them.
+function codeBefore(out) {
+  remember(`C/C++ before ${nodeTitle(out)}`);
+  const into = flow.edges.filter((e) => e.to === out.id);
+  const empty = into.length === 1 ? flow.nodes.find((n) => n.id === into[0].from && n.type === "arduino" && codeUntouched(n) && !/^\s*[^\s/]/m.test(n.config.message || "")) : null;
+  const n = {
+    id: newNodeId(),
+    ...(out.tab ? { tab: out.tab } : {}),
+    type: "arduino",
+    extra: out.id,
+    label: `${nodeTitle(out)} · before it`,
+    x: Math.max(30, out.x - 190),
+    y: out.y,
+    config: Object.fromEntries(catalog.arduino.fields.map((f) => [f.key, f.default])),
+  };
+  n.name = autoName(n);
+  flow.nodes.push(n);
+  const sources = empty ? flow.edges.filter((e) => e.to === empty.id) : into;
+  flow.edges = flow.edges.filter((e) => e.to !== out.id);
+  for (const e of sources) flow.edges.push({ ...e, to: n.id });
+  flow.edges.push({ from: n.id, to: out.id });
+  Object.assign(n.config, codeTemplate(n, !empty && sources.length > 0));
+  if (empty) {
+    // The empty one goes once it has no output left.
+    if (!flow.edges.some((e) => e.from === empty.id)) {
+      flow.nodes = flow.nodes.filter((m) => m !== empty);
+      flow.edges = flow.edges.filter((e) => e.to !== empty.id);
+    } else autoCodeTemplate(empty);
   }
-  const add = (type, label, x, y, config = {}) => {
-    const c = catalog[type];
+  selected = n.id;
+  selectedLink = selectedPart = null;
+  changed();
+  render();
+  extraPlace(out);
+  render();
+  showNode();
+  openCodeEditor(n);
+}
+// Adds what is missing; added: boxes just put there by a click in PARTS, to place and wire.
+// Part of the edit under way (its undo step), without selecting anything.
+// wantHub: with a C/C++ box between them all, to write the program in.
+function autoBoxes(added = [], wantHub = false) {
+  const fresh = [...added];
+  const plain = noLogic();
+  for (const want of missingBoxes()) {
+    const type = want.type || (want.dir === "in" ? "pin-in" : "pin-out");
+    if (chipFlow().nodes.length >= 63) {
+      toast("The program has 64 boxes, the most a chip takes: no box was added for this.");
+      break;
+    }
     const n = {
       id: newNodeId(),
       ...(flow.tabs ? { tab: currentTab } : {}),
       type,
-      label,
-      x: Math.min(1200, x),
-      y: Math.min(750, y),
-      config: { ...Object.fromEntries(c.fields.map((f) => [f.key, f.default])), ...config },
+      label: want.label || (want.part.type === "dht" || want.part.type === "uart" ? `${want.part.name} · ${want.sig.label}` : want.part.name),
+      x: AUTO_X.hub,
+      y: 40,
+      config: { ...Object.fromEntries(catalog[type].fields.map((f) => [f.key, f.default])), ...want.config },
     };
-    return n;
-  };
-  const place = (list, x) =>
-    list.map(({ part, sig }, k) => {
-      const n = add(
-        sig.dir === "in" ? "pin-in" : "pin-out",
-        part.type === "dht" || part.type === "uart" ? `${part.name} · ${sig.label}` : part.name,
-        x,
-        y0 + k * 95,
-      );
-      setPinSignal(n, { part, sig });
-      n.name = autoName(n);
-      flow.nodes.push(n);
-      return { n, sig };
-    });
-  const mid = y0 + ((rows - 1) * 95) / 2;
-  const readers = place(ins, x0);
-  loose.forEach((n, k) => {
-    n.x = Math.min(1200, x0);
-    n.y = Math.min(750, y0 + (ins.length + k) * 95);
-    readers.push({ n });
-  });
-  const writers = place(outs, x0 + 2 * step);
-  const wire = (from, to) => flow.edges.push({ from: from.id, to: to.id });
-  let code = null;
+    if (want.part) setPinSignal(n, want);
+    n.name = autoName(n);
+    flow.nodes.push(n);
+    fresh.push(n);
+  }
+  const dir = new Map(fresh.map((n) => [n, boxDir(n)]));
+  const phone = ownBoxes();
+  const codes = flow.nodes.filter((n) => onTab(n) && n.type === "arduino" && !phone.has(n));
+  // (a C/C++ box in front of one output, codeBefore(), is not the one for all)
+  const main = codes.filter((n) => !codeForOne(n));
+  let hub = main.length === 1 ? main[0] : null;
+  if (wantHub && !hub && !main.length && plain && !periBoard()?.linux) {
+    const loose = (n) => ({ in: !flow.edges.some((e) => e.from === extraEnd(n).id), out: !flow.edges.some((e) => e.to === extraEnd(n).id) })[boxDir(n)];
+    const mine = flow.nodes.filter((n) => onTab(n) && !n.extra && !phone.has(n) && loose(n));
+    if (mine.some((n) => boxDir(n) === "in") && mine.some((n) => boxDir(n) === "out")) {
+      hub = { id: newNodeId(), ...(flow.tabs ? { tab: currentTab } : {}), type: "arduino", label: catalog.arduino.label, x: AUTO_X.hub, y: 40, config: Object.fromEntries(catalog.arduino.fields.map((f) => [f.key, f.default])) };
+      hub.name = autoName(hub);
+      flow.nodes.push(hub);
+      for (const n of mine) dir.set(n, boxDir(n));
+      fresh.push(hub);
+    }
+  }
+  if (!fresh.length) return;
   if (hub) {
-    code = hub;
-    for (const r of readers) wire(r.n, code);
-    for (const w of writers) wire(code, w.n);
-    autoCodeTemplate(code); // only while its code is still a template
-  } else if (readers.length && writers.length) {
-    code = add("arduino", "C/C++", x0 + step, mid);
-    code.name = autoName(code);
-    flow.nodes.push(code);
-    for (const r of readers) wire(r.n, code);
-    for (const w of writers) wire(code, w.n);
-    autoCodeTemplate(code);
-  } else if (readers.length)
-    for (const r of readers) {
-      // Library nodes keep their library name, so you find them in NODES.
-      const d = add("debug", catalog.debug.label, x0 + step, r.n.y);
-      d.name = autoName(d);
-      flow.nodes.push(d);
-      wire(r.n, d);
-    }
-  else
-    for (const w of writers) {
-      const i = add("inject", catalog.inject.label, x0 + step, w.n.y, {
-        payload: STARTER_VALUE[w.sig.key] ?? "1",
-        interval: 0,
-      });
-      i.name = autoName(i);
-      flow.nodes.push(i);
-      // Writers sit right of their Inject: move them one column in.
-      w.n.x = Math.min(1200, x0 + 2 * step);
-      wire(i, w.n);
-    }
-  selectedPart = null;
-  selected = code?.id ?? null;
-  selectedLink = null;
+    for (const [n, d] of dir)
+      if (d === "in" && !flow.edges.some((e) => e.from === extraEnd(n).id)) flow.edges.push({ from: extraEnd(n).id, to: hub.id });
+      else if (d === "out" && !flow.edges.some((e) => e.to === extraEnd(n).id)) flow.edges.push({ from: hub.id, to: extraEnd(n).id });
+    autoCodeTemplate(hub); // only while its code is still a template
+  }
   changed();
+  render(); // their real sizes
+  const x0 = hub && !fresh.includes(hub) ? hub.x : AUTO_X.hub;
+  for (const n of fresh) {
+    const d = dir.get(n);
+    n.x = Math.max(30, Math.min(1200, d === "in" ? x0 - 240 : d === "out" ? x0 + 240 : x0));
+    const others = flow.nodes.filter((m) => m !== n && onTab(m) && !(fresh.includes(m) && fresh.indexOf(m) > fresh.indexOf(n))).map(nodeArea);
+    n.y = n === hub ? 130 : 40;
+    while (n.y < 740 && others.some((o) => areasTouch(nodeArea(n), o))) n.y += 10;
+    if (n.y >= 740) Object.assign(n, freeSpot(nodeArea(n), n));
+  }
+  // One input and one output: they belong together. With more, the output's Properties ask
+  // what controls it (sources.js).
+  const both = flow.nodes.filter((n) => !n.extra && !phone.has(n) && n.type !== "arduino");
+  const ins = both.filter((n) => boxDir(n) === "in"),
+    outs = both.filter((n) => boxDir(n) === "out");
+  if (!hub && plain && !periBoard()?.linux && ins.length === 1 && outs.length === 1 && (!chipUseOf(ins[0]) || chipUseOf(ins[0]) !== chipUseOf(outs[0])) && !flow.edges.some((e) => e.from === extraEnd(ins[0]).id || e.to === extraEnd(outs[0]).id)) connectNodes(ins[0], outs[0]);
   render();
-  showNodesInView([...readers, ...writers].map((x) => x.n).concat(code ? [code] : []));
-  showPaletteTab("library");
-  const count = (k, what) => `${k} ${what} node${k === 1 ? "" : "s"}`;
-  const made = [
-    ins.length && count(ins.length, "Input pin"),
-    loose.length && loose.map((n) => n.name).join(", "),
-    writers.length && count(writers.length, "Output pin"),
-    code &&
-      (hub
-        ? `wired to ${hub.name}${codeUntouched(hub) || templateOf(hub) ? "" : " (its code is yours: use the new names in it)"}`
-        : "a C/C++ node with the code template from its wires"),
-  ].filter(Boolean);
-  toast(`CPU program made from the parts: ${made.join(", ")}. Undo takes it back.`);
-  if (code) showNode(); // its code pop-up opens when you click it
 }
 // ── The part library (PARTS tab, left) ──
 function buildPartPalette() {
@@ -829,11 +872,18 @@ function buildPartPalette() {
       const b = periEl("button", "palette-node");
       b.style.cssText = `--color:${d.color};--tint:${d.color}1f`;
       b.title = d.help;
-      b.append(periEl("span", "node-icon", d.icon), periEl("b", "", d.label), periEl("span", "", "+"));
+      const icon = periEl("span", "node-icon", d.icon);
+      const pic = partPic(type);
+      if (pic) icon.replaceChildren(pic);
+      b.append(icon, periEl("b", "", d.label), periEl("span", "", "+"));
       b.onclick = () => (type === "uart" ? addSerialPort() : addPart(type));
       box.append(b);
     }
     if (group === "INPUTS") box.append(usbPalette); // Inject, Terminal (app.js)
+    if (group === "SENSORS") box.append(cameraPalette); // the camera (app.js)
+    if (nodePalettes[group]) box.append(nodePalettes[group]); // microphone, speaker … (app.js)
+    if (group === "PORTS") box.append(linkPart()); // chipuses.js
+    if (group === "OUTPUTS") box.append(periEl("div", "group-label", "PHONE"), phonePalette);
   }
 }
 // The library follows the pane you work in: PARTS for the board, NODE LIBRARY for
@@ -855,12 +905,13 @@ $("panes").addEventListener("pointerdown", () => {
 // Tidy: moved parts go back into the automatic layout.
 $("periTidy").onclick = () => {
   const moved = chipParts().filter((p) => p.x !== undefined);
-  if (!moved.length) return toast("Nothing to tidy: no part has been moved.");
+  if (!moved.length && !flow.places) return toast("Nothing to tidy: no part has been moved.");
   remember("tidy the parts");
   for (const p of moved) {
     delete p.x;
     delete p.y;
   }
+  delete flow.places;
   changed();
   render();
 };
@@ -874,42 +925,67 @@ peri.body.addEventListener("click", (event) => {
 
 // ── Drawing ──
 // Cards (parts and the program's hardware nodes) go in columns beside the CPU:
-// inputs left, outputs right, or all left in a narrow pane; a part you dragged
-// keeps its place. The CPU's pin rows then follow the cards: each row sits in the
-// order of the height of the card pins wired to it, so the wires on each side run
-// side by side and never cross (only a pin shared by parts far apart, or a card
-// dragged to the other side, can make them cross).
+// inputs left, outputs right; a part you dragged keeps its place. The CPU's pins then
+// follow the cards: each on the side of its part and level with it, so the wires run
+// straight and never cross (only a pin shared by several parts can make them cross).
 let periLayout = null;
 // Inject and Terminal (USB_PARTS in app.js) are parts on the CPU's USB serial port: a
 // row of its own below the GPIOs, which all of them share.
 const USB_ROW = 1000;
 const usbPins = () => [{ key: "pin", pin: USB_ROW, use: "in", shared: "usb" }];
+// The camera's flat cable goes into the board's camera connector: one row as well.
+const CAMERA_ROW = 1001;
+const cameraPins = () => [{ key: "pin", pin: CAMERA_ROW, use: "in", shared: "camera" }];
+// A phone reaches the board through the air.
+const WIFI_ROW = 1002,
+  BLE_ROW = 1003;
+const phonePins = (row) => [{ key: "pin", pin: row, use: "in", shared: "air" + row }];
+// Nodes that are a part themselves (no pin node between).
+const nodeIsPart = (n) => USB_PARTS.includes(n.type) || isCamera(n) || isPhoneNode(n) || !!partNode(n);
+const nodePartPins = (n) =>
+  isCamera(n) ? cameraPins() : n.type === "pwa" ? phonePins(WIFI_ROW) : n.type === "ble-phone" ? phonePins(BLE_ROW) : partNode(n) ? nodePins(n) : usbPins();
+// Width of a part's card: small things small.
+const WIDE_PARTS = ["stepper", "uart", "sdcard", "i2cdisplay", "mpu6050"];
 function renderPeripherals() {
   if (!peri.stage || !Object.keys(catalog).length) return; // types not loaded yet
+  layoutDesign(); // the first program node, or the last one deleted
   syncPinKinds();
-  if (typeof phoneButtons === "function") phoneButtons(); // greyed out without an output (phonecontrol.js)
   const board = periBoard();
+  // The phone with switches for the outputs (phonecontrol.js): one card, with the PWA
+  // node that its set-up made.
+  const phone = phoneOnBoard();
+  const phoneNode = phone ? phoneLogicNodes().pwa : null;
   const items = [
+    ...(phone
+      ? [{ id: "phone", phone: true, usb: true, pic: "phone", title: "Phone", icon: "📱", color: "#2f8a5b", kind: "switches the outputs from a phone", pins: phonePins(WIFI_ROW), input: true }]
+      : []),
+    // Another board over I2C: one card for its boxes (chipuses.js).
+    ...(linkOnBoard()
+      ? [{ id: "i2c", use: "use:i2c", usb: true, pic: "board", title: "Another board", icon: "▣", color: "#5d7681", kind: "I2C link", pins: linkPins(), input: true }]
+      : []),
     ...chipParts().map((p) => {
       const def = partDef(p);
       return {
         id: p.id,
         part: p,
+        pic: p.type,
         title: p.name,
         icon: def.icon,
         color: def.color,
         kind: def.label,
         pins: partPins(p),
-        input: def.group !== "OUTPUTS",
+        input: def.group !== "OUTPUTS" && p.type !== "sdcard", // (values are written to a card)
       };
     }),
     ...chipFlow()
-      .nodes.map((n) => ({ n, pins: USB_PARTS.includes(n.type) ? usbPins() : nodePins(n) }))
+      .nodes.filter((n) => n !== phoneNode && chipUseOf(n) !== I2C_LINK)
+      .map((n) => ({ n, pins: nodeIsPart(n) ? nodePartPins(n) : nodePins(n) }))
       .filter((x) => x.pins.length)
       .map(({ n, pins }) => ({
         id: n.id,
         node: n,
-        usb: USB_PARTS.includes(n.type),
+        usb: nodeIsPart(n),
+        pic: isCamera(n) ? "camera" : isPhoneNode(n) ? "phone" : partNode(n)?.pic || n.type,
         title: n.label || catalog[n.type]?.label,
         icon: catalog[n.type]?.icon || "◫",
         color: catalog[n.type]?.color || "#6d9baa",
@@ -932,16 +1008,17 @@ function renderPeripherals() {
   const inputs = items.filter((it) => it.input).sort(byPin);
   const outputs = items.filter((it) => !it.input).sort(byPin);
   const avail = peri.body.clientWidth || 800;
-  const both = inputs.length && outputs.length && avail >= 2 * (PART_W + GAP) + CPU_W + 40;
-  const left = both ? inputs : [...inputs, ...outputs];
-  const right = both ? outputs : [];
-  const partW = both ? PART_W : Math.max(140, Math.min(PART_W, avail - CPU_W - GAP - 40));
-  const leftW = left.length ? partW + GAP : 0;
-  const rightW = right.length ? partW + GAP : 0;
-  const width = leftW + CPU_W + rightW + 40;
-  const x0 = Math.max(20, (avail - width) / 2 + 20);
-  const cpuX = x0 + leftW;
-  const top = 24;
+  // Inputs left, outputs right, the CPU between them: always, also in a narrow pane (its
+  // wires, CPU and cards are then smaller).
+  const roomy = avail >= 640;
+  peri.stage.classList.toggle("compact", !roomy);
+  const cpuW = roomy ? 200 : 140,
+    gap = roomy ? 84 : 26;
+  const partW = Math.max(116, Math.min(PART_W, Math.floor((avail - 16 - cpuW - 2 * gap) / 2)));
+  const width = 2 * (partW + gap) + cpuW;
+  const x0 = Math.max(8, Math.round((avail - width) / 2));
+  const cpuX = x0 + partW + gap;
+  const top = 32;
 
   // Cards first (the CPU rows follow them).
   const cards = [];
@@ -949,16 +1026,29 @@ function renderPeripherals() {
     let y = top;
     for (const it of list) {
       const card = periEl("button", `peri-part ${side}${it.usb ? " usb" : it.node ? " program" : ""}`);
-      const placed = it.part && it.part.x !== undefined;
-      card.style.left = (placed ? it.part.x : x) + "px";
-      card.style.top = (placed ? it.part.y : y) + "px";
-      card.style.width = partW + "px";
+      // Where you dragged it: with the part, or for a node in flow.places.
+      const at = it.part ? it.part : it.usb ? placeOf(it.id) : null;
+      const placed = at?.x !== undefined;
+      const pic = it.node && !it.usb ? null : partPic(it.pic);
+      const wide = pic && (it.usb || WIDE_PARTS.includes(it.pic));
+      const w = !pic ? partW : Math.min(partW, wide ? 156 : 132);
+      // Small cards stand next to the CPU.
+      card.style.left = (placed ? at.x : side === "left" ? x + partW - w : x) + "px";
+      card.style.top = (placed ? at.y : y) + "px";
+      card.style.width = w + "px";
       card.style.setProperty("--color", it.color);
       const title = periEl("div", "peri-part-title");
-      title.append(periEl("span", "peri-part-icon", it.icon), periEl("strong", "", it.title));
-      if (it.usb) title.append(periEl("span", "peri-tag", it.node.name));
-      else if (it.node) title.append(periEl("span", "peri-tag", "program"));
-      card.append(title, periEl("div", "peri-part-kind", it.kind));
+      const body = pic ? periEl("div", "peri-part-body") : card; // beside the drawing
+      if (pic) {
+        card.classList.add("pictured");
+        card.append(pic, body);
+        title.append(periEl("strong", "", it.title));
+        body.append(title);
+      } else {
+        title.append(periEl("span", "peri-part-icon", it.icon), periEl("strong", "", it.title));
+        if (it.node) title.append(periEl("span", "peri-tag", it.usb ? it.node.name : "program"));
+        body.append(title, periEl("div", "peri-part-kind", it.kind));
+      }
       const lines = it.pins.map((x) => {
         const line = periEl("div", "peri-part-pin " + (pinRole(x.use) === "output" ? "out" : "in"));
         const label = x.key === "pin" || x.key === "data" ? "" : (x.label || x.key).replace(/ pin.*$/i, "").toUpperCase() + " ";
@@ -967,9 +1057,22 @@ function renderPeripherals() {
           periEl("b", "", periPinName(board, x.pin, x.use).split(" · ")[0]),
           periEl("span", "cpu-dot " + (side === "left" ? "right" : "left")),
         );
-        card.append(line);
+        body.append(line);
         return { line, x };
       });
+      // What is added to it (extras.js), under its pins.
+      const mine = (it.node ? [it.node] : it.part ? chipFlow().nodes.filter((n) => isPinNode(n) && pinNodeSignal(n, board)?.part?.id === it.part.id) : []).filter((n) => fromBoard(n));
+      const added = mine.flatMap(extrasOf);
+      for (const n of added) if (!isJoin(n)) body.append(periEl("div", "peri-extra", `+ ${n.label.split(" · ").at(-1).replace(/^(before|after) it$/, "C/C++")}`));
+      // … and what controls it (sources.js).
+      for (const n of mine.filter((m) => boxDir(m) === "out")) {
+        const from = sourcesOf(n).map((c) => nodeTitle(c));
+        const join = extrasOf(n).find(isJoin);
+        const other = flow.edges.some((e) => e.to === extraEnd(n).id);
+        const line = periEl("div", "peri-from" + (from.length || other ? "" : " none"), from.length ? `← ${from.join(join && extraEntry(join).id === "allOn" ? " + " : ", ")}` : other ? "← program" : "← what controls it?");
+        line.title = from.join(", ") || "Click, and tick what controls it";
+        body.append(line);
+      }
       if (it.part) {
         // A pin taken by another part, or not usable this way on this board.
         const clash = it.pins
@@ -982,65 +1085,100 @@ function renderPeripherals() {
         if (clash) {
           card.classList.add("clash");
           card.title = clash;
-        } else card.title = `${it.title}: click for its Properties, drag to move`;
+        } else card.title = `${it.title} (${it.kind}): click for its Properties, drag to move`;
         if (selectedPart === it.part.id) card.classList.add("selected");
-        dragPart(card, it.part);
+        dragCard(card, it.title, (x, y) => Object.assign(it.part, { x, y }), () => selectPart(it.part.id));
       } else {
-        card.title = it.usb
+        card.title = it.use
+          ? "Another board, over I2C (SDA, SCL, GND). Click for its pins, role and address; drag to move."
+          : it.phone
+          ? "Phone: switches the outputs of this board. Click to set it up, for its QR codes and its security; drag to move."
+          : isPhoneNode(it.node)
+          ? `${it.node.name}: a phone. Its node is in the CPU program; click for its Properties.`
+          : isCamera(it.node)
+          ? `${it.node.name}: in the board's camera connector. Its node is in the CPU program; click for its Properties.`
+          : it.usb
           ? `${it.node.name}: triggered from the PC. Its node is in the CPU program; click to edit it.`
           : `${it.node.name}: a hardware node of the CPU program. Click to edit it there.`;
-        card.onclick = () => {
+        const open = it.phone ? selectPhone : it.use ? () => selectPart(it.use) : () => {
           if (!onTab(it.node)) currentTab = tabOf(it.node);
           selectNodes([it.node.id], it.node.id);
         };
-        if (selected === it.node.id) card.classList.add("selected");
+        if (it.usb) dragCard(card, it.title, (x, y) => setPlace(it.id, x, y), open);
+        else card.onclick = open;
+        if (it.phone || it.use ? selectedPart === (it.use || "phone") : selected === it.node.id) card.classList.add("selected");
       }
       peri.stage.append(card);
-      cards.push({ card, lines, side });
+      cards.push({ card, lines, side, it });
       if (!placed) y += card.offsetHeight + 14;
     }
   };
-  column(left, x0, "left");
-  column(right, cpuX + CPU_W + GAP, "right");
+  column(inputs, x0, "left");
+  column(outputs, cpuX + cpuW + gap, "right");
 
   // The CPU, its rows in the order of the card pins wired to them.
-  const users = new Map(); // gpio → [{ y, use }]
-  for (const { card, lines } of cards)
+  // Its pins can be anywhere, so each stands on the side of its parts: a pin with parts on
+  // both sides (a bus) on both.
+  const cpuAt = placeOf("cpu");
+  const cpuMid = (cpuAt?.x ?? cpuX) + cpuW / 2;
+  const users = { left: new Map(), right: new Map() }; // gpio → [{ y, use }]
+  const everyUse = new Map();
+  for (const { card, lines } of cards) {
+    const mine = users[periSide(card, cpuMid)];
     for (const { line, x } of lines) {
-      const list = users.get(x.pin) || [];
-      list.push({ y: card.offsetTop + line.offsetTop, use: x.use, shared: x.shared });
-      users.set(x.pin, list);
+      const u = { y: card.offsetTop + line.offsetTop + line.offsetHeight / 2, use: x.use, shared: x.shared };
+      mine.set(x.pin, [...(mine.get(x.pin) || []), u]);
+      everyUse.set(x.pin, [...(everyUse.get(x.pin) || []), u]);
     }
-  const meanY = (g) => users.get(g).reduce((s, u) => s + u.y, 0) / users.get(g).length;
-  const pinList = [...users.keys()].sort((a, b) => meanY(a) - meanY(b) || a - b);
+  }
+  const meanY = (list) => list.reduce((s, u) => s + u.y, 0) / list.length;
+  const firstY = Math.min(...Object.values(users).flatMap((m) => [...m.values()].map(meanY)));
   const cpu = periEl("div", "cpu-block");
   const head = periEl("div", "cpu-head");
   head.append(periEl("span", "cpu-icon", "▣"), periEl("strong", "", board?.label || "CPU"));
   if (chipName) head.append(periEl("span", "cpu-chip", chipName));
   head.title = "The CPU (board chosen in the Device panel), with the pins its parts use";
   cpu.append(head);
-  const rows = new Map();
-  for (const gpio of pinList) {
-    const list = users.get(gpio);
-    const row = periEl("div", "cpu-pin " + roleClass(list));
-    row.append(
-      periEl("span", "cpu-dot left"),
-      periEl("b", "", periPinName(board, gpio, list[0].use)),
-      periEl("span", "cpu-dot right"),
-    );
-    rows.set(gpio, row);
-    cpu.append(row);
+  const rows = { left: new Map(), right: new Map() };
+  // The CPU grows with its parts: each row stands level with the parts it goes to, so the
+  // wires run straight and have room (parts dragged far apart do not stretch it forever).
+  const cols = periEl("div", "cpu-cols");
+  for (const side of ["left", "right"]) {
+    const col = periEl("div", "cpu-col " + side);
+    let end = 0; // of the row above, from the first row's top
+    const list = [...users[side]].map(([gpio, us]) => ({ gpio, us, y: meanY(us) })).sort((a, b) => a.y - b.y || a.gpio - b.gpio);
+    for (const { gpio, us, y } of list) {
+      const row = periEl("div", "cpu-pin " + roleClass(everyUse.get(gpio)));
+      const name = periPinName(board, gpio, us[0].use);
+      row.append(periEl("span", "cpu-dot " + side), periEl("b", "", gpio === CAMERA_ROW ? "Camera" : name));
+      row.title = name;
+      const space = Math.max(end ? 4 : 0, Math.min(90, Math.round(y - firstY) - end));
+      row.style.marginTop = space + "px";
+      end += space + 22;
+      rows[side].set(gpio, row);
+      col.append(row);
+    }
+    cols.append(col);
   }
-  if (!pinList.length) cpu.append(periEl("div", "cpu-empty", "no pins in use yet"));
-  // Click: the CPU program from these parts (pin nodes, and code between them).
-  const make = periEl("div", "cpu-make", "▶ Click to make the CPU program");
-  cpu.append(make);
-  cpu.title = "Click: add an Input pin / Output pin node for each part to the CPU program, with a C/C++ node between them";
-  cpu.onclick = () => generateProgram();
+  if (everyUse.size) cpu.append(cols);
+  else cpu.append(periEl("div", "cpu-empty", "no pins in use yet"));
+  cpu.title = "The board. Drag to move; click for its settings (Device panel).";
+  // Moving the CPU leaves the parts where they are now.
+  const keepParts = () => {
+    for (const { card, it } of cards)
+      if (it.part) Object.assign(it.part, { x: card.offsetLeft, y: card.offsetTop });
+      else if (it.usb) setPlace(it.id, card.offsetLeft, card.offsetTop);
+  };
+  dragCard(cpu, "the CPU", (x, y) => (keepParts(), setPlace("cpu", x, y)), () => {
+    selectedPart = selected = selectedLink = null;
+    render();
+    panel(false); // the Device panel: which board it is
+  });
   // Built-in parts: on the board itself, so not wired (C: shown automatically).
   const builtins = [
     board?.display && `▭ Screen ${board.display.width}×${board.display.height}`,
-    board?.camera && "📷 Camera",
+    // (a camera that is in use is drawn as a part, wired to its connector)
+    board?.camera && !everyUse.has(CAMERA_ROW) && "📷 Camera connector (free)",
   ].filter(Boolean);
   if (builtins.length) {
     const on = periEl("div", "cpu-builtin");
@@ -1049,18 +1187,20 @@ function renderPeripherals() {
     on.title = "Built into the board: the program uses them directly (Display node, camera nodes); their pins are not offered.";
     cpu.append(on);
   }
-  // Rows line up with the cards: the CPU starts level with the first wired card.
-  const firstY = pinList.length ? Math.min(...pinList.map(meanY)) : top;
-  cpu.style.left = cpuX + "px";
-  cpu.style.top = Math.max(top, firstY - 40) + "px";
-  cpu.style.width = CPU_W + "px";
+  // What the chip has inside, to tick (chipuses.js).
+  const uses = chipUsesBlock(board);
+  if (uses) cpu.append(uses);
+  cpu.style.left = (cpuAt?.x ?? cpuX) + "px";
+  cpu.style.width = cpuW + "px";
   peri.stage.append(cpu);
+  // Its first row level with the first wired pin.
+  cpu.style.top = (cpuAt?.y ?? (everyUse.size ? Math.max(4, Math.round(firstY - cpu.clientTop - cols.offsetTop - 11)) : top)) + "px";
 
   const bottom = Math.max(
     cpu.offsetTop + cpu.offsetHeight,
     ...cards.map(({ card }) => card.offsetTop + card.offsetHeight),
   );
-  const stageW = Math.max(avail, x0 + width, ...cards.map(({ card }) => card.offsetLeft + card.offsetWidth + 20));
+  const stageW = Math.max(avail, x0 + width + 8, cpu.offsetLeft + cpuW + 8, ...cards.map(({ card }) => card.offsetLeft + card.offsetWidth + 8));
   peri.stage.style.height = bottom + 40 + "px";
   peri.stage.style.width = stageW + "px";
   peri.wires.setAttribute("width", stageW);
@@ -1072,47 +1212,61 @@ function renderPeripherals() {
     const hint = periEl(
       "p",
       "peri-hint",
-      "No peripheral devices yet. Add parts from PARTS (left): buttons, sensors, LEDs, motors. They go on free pins of the CPU.",
+      "No peripheral devices yet. Add parts from PARTS (left): buttons, sensors, LEDs, motors, a camera, a phone. They go on free pins of the CPU.",
     );
     hint.style.top = cpu.offsetTop + cpu.offsetHeight + 24 + "px";
     hint.style.left = Math.max(10, cpuX - 60) + "px";
     peri.stage.append(hint);
   }
 }
+// Which side of the CPU a card is on.
+const periSide = (card, cpuMid) => (card.offsetLeft + card.offsetWidth / 2 < cpuMid ? "left" : "right");
 // The wires, from each card pin to its CPU row (also while a part is dragged).
 function drawPeriWires() {
   if (!periLayout) return;
   const { cards, rows, cpu } = periLayout;
   peri.wires.replaceChildren();
-  for (const row of rows.values())
+  for (const row of [...rows.left.values(), ...rows.right.values()])
     for (const dot of row.querySelectorAll(".cpu-dot")) dot.classList.remove("wired");
   const cpuMid = cpu.offsetLeft + cpu.offsetWidth / 2;
-  for (const { card, lines } of cards)
+  for (const { card, lines } of cards) {
+    // Its pins are on the side of the CPU, also after either was dragged past the other.
+    const side = periSide(card, cpuMid);
+    card.classList.toggle("left", side === "left");
+    card.classList.toggle("right", side === "right");
     for (const { line, x } of lines) {
-      const row = rows.get(x.pin);
+      line.querySelector(".cpu-dot").className = "cpu-dot " + (side === "left" ? "right" : "left");
+      // (while it is dragged across the CPU its row is still on the other side)
+      const rowSide = rows[side].has(x.pin) ? side : side === "left" ? "right" : "left";
+      const row = rows[rowSide].get(x.pin);
       if (!row) continue;
       // The side of the CPU the card is on now (a dragged card can change sides).
-      const onLeft = card.offsetLeft + card.offsetWidth / 2 < cpuMid;
+      const onLeft = side === "left";
       const fromX = card.offsetLeft + (onLeft ? card.offsetWidth : 0);
       const fromY = card.offsetTop + line.offsetTop + line.offsetHeight / 2;
-      const toX = cpu.offsetLeft + (onLeft ? 0 : cpu.offsetWidth);
-      const toY = cpu.offsetTop + row.offsetTop + row.offsetHeight / 2;
-      const bend = onLeft ? 40 : -40;
+      const toX = cpu.offsetLeft + (rowSide === "left" ? 0 : cpu.offsetWidth);
+      const toY = cpu.offsetTop + cpu.clientTop + row.offsetTop + row.offsetHeight / 2;
+      const bend = (onLeft ? 1 : -1) * Math.min(40, Math.max(12, Math.abs(toX - fromX) / 2));
       const cls = row.classList.contains("clash") ? "clash" : pinRole(x.use) === "output" ? "out" : "in";
       peri.wires.append(
         periSvg("path", {
           d: `M${fromX},${fromY} C${fromX + bend},${fromY} ${toX - bend},${toY} ${toX},${toY}`,
-          class: "peri-wire " + cls,
+          class: "peri-wire " + cls + (x.pin === WIFI_ROW || x.pin === BLE_ROW ? " air" : ""),
           fill: "none",
           "data-card": card.dataset.id || "",
         }),
       );
-      row.querySelector(".cpu-dot." + (onLeft ? "left" : "right")).classList.add("wired");
+      row.querySelector(".cpu-dot").classList.add("wired");
       line.querySelector(".cpu-dot").classList.add("wired");
     }
+  }
 }
-// Dragging a part card moves it (its place is saved); a click selects it.
-function dragPart(card, p) {
+// Places on the board of what is not in flow.parts: the CPU ("cpu"), and nodes that are
+// parts themselves (Inject, Terminal, the camera), by node id.
+const placeOf = (id) => flow.places?.[id];
+const setPlace = (id, x, y) => (flow.places = { ...flow.places, [id]: { x, y } });
+// Dragging a card moves it (put saves its place); a click is click().
+function dragCard(card, name, put, click) {
   card.onpointerdown = (event) => {
     if (event.button !== 0) return;
     const sx = event.clientX,
@@ -1125,17 +1279,16 @@ function dragPart(card, p) {
       const dx = ev.clientX - sx,
         dy = ev.clientY - sy;
       if (!moved && Math.hypot(dx, dy) < 4) return;
-      if (!moved) remember(`move ${p.name}`);
+      if (!moved) remember(`move ${name}`);
       moved = true;
       card.style.left = Math.max(0, x0 + dx) + "px";
       card.style.top = Math.max(0, y0 + dy) + "px";
       drawPeriWires();
     };
     card.onpointerup = () => {
-      card.onpointermove = null;
-      if (!moved) return selectPart(p.id);
-      p.x = card.offsetLeft;
-      p.y = card.offsetTop;
+      card.onpointermove = card.onpointerup = null;
+      if (!moved) return click();
+      put(card.offsetLeft, card.offsetTop);
       changed();
       render(); // the CPU rows re-order to the new place
     };
@@ -1144,6 +1297,8 @@ function dragPart(card, p) {
 
 // ── A part's Properties (Node tab of the right panel) ──
 function showPart() {
+  if (selectedPart?.startsWith("use:")) return showUse(selectedPart.slice(4)); // chipuses.js
+  if (selectedPart === "phone" && phoneOnBoard()) return showPhone(); // phonecontrol.js
   const p = (flow.parts || []).find((q) => q.id === selectedPart);
   if (!p || !partDef(p)) {
     selectedPart = null;
@@ -1160,7 +1315,9 @@ function showPart() {
   const name = periEl("div", "node-kind-name");
   name.append(periEl("strong", "", def.label), periEl("span", "node-kind-group", `PART · ${def.group}`));
   text.append(name, periEl("div", "node-kind-id mono", "part: " + p.id));
-  kind.append(periEl("span", "node-icon", def.icon), text);
+  const icon = periEl("span", "node-icon", def.icon);
+  if (partPic(p.type)) icon.replaceChildren(partPic(p.type));
+  kind.append(icon, text);
   area.append(kind);
   const edited = (rebuild) => {
     changed();
@@ -1341,6 +1498,13 @@ function showPart() {
   }
   if (!sigs.length) list.append(periEl("div", "muted", "No signal: wire its pins first."));
   area.append(list);
+  // A timer, counter, limit … after it, or something before it (extras.js).
+  const boxes = chipFlow().nodes.filter((n) => isPinNode(n) && pinNodeSignal(n, board)?.part?.id === p.id);
+  const top = [...area.children].find((x) => x.classList.contains("group-label")); // WIRING
+  for (const n of boxes) {
+    const which = boxes.length > 1 ? pinNodeSignal(n, board).sig.label : "";
+    for (const block of [sourcesBlock(n, showPart, which), extrasBlock(n, showPart, which)]) if (block) area.insertBefore(block, top);
+  }
   area.append(periEl("p", "muted device-help", def.help));
   const remove = periEl("button", "full danger", "Remove part");
   remove.onclick = () => deletePart(p.id);

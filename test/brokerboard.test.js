@@ -43,6 +43,7 @@ function editor(runtime = { running: false }, panel = {}) {
   const ctx = {
     $: (id) => (fields[id] ||= { value: "" }),
     el: element,
+    PANE: "",
     PUBLIC_BROKER: "test.mosquitto.org",
     setTimeout,
     clearTimeout,
@@ -54,7 +55,7 @@ function editor(runtime = { running: false }, panel = {}) {
     api: async (route, body) => {
       calls.push([route, body && JSON.parse(JSON.stringify(body))]);
       if (route === "runtime/status") return runtime;
-      if (route === "broker/probe")
+      if (route === "broker/ready")
         return { ok: true, message: `${body.host}:${body.port} answers.` };
       return {};
     },

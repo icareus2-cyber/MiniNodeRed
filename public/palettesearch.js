@@ -65,10 +65,12 @@ function filterPalette() {
     box.append(
       el("p", "palette-empty", "For a GPIO pin, add a part from PARTS (GPIO input, GPIO output, button, LED …), then click + Input pin or + Output pin in its Properties."),
     );
-  // Inject, Terminal and the test tools are on the PARTS tab: say so when their name
+  // Inject, Terminal, the cameras, the phones and the test tools are on the PARTS tab: say so when their name
   // is searched.
-  const tools = [...usbPalette.children, ...$("testPalette").children].map((b) => catalog[b.dataset.type].label);
+  const tools = [...usbPalette.children, ...cameraPalette.children, ...phonePalette.children, ...$("testPalette").children].map((b) => b.querySelector("b").textContent);
   const found = words.length ? tools.filter((t) => words.every((w) => t.toLowerCase().includes(w))) : [];
+  const inside = words.length ? [...usePalette.children].map((b) => b.querySelector("b").textContent).filter((t) => words.every((w) => t.toLowerCase().includes(w))) : [];
+  if (inside.length) box.append(el("p", "palette-empty", `${inside.join(", ")}: inside the chip. Tick it on the CPU, in Peripheral devices.`));
   if (found.length) box.append(el("p", "palette-empty", `${found.join(", ")}: on the PARTS tab.`));
   else if (words.length && !shown && !box.querySelector(".palette-empty"))
     box.append(el("p", "palette-empty", "No node matches. Try fewer words."));
@@ -77,7 +79,7 @@ function filterPalette() {
 // ── The other tabs ──
 const SEARCH_ITEM = ".palette-node, .example-item, .product-card";
 const SEARCH_LISTS = {
-  parts: ["partPalette", "testList"],
+  parts: ["partPalette", "testList", "customList"],
   examples: ["partExamples", "boardTests", "exampleFlows"],
   products: ["productList"],
 };

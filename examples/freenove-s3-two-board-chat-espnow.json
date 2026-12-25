@@ -1,7 +1,7 @@
 {
   "description": "Two Freenove ESP32-S3 WROOM CAM boards talk to each other directly by radio (ESP-NOW): no WiFi router, no broker, no internet. The same chat as #76, which goes over MQTT. Nothing to wire: only a USB cable to each board. You type in the terminal of either one:\nsay hello = the text appears in the other board's terminal;\nled red = the RGB LED on the other board turns red (also green, blue, #ff8000, off);\nping = asks the other board to answer, and shows how long it took, or that there was no answer after 3 s.\nSet up: nothing to fill in. WiFi and MQTT stay off, and both boards use radio channel 1. Upload each board with ↥ Upload in its window (Debug build, the USB-C socket marked UART).\nIf the other board does not answer: both must run this example, on the same channel. A board that joins a WiFi network moves to its router's channel. Messages are up to about 180 bytes and are not encrypted, and every ESP32 nearby that runs this example hears them: change the topics (nowchat/...) for a chat of your own. This example has two boards: A and B in the list, a project each (opening one adds the other to Saved flows), and 🧪 Test board (or ▶ Simulate) runs them side by side, each in its own window with its own USB port, terminal and Reboot.",
   "flow": {
-    "name": "Two Freenove ESP32-S3 boards · terminal chat over ESP-NOW",
+    "name": "ESP-NOW chat · two Freenove ESP32-S3 boards",
     "mqtt": false,
     "chips": [
       {
@@ -162,10 +162,10 @@
         "x": 310,
         "y": 540,
         "config": {
-          "vars": "unsigned long sentAt = 0; // when the ping left\nbool waiting = false;",
+          "vars": "",
           "setup": "",
-          "message": "if (from == \"PINGCMDA\") { // you typed ping\n  sentAt = millis();\n  waiting = true;\n  PINGA = String(sentAt);\n}\nif (from == \"PONGA\" && waiting && value == String(sentAt)) { // it came back\n  waiting = false;\n  ANSWERA = String(\"Board B answered in \") + (millis() - sentAt) + \" ms\";\n}",
-          "loop": "if (waiting && millis() - sentAt > 3000) {\n  waiting = false;\n  ANSWERA = \"No answer from Board B: is it on, and near?\";\n}"
+          "message": "if (from == \"PINGCMDA\") PINGA = pingNext(); // you typed ping\nif (from == \"PONGA\" && pingBack(value)) // it came back\n  ANSWERA = String(\"Board B answered in \") + pingMs() + \" ms\";",
+          "loop": "if (pingSilent(3000)) ANSWERA = \"No answer from Board B: is it on, and near?\";"
         }
       },
       {
@@ -348,10 +348,10 @@
         "x": 310,
         "y": 540,
         "config": {
-          "vars": "unsigned long sentAt = 0; // when the ping left\nbool waiting = false;",
+          "vars": "",
           "setup": "",
-          "message": "if (from == \"PINGCMDB\") { // you typed ping\n  sentAt = millis();\n  waiting = true;\n  PINGB = String(sentAt);\n}\nif (from == \"PONGB\" && waiting && value == String(sentAt)) { // it came back\n  waiting = false;\n  ANSWERB = String(\"Board A answered in \") + (millis() - sentAt) + \" ms\";\n}",
-          "loop": "if (waiting && millis() - sentAt > 3000) {\n  waiting = false;\n  ANSWERB = \"No answer from Board A: is it on, and near?\";\n}"
+          "message": "if (from == \"PINGCMDB\") PINGB = pingNext(); // you typed ping\nif (from == \"PONGB\" && pingBack(value)) // it came back\n  ANSWERB = String(\"Board A answered in \") + pingMs() + \" ms\";",
+          "loop": "if (pingSilent(3000)) ANSWERB = \"No answer from Board A: is it on, and near?\";"
         }
       },
       {

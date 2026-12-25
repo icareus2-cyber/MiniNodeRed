@@ -63,7 +63,7 @@ test("the editor has no chip bar, split screens or link table", () => {
   // is), pair.js last (it wraps the buttons).
   const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(scripts.slice(0, 2), ["splash.js", "onechip.js"]);
-  assert.equal(scripts.at(-1), "pair.js");
+  assert.deepEqual(scripts.slice(-2), ["pair.js", "testdock.js"]);
 });
 
 test("⧉ Two boards: each side is a page of its own, and only hears its own board", () => {
@@ -103,7 +103,7 @@ test("🧪 Test board: the project a board runs is found, or opened from its exa
       if (url === "flows") return db.set(body.id, structuredClone(body)), body;
       if (url === "flows/delete") return body.ids.forEach((id) => db.delete(id));
       if (url === "analyze") return analyze(structuredClone(body.flow), body.board);
-      if (url === "examples") return [{ name: "freenove-s3-two-board-chat", number: 76 }];
+      if (url === "examples") return [{ name: "freenove-s3-two-board-chat", number: 76 }, { name: "freenove-s3-two-board-chat-espnow", number: 77 }];
       if (url.startsWith("examples/")) {
         const doc = { ...validate(structuredClone(ex.flow)), id: "copy" };
         db.set("copy", doc);
@@ -132,6 +132,10 @@ test("🧪 Test board: the project a board runs is found, or opened from its exa
   // The board has a program changed since: the saved project of that name, told as older.
   assert.deepEqual(await projectOf({ ...told(b), prog: "0" }, [], ask), { id: first.id, state: "older" });
   assert.equal(db.size, 2);
+  // A saved project of another example with the same first 60 letters is not taken for it.
+  db.set("77", { ...structuredClone(doc), id: "77", example: "freenove-s3-two-board-chat-espnow" });
+  assert.notEqual((await projectOf({ ...told(b), prog: "0" }, ["77"], ask)).id, "77");
+  db.delete("77");
   assert.equal(await projectOf({ prog: "1", flow: "unknown", ex: "" }, [], ask), null);
   assert.equal(await projectOf({ build: "old" }, [], ask), null);
 });

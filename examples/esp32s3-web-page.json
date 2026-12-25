@@ -61,10 +61,10 @@
         "y": 350,
         "name": "INFO",
         "config": {
-          "vars": "/* Pictures taken: counted from the shutter pulses. */\nunsigned long shots = 0;\nunsigned long lastSend = 0;",
+          "vars": "unsigned long shots = 0; // pictures taken: counted from the shutter pulses",
           "setup": "",
-          "message": "if (SHUTTER) shots++;  /* each pulse takes a picture */",
-          "loop": "/* Once a second: uptime and pictures to the page (Web out \"board\"). */\nif (millis() - lastSend >= 1000) {\n  lastSend = millis();\n  BOARD = Json().add(\"uptime\", millis() / 1000).add(\"shots\", shots);\n}"
+          "message": "if (SHUTTER) shots++; // each pulse takes a picture",
+          "loop": "// Once a second: uptime and pictures to the page (Web out \"board\").\nif (every(1000)) BOARD = Json().add(\"uptime\", millis() / 1000).add(\"shots\", shots);"
         }
       },
       {

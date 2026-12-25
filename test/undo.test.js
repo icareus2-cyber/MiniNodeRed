@@ -11,6 +11,7 @@ const { app } = require("../server");
 const node = (id, more = {}) => ({ id, label: id.toUpperCase(), x: 10, y: 10, config: { a: 1 }, ...more });
 test("an undo step says what was edited", () => {
   const base = { nodes: [node("n1"), node("n2")], edges: [] };
+  assert.deepEqual(undoDiff({ words: "a" }, { words: "ab" }), { key: "words", what: "change the text" }); // typing: one step
   const what = (b) => undoDiff(base, { ...base, ...b })?.what;
   assert.equal(what({}), undefined);
   assert.equal(what({ nodes: [...base.nodes, node("n3")] }), "add N3");

@@ -201,10 +201,10 @@
         "y": 110,
         "name": "PINGER",
         "config": {
-          "vars": "/* \"test\" typed in this chip's serial terminal: one ping on every link; \"test 20\":\n   20 pings, one a second. Tells Links when a test starts (rounds, first number) and,\n   3 s after the last ping, that it ended. Then it waits for the next test. */\nunsigned long seq = 0, rounds = 0, sent = 0, nextAt = 0, endAt = 0;\nbool running = false;",
+          "vars": "// \"test\" typed in this chip's serial terminal: one ping on every link; \"test 20\":\n// 20 pings, one a second. Tells Links when a test starts (rounds, first number) and,\n// 3 s after the last ping, that it ended. Then it waits for the next test.\nunsigned long seq = 0;\nint left = 0; // pings still to send",
           "setup": "",
-          "message": "/* CMD: the Terminal's text after \"test\" (the number of pings, default 1). */\nlong n = value.toInt();\nif (n < 1) n = 1;\nif (n > 100) n = 100;\nrounds = n;\nsent = 0;\nnextAt = millis();\nendAt = 0;\nrunning = true;\nLINKTEST = Json().add(\"rounds\", rounds).add(\"first\", seq + 1);",
-          "loop": "/* The pings of this test, one a second, on all four links at once. */\nif (running && sent < rounds && millis() >= nextAt) {\n  seq++;\n  sent++;\n  nextAt = millis() + 1000;\n  String ping = Json().add(\"seq\", seq).add(\"t\", millis()).text();\n  OMQ = ping;\n  ONOW = ping;\n  OI2C = ping;\n  OLOC = ping;\n  if (sent == rounds) endAt = millis() + 3000;  /* then 3 s for the last pongs */\n}\nif (running && endAt && millis() >= endAt) {\n  running = false;\n  endAt = 0;\n  LINKTEST = \"end\";\n}"
+          "message": "// CMD: the Terminal's text after \"test\" (the number of pings, default 1).\nleft = constrain((int)value.toInt(), 1, 100);\nLINKTEST = Json().add(\"rounds\", left).add(\"first\", seq + 1);\nstopTimer(\"end\");\nstartTimer(\"next\", 0);",
+          "loop": "if (timerDone(\"next\")) { // one ping on all four links at once\n  seq++;\n  String ping = Json().add(\"seq\", seq).add(\"t\", millis()).text();\n  OMQ = ping;\n  ONOW = ping;\n  OI2C = ping;\n  OLOC = ping;\n  left--;\n  if (left > 0) startTimer(\"next\", 1000);\n  else startTimer(\"end\", 3000); // 3 s for the last pongs\n}\nif (timerDone(\"end\")) LINKTEST = \"end\";"
         }
       },
       {
@@ -216,10 +216,10 @@
         "y": 420,
         "name": "LINKTEST",
         "config": {
-          "vars": "/* The pongs of the running test; one line when it ends, then quiet until the next. */\nconst char* NAMES[4] = {\"MQTT\", \"ESP-NOW\", \"I2C\", \"Local MQTT\"};\nconst char* KEYS[4] = {\"mqtt\", \"espnow\", \"i2c\", \"local\"};\nunsigned long got[4] = {0}, rttSum[4] = {0}, lastSeq[4] = {0};\nunsigned long firstSeq = 0, rounds = 0;\nbool running = false, hinted = false;\n/* The test ended: one line for all links, then wait for the next test. */\nvoid report() {\n  running = false;\n  String line;\n  Json page;\n  int up = 0;\n  for (int k = 0; k < 4; k++) {\n    bool ok = got[k] > 0;\n    if (ok) up++;\n    line += String(k ? \" | \" : \"\") + NAMES[k] + (ok ? String(\" \") + (rttSum[k] / got[k]) + \" ms\" : String(\" NO REPLY\"));\n    if (rounds > 1) line += String(\" (\") + got[k] + \"/\" + rounds + \")\";\n    page.add(KEYS[k], Json().add(\"ok\", ok).add(\"rtt_ms\", ok ? rttSum[k] / got[k] : 0).add(\"received\", got[k]).add(\"sent\", rounds));\n  }\n  LINKS = line;\n  WEB = page;\n  RGB48 = up == 4 ? \"green\" : up ? \"yellow\" : \"red\";\n}",
-          "setup": "",
+          "vars": "/* The pongs of the running test; one line when it ends, then quiet until the next. */\nconst String NAMES[] = {\"MQTT\", \"ESP-NOW\", \"I2C\", \"Local MQTT\"};\nconst String KEYS[] = {\"mqtt\", \"espnow\", \"i2c\", \"local\"};\nunsigned long got[4] = {0}, rttSum[4] = {0}, lastSeq[4] = {0};\nunsigned long firstSeq = 0, rounds = 0;\nbool running = false;\n/* The test ended: one line for all links, then wait for the next test. */\nvoid report() {\n  running = false;\n  String line;\n  Json page;\n  int up = 0;\n  for (int k = 0; k < 4; k++) {\n    bool ok = got[k] > 0;\n    if (ok) up++;\n    line += String(k ? \" | \" : \"\") + NAMES[k] + (ok ? String(\" \") + (rttSum[k] / got[k]) + \" ms\" : String(\" NO REPLY\"));\n    if (rounds > 1) line += String(\" (\") + got[k] + \"/\" + rounds + \")\";\n    page.add(KEYS[k], Json().add(\"ok\", ok).add(\"rtt_ms\", ok ? rttSum[k] / got[k] : 0).add(\"received\", got[k]).add(\"sent\", rounds));\n  }\n  LINKS = line;\n  WEB = page;\n  RGB48 = up == 4 ? \"green\" : up ? \"yellow\" : \"red\";\n}",
+          "setup": "startTimer(\"hint\", 4000);",
           "message": "/* from = the input that sent this: PINGER (test start / end) or a link's pong. */\nif (from == \"PINGER\") {\n  if (value == \"end\") {\n    if (running) report();\n    return;\n  }\n  rounds = (unsigned long)jsonNumber(value, \"rounds\");\n  firstSeq = (unsigned long)jsonNumber(value, \"first\");\n  for (int k = 0; k < 4; k++) { got[k] = 0; rttSum[k] = 0; lastSeq[k] = 0; }\n  running = true;\n  RGB48 = \"blue\";  /* testing */\n  return;\n}\nint k = from == \"PMQ\" ? 0 : from == \"PNOW\" ? 1 : from == \"PI2C\" ? 2 : from == \"PLOC\" ? 3 : -1;\nlong s = (long)jsonNumber(value, \"seq\");\n/* Pongs of this test only, each counted once. */\nif (k >= 0 && running && s >= (long)firstSeq && s < (long)(firstSeq + rounds) && (unsigned long)s != lastSeq[k]) {\n  lastSeq[k] = s;\n  rttSum[k] += millis() - (unsigned long)jsonNumber(value, \"t\");\n  got[k]++;\n}",
-          "loop": "if (!hinted && millis() > 4000) {\n  hinted = true;\n  LINKS = \"type test (one ping on every link) or test 20 (20 pings) in this terminal\";\n}"
+          "loop": "if (timerDone(\"hint\")) LINKS = \"type test (one ping on every link) or test 20 (20 pings) in this terminal\";"
         }
       },
       {
@@ -380,10 +380,10 @@
         "x": 330,
         "y": 380,
         "config": {
-          "vars": "/* Pings answered on each link; a short blue flash for each. */\nunsigned long count[4] = {0}, ledAt = 0, shownAt = 0;\nbool ledOn = false;",
+          "vars": "unsigned long count[4] = {0}; // pings answered on each link",
           "setup": "",
-          "message": "int k = from == \"QMQ\" ? 0 : from == \"QNOW\" ? 1 : from == \"QI2C\" ? 2 : from == \"QLOC\" ? 3 : -1;\nif (k >= 0) count[k]++;\nLED2 = \"blue\";\nledAt = millis();\nledOn = true;",
-          "loop": "if (ledOn && millis() - ledAt >= 30) { ledOn = false; LED2 = \"off\"; }\nif (millis() - shownAt >= 2000) {\n  shownAt = millis();\n  ECHO = Json().add(\"mqtt\", count[0]).add(\"espnow\", count[1]).add(\"i2c\", count[2]).add(\"local\", count[3]);\n}"
+          "message": "if (from == \"QMQ\") count[0]++;\nif (from == \"QNOW\") count[1]++;\nif (from == \"QI2C\") count[2]++;\nif (from == \"QLOC\") count[3]++;\nLED2 = \"blue\"; // a short blue flash\nstartTimer(\"flash\", 30);",
+          "loop": "if (timerDone(\"flash\")) LED2 = \"off\";\nif (every(2000)) ECHO = Json().add(\"mqtt\", count[0]).add(\"espnow\", count[1]).add(\"i2c\", count[2]).add(\"local\", count[3]);"
         }
       },
       {

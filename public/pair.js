@@ -55,26 +55,27 @@ async function openPair(other, mode) {
   if (dirty || !flow.id) await saveFlow();
   dirty = false;
   const q = new URLSearchParams({ a: flow.id, b: same ? flow.id : other, mode });
-  location.href = "/pair.html?" + q;
+  await dockOpen("test", "/pair.html?" + q); // testdock.js
 }
 // 🧪 Test board: one board or two, real or simulated, on one page. It finds the boards on
-// USB by itself and opens the project each one runs (pairpage.js); the project on screen is
-// shown until then.
-async function openBoards() {
-  if (typeof helpActive === "function" && helpActive()) return toast("Close the help example first (✕ Back to my flow).");
+// USB by itself and connects them; the project on screen stays, with its partner beside it
+// (pairpage.js says when a board still runs another program).
+async function boardsUrl() {
+  if (typeof helpActive === "function" && helpActive()) throw Error("Close the help example first (✕ Back to my flow).");
   const q = new URLSearchParams({ mode: webSerialSupported ? "real" : "sim" });
   if (flow.id || flow.nodes.length) {
     if (dirty || !flow.id) await saveFlow();
-    q.set("a", flow.id);
     const p = await pairPartner();
-    if (p && !webSerialSupported) q.set("b", p.id);
+    const right = p && flow.side === 1; // its B side
+    q.set("a", right ? p.id : flow.id);
+    if (p) q.set("b", right ? flow.id : p.id);
   }
   dirty = false;
-  location.href = "/pair.html?" + q;
+  return "/pair.html?" + q;
 }
 
 if (!PANE) {
-  $("pairButton").onclick = attempt(openBoards);
+  $("pairButton").onclick = attempt(() => dockOpen("test"));
   // A project with a partner: with it, or alone?
   for (const [id, mode, text] of [
     ["simulate", "sim", "Simulate"],
@@ -100,7 +101,36 @@ if (!PANE) {
   const simBox = el("div", "pane-sim");
   const realBox = el("div", "pane-real");
   dock.append(simBox, realBox);
-  document.querySelector(".workspace").append(dock);
+  // The line between the program and its test: drag it (remembered, the same for both sides).
+  const split = el("div", "pane-split");
+  split.title = "Drag to change the sizes; double click: half and half";
+  // A wide window has them side by side, a narrow one above each other (style.css).
+  const wide = window.matchMedia("(min-width: 1100px)");
+  const PANE_TEST = "mf.paneTest"; // the test's share of the height (or width), in percent
+  const setTest = (percent, keep = true, across = wide.matches) => {
+    const share = Math.min(80, Math.max(20, Number(percent) || 50));
+    document.documentElement.style.setProperty(across ? "--pane-side" : "--pane-test", share + (across ? "vw" : "vh"));
+    if (keep)
+      try {
+        localStorage.setItem(PANE_TEST + (across ? "Wide" : ""), String(share));
+      } catch {}
+  };
+  try {
+    setTest(localStorage.getItem(PANE_TEST), false, false);
+    setTest(localStorage.getItem(PANE_TEST + "Wide"), false, true);
+  } catch {}
+  const splitAt = (e) => 100 - (wide.matches ? e.clientX / window.innerWidth : e.clientY / window.innerHeight) * 100;
+  split.onpointerdown = (event) => {
+    split.setPointerCapture(event.pointerId);
+    split.onpointermove = (e) => setTest(splitAt(e), false);
+    split.onpointerup = split.onpointercancel = (e) => {
+      split.onpointermove = split.onpointerup = split.onpointercancel = null;
+      setTest(splitAt(e));
+      wires();
+    };
+  };
+  split.ondblclick = () => setTest(50);
+  document.querySelector(".workspace").append(split, dock);
   const say = (message) => window.parent.postMessage({ pane: PANE, ...message }, location.origin);
   let out = null;
   const line = (cls, text) => {
@@ -229,10 +259,73 @@ if (!PANE) {
       ioFollow.wait = false;
     }
   };
+  // 🧪 Test all (testall.js): the place of this board's port in the browser's list, −1: none.
+  window.paneBoards = () => boards;
+  window.panePortAt = async () => (browserSerial.port ? (await navigator.serial.getPorts()).indexOf(browserSerial.port) : -1);
+  // Uploads this side's program to the board on that port, With Simulate, without a question.
+  window.paneUpload = async (at, say) => {
+    const port = (await navigator.serial.getPorts())[at];
+    if (!port || port.connected === false) throw Error("The board is not on USB any more.");
+    if (paneUsesMqtt()) {
+      say("Trying the MQTT broker…");
+      const bad = (await mqttNeeds()).filter((x) => x.ok === false);
+      if (bad.length) throw Object.assign(Error(`it uses MQTT. ${bad.map((x) => x.text).join(" ")}`), { skipped: true });
+    }
+    const job = newStopJob();
+    $("upload").disabled = true;
+    uploadPortGiven = port;
+    try {
+      await uploadInBrowser({
+        job,
+        flow: structuredClone(chipFlow()),
+        settings: { ...settings(), serialIo: true },
+        stage: say,
+        progress: (pct) => pct && say(`Writing the program… ${pct} %`),
+      });
+      markUploaded();
+    } finally {
+      uploadPortGiven = null;
+      if (stopJob === job) stopJob = null;
+      $("upload").disabled = false;
+    }
+  };
+  // Stops a compile; a program that is being written is finished, so that the board has one.
+  window.paneUploadStop = () => stopJob && stopJob.phase === "before" && stopJob.stop();
+  // Waits until the board answers with this program, and has its broker when it uses MQTT.
+  // Returns what is missing after that time, or "".
+  window.paneReady = async (ms, stopped) => {
+    let why = "The board did not answer after the upload.";
+    for (const end = Date.now() + ms; Date.now() < end && !stopped(); await new Promise((r) => setTimeout(r, 700))) {
+      if (!browserSerial.port) continue;
+      const s = await handshake(6).catch(() => null);
+      if (!s) continue;
+      const p = progWanted ? autoProgram(s, progWanted) : null;
+      if (p?.state !== "same") why = p?.text || why;
+      else if (!(why = paneNet(s) || "")) return "";
+    }
+    return why;
+  };
+  window.paneLetGo = async () => {
+    ioFollow.wait = true;
+    for (const m of [...openMonitors]) await m.disconnect().catch(() => {});
+  };
   window.paneNoteCom = () => askComNote(chipLast?.id, window.parent);
   // The board's way to the other one: "" when it is there, else what is missing.
+  window.paneUsesMqtt = usesMqtt; // mqttready.js
+  // For mqttcheck.js: what the program needs, what that depends on, and new values for it.
+  window.paneMqttNeeds = mqttNeeds;
+  window.paneDeviceId = () => $("deviceId").value.trim();
+  window.paneMqttKey = () => {
+    const s = settings();
+    return JSON.stringify([s.ssid, s.host, s.port, s.username, s.network, s.mqtt, s.usbTest]);
+  };
+  window.paneNetSet = (values) => {
+    for (const [id, value] of Object.entries(values)) $(id).value = value;
+    if (paneIs !== "sim") testWinUploads(true);
+  };
   const paneNet = (s) => {
-    if (!flow.nodes.some((n) => /^mqtt-/.test(n.type) && (n.config?.protocol || "mqtt") === "mqtt")) return null;
+    if (!paneUsesMqtt()) return null;
+    if (s.net === 0) return "no MQTT broker: the program on it was built without MQTT";
     if (s.wifi !== undefined && s.wifi !== 3) return `no WiFi: ${describeWifi(s.wifi, selectedBoard()?.family)}`;
     return s.mqtt === undefined || s.mqtt === 0 ? "" : `no MQTT broker: ${describeMqtt(s.mqtt)}`;
   };
@@ -252,6 +345,18 @@ if (!PANE) {
       net: link && link !== "wait" && chipLast ? paneNet(chipLast) : null,
       has: chipLast?.prog ? { ex: chipLast.ex || "", name: chipLast.flow || "", status: { prog: chipLast.prog, id: chipLast.id, flow: chipLast.flow, ex: chipLast.ex, board: chipLast.board } } : null,
     };
+  };
+  // The project was saved in the editor beside this window: its new version, with the
+  // board still connected (it keeps its old program until ↥ Upload).
+  window.paneReload = async () => {
+    if ($("upload").disabled) return; // being uploaded
+    // Saved without a change to the program (or only moved boxes): nothing here changes.
+    const doc = await api("flows/" + encodeURIComponent(flow.id));
+    if (sameProgram(doc, flow)) return;
+    dirty = false;
+    await loadFlow(flow.id);
+    dirty = false;
+    if (paneIs !== "sim") testWinUploads(true);
   };
   // The flow shows on request (pair.html): what it does is in the panel (iopanel.js).
   window.paneFlow = (show) => {

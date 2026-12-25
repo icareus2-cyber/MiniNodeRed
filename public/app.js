@@ -33,6 +33,7 @@ const MAX_TABS = 16;
 // projects: they meet only in Simulate / Start real, each in a window of its own
 // (pair.js, pair.html). In such a window PANE (onechip.js) is "A" or "B".
 const chipsOf = () => [{ id: PANE || "c1", name: PANE ? `Board ${PANE}` : "Board", board: $("board").value }];
+const chipOfNode = () => PANE || "c1"; // one project = one chip (its pins, its Status display)
 const currentChipId = () => PANE || "c1";
 const chipFlow = () => flow;
 // Node id → the last value it handled while simulating (shown on its box).
@@ -53,7 +54,7 @@ const takenNames = (except) =>
 // Same rule as lib/nodes.js autoName(): GPIO4 for a pin node, else SW1, SW2, …
 function autoName(n, taken = takenNames(n)) {
   const template =
-    ruled(n, "varNames", "name") || catalog[n.type]?.varName || "NODE";
+    ruled(n, "varNames", "name") || radioVariable(n) || catalog[n.type]?.varName || "NODE";
   const pin = n.config?.pin;
   if (template.includes("{pin}") && Number.isInteger(pin)) {
     const base = template.replace("{pin}", pin);
@@ -67,8 +68,9 @@ function autoName(n, taken = takenNames(n)) {
 // Is n's name one Microflow gave it (GPIO4, GPIO4_2, TEMP1, …), not one you typed?
 // Such a name follows the node's settings: GPIO4 becomes GPIO26 with the pin.
 function isDefaultName(n) {
+  if (isRadioType(n.type)) return RADIO_VARIABLE.test(n.name || "");
   const template =
-    ruled(n, "varNames", "name") || catalog[n.type]?.varName || "NODE";
+    ruled(n, "varNames", "name") || radioVariable(n) || catalog[n.type]?.varName || "NODE";
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const pin = n.config?.pin;
   const pattern =
@@ -306,9 +308,9 @@ function wireProblem(a, b) {
     hb.type === "output-device" && hb.config?.device === "i2cdisplay"
       ? null
       : catalog[hb.type]?.signal;
-  const name = (n) => n.label || catalog[n.type]?.label;
+  const name = (n) => nodeTitle(n) || catalog[n.type]?.label;
   if ((to === "logic" || to === "trigger") && sendsSignal(a, "analog"))
-    return `${name(a)} → ${name(b)}: an analog value is not on / off, so it cannot go into ${name(b)} directly. Convert it first: put a C/C++ node between them (Threshold under FUNCTIONS in the node library; on a Linux board the Threshold or Compare node).`;
+    return `${name(a)} → ${name(b)}: an analog value is not on / off, so it cannot go into ${name(b)} directly. Convert it first: put a C/C++ node between them (its Template list has Threshold; on a Linux board the Threshold or Compare node).`;
   if (to === "analog-out" && sendsSignal(a, "logic"))
     return `${name(a)} → ${name(b)}: an on / off value (0 / 1) is not an analog level for ${name(b)}. Convert it first: put a Map range between them (e.g. 0–1 → 0–255 for PWM, 0–1 → 0–180 for a servo).`;
   return "";
@@ -316,7 +318,7 @@ function wireProblem(a, b) {
 // ── Pin clashes: one pin for an input and an output, or for two outputs ──
 // (two inputs, or sensors on one I2C bus, may share). Same rule as lib/flow.js.
 const pinRole = (use) => (use === "in" || use === "adc" ? "input" : "output");
-const nodeWho = (m) => `${m.name || m.label} (${catalog[m.type]?.label})`;
+const nodeWho = (m) => `${m.name || m.label} (${nodeLook(m)?.label})`;
 // Other nodes using `pin`: [{ m, role, shared }].
 function pinUsers(pin, except) {
   return flow.nodes.flatMap((m) =>
@@ -615,6 +617,7 @@ function attempt(fn) {
 }
 function changed() {
   dirty = true;
+  if (typeof syncJoins === "function") syncJoins(); // sources.js
   $("saveState").textContent =
     typeof helpActive === "function" && helpActive()
       ? "Help example · not saved"
@@ -686,6 +689,8 @@ function summary(n) {
     .replace(/ · $/, ""); // an empty last field
 }
 function render() {
+  window.wordsRefresh?.(); // 📄 In words (words.js)
+  if (typeof refreshNodeSays === "function") refreshNodeSays(); // nodesays.js
   if (
     selectedLink &&
     !flow.edges.some((edge) => sameLink(edge, selectedLink))
@@ -706,13 +711,13 @@ function render() {
   if (!tabsOf().some((t) => t.id === currentTab)) currentTab = tabsOf()[0].id;
   boardChanged();
   renderTabs();
-  document.title = `${flow.name} · Microflow`;
+  showExampleTag();
   const tabCount = tabsOf().length;
   $("nodeCount").textContent =
     `${flow.nodes.length} nodes · ${flow.edges.length} connections${tabCount > 1 ? ` · ${tabCount} tabs` : ""}`;
   for (const n of flow.nodes) {
     if (!onTab(n)) continue;
-    const c = catalog[n.type],
+    const c = nodeLook(n), // MQTT, ESP-NOW …: radiokinds.js
       e = el(
         "div",
         "flow-node" +
@@ -727,7 +732,7 @@ function render() {
     e.id = "node-" + n.id;
     e.style.cssText = `left:${n.x}px;top:${n.y}px;--color:${c.color};--tint:${c.tint}`;
     const top = el("div", "node-top");
-    top.append(el("span", "node-icon", c.icon), el("span", "", n.label));
+    top.append(el("span", "node-icon", c.icon), el("span", "", nodeTitle(n)));
     if (n.type === "timer") top.append(timerIndicator(n.id));
     // Shown on the Status display (statusview.js).
     if (n.status && c.statusOk) {
@@ -783,6 +788,7 @@ function render() {
       tOut = c.sink ? null : varTypeOf(n);
     if (tIn || tOut) {
       const types = el("div", "node-types");
+      if (isRadioType(n.type) || /^ble-/.test(n.type)) types.append(Object.assign(el("b", "node-way", isRadioType(n.type) ? radioKind(n).name : "Bluetooth"), { title: "How it is sent" }), " ");
       const part = (word, type, chosen, bare) => {
         const span = el(
           "span",
@@ -843,31 +849,18 @@ function render() {
           ? ` (pulse at count ${n.config["preset" + (k + 1)]})`
           : "") +
         (portType ? ` (${TYPE_LABEL[portType]})` : "");
+      p.onpointerdown = (event) => dragWire(event, n, side, k); // wiredrag.js
       p.onclick = (event) => {
         event.stopPropagation();
+        if (wireDragged) return;
         if (side === "out") {
           pending = n.id;
           pendingPort = k;
           render();
         } else if (pending && pending !== n.id) {
           const from = flow.nodes.find((m) => m.id === pending);
-          const why = from && wireProblem(from, n);
-          const link = {
-            from: pending,
-            to: n.id,
-            ...(pendingPort ? { port: pendingPort } : {}),
-          };
-          if (why)
-            toast(why); // not connected: a converter must go between
-          else if (!flow.edges.some((e) => sameLink(e, link))) {
-            flow.edges.push(link);
-            autoCodeTemplate(from, n); // a C/C++ node's template follows its wires
-            const conv = from && wireConversion(from, n);
-            if (conv?.note)
-              toast(`Connected; the value is converted: ${conv.note}.`);
-          }
           pending = null;
-          changed();
+          if (from) connectNodes(from, n, pendingPort); // wiredrag.js
           render();
         }
       };
@@ -1729,7 +1722,7 @@ const PALETTE_PRESETS = {
       config: { device: "scope" },
     },
     {
-      label: "Camera (ESP32-CAM)",
+      label: "Motion camera",
       icon: "📷",
       needs: "camera",
       help: "The image sensor of an AI-Thinker ESP32-CAM or Freenove ESP32-S3 WROOM CAM: pictures at a set interval. Settings in Properties.",
@@ -1738,7 +1731,7 @@ const PALETTE_PRESETS = {
   ],
 };
 // Not in the library: a part in Peripheral devices makes its own (+ Input pin /
-// + Output pin in its Properties, or a click on the CPU; peripherals.js).
+// + Output pin in its Properties, or ⚙ Gen code; peripherals.js).
 const PALETTE_FROM_PARTS = ["pin-in", "pin-out"];
 // C/C++ does these (Threshold, Compare, AND / OR … under FUNCTIONS): offered only for
 // Linux boards, which cannot run C/C++ nodes. Flows that contain them keep working.
@@ -1759,11 +1752,53 @@ const PALETTE_NEW = { inject: { interval: 0 } };
 // node in the CPU program is the part itself.
 const USB_PARTS = ["inject", "terminal"];
 const usbPalette = el("div"); // their buttons; buildPartPalette() shows them
-const PALETTE_RADIO = ["mqtt-in", "mqtt-out", "ble-in", "ble-out", "ble-phone"]; // the RADIO group, in this order
+// The camera sits in the board's camera connector: a part too, drawn in Peripheral
+// devices with its cable; its node in the CPU program is the camera itself.
+const isCamera = (n) => n.type === "camera" || (n.type === "input-device" && n.config?.device === "camera");
+const cameraPalette = el("div");
+// Phones too: a node of its own for a page you design (PWA) or Bluetooth. The ordinary
+// one, with switches for the outputs, is flow.phone (phonecontrol.js).
+const isPhoneNode = (n) => n.type === "pwa" || n.type === "ble-phone";
+const phonePalette = el("div");
+// Hardware whose box in the program is the part itself (its pins are in its Properties).
+const PART_NODES = {
+  "voice-in": { group: "SENSORS", pic: "mic", label: "Microphone (voice commands)" },
+  speak: { group: "OUTPUTS", pic: "speaker", label: "Speaker (says a text)" },
+  status: { group: "OUTPUTS", pic: "i2cdisplay", label: "Status display (one line each)" },
+  "input-device": { group: "SENSORS", pic: "scope", label: "Fast analog capture" },
+};
+const partNode = (n) => (n.type === "input-device" && n.config?.device !== "scope" ? null : PART_NODES[n.type]);
+const nodePalettes = { SENSORS: el("div"), OUTPUTS: el("div") };
+// Tools to try things with, on the PARTS tab under TEST.
+const TEST_TOOLS = ["debug", "pulse-train"];
+const isTestTool = (n) => TEST_TOOLS.includes(n.type) || catalog[n.type]?.group === "TEST";
+// ── NODES tab ──
+// Its boxes come from the board instead: parts, ticks on the CPU, what is added to a part
+// (extras.js) and what controls an output (sources.js). So the tab is hidden, until “More
+// boxes” under PARTS. A program of several tabs has it (Link in / Link out), and a Linux
+// board, which has no C/C++ boxes.
+let moreBoxes = false;
+const nodesTab = () => moreBoxes || flow?.tabs?.length > 1 || !!boards.find((b) => b.id === $("board").value)?.linux;
+let nodesTabSeen = false;
+function showNodesTab() {
+  const tab = document.querySelector('.palette-tab[data-tab="library"]');
+  tab.hidden = !nodesTab();
+  $("moreBoxes").hidden = !tab.hidden;
+  // The board comes first: PARTS is the tab to start with.
+  if ((!nodesTabSeen || tab.hidden) && !$("libraryPane").hidden) showPaletteTab("parts");
+  nodesTabSeen = true;
+}
+const PHONE_PALETTE = { pwa: "Phone, page of your own", "ble-phone": "Phone by Bluetooth" };
+// The RADIO group, in this order (type, or type:protocol for radiokinds.js entries).
+const PALETTE_RADIO = ["mqtt-in:mqtt", "mqtt-out:mqtt", "mqtt-in:espnow", "mqtt-out:espnow", "ble-in", "ble-out", "ble-phone", "mqtt-in:i2c", "mqtt-out:i2c", "mqtt-in:local", "mqtt-out:local"];
 function buildPalette() {
   let group = "";
   $("palette").replaceChildren();
   usbPalette.replaceChildren();
+  cameraPalette.replaceChildren();
+  for (const p of Object.values(nodePalettes)) p.replaceChildren();
+  usePalette.replaceChildren(); // MQTT, ESP-NOW, Bluetooth …: ticked on the CPU (chipuses.js)
+  phonePalette.replaceChildren(phonePart());
   $("testPalette").replaceChildren(); // the TEST group: on the PARTS tab (not inside the chip)
   // Legacy types (hardware nodes) still work in older flows,
   // but are not offered.
@@ -1771,32 +1806,43 @@ function buildPalette() {
     // Legacy types are not offered (only an entry of PALETTE_PRESETS, if any).
     c.legacy
       ? (PALETTE_PRESETS[type] || []).map((p) => [type, { ...c, ...p }, p.config])
+      : isRadioType(type) ? radioEntries(type, c)
       : PALETTE_FROM_PARTS.includes(type) ? [] : [[type, c, {}]],
   );
-  // RADIO: Radio in, Radio out, then Bluetooth (BLE in, BLE out), together where the
-  // first of them is (the catalog has them among the inputs and the outputs).
-  const radio = PALETTE_RADIO.map((t) => offered.find(([type]) => type === t)).filter(Boolean);
-  const at = offered.findIndex(([type]) => PALETTE_RADIO.includes(type));
-  const entries = offered.filter(([type]) => !PALETTE_RADIO.includes(type));
+  // RADIO: MQTT, ESP-NOW, Bluetooth, then I2C and Local MQTT, in and out side by side,
+  // together where the first of them is (the catalog has them among inputs and outputs).
+  const radio = PALETTE_RADIO.map((id) => offered.find(([type, , config]) => id === (config.protocol ? `${type}:${config.protocol}` : type))).filter(Boolean);
+  const isRadio = ([, c]) => c.group === "RADIO";
+  const at = offered.findIndex(isRadio);
+  const entries = offered.filter((e) => !isRadio(e));
   if (at >= 0) entries.splice(at, 0, ...radio);
   for (const [type, c, preset] of entries) {
     if (type === "custom") continue; // the library's entries instead (custom.js)
-    const list = USB_PARTS.includes(type) ? usbPalette : $(c.group === "TEST" ? "testPalette" : "palette");
+    const own = partNode({ type, config: preset });
+    const list = own ? nodePalettes[own.group] : chipUseOf({ type, config: preset }) ? usePalette : isPhoneNode({ type }) ? phonePalette : isCamera({ type, config: preset }) ? cameraPalette : USB_PARTS.includes(type) ? usbPalette : $(isTestTool({ type }) ? "testPalette" : "palette");
     if (list === $("palette") && c.group !== group) {
       group = c.group;
       $("palette").append(el("div", "group-label", group));
     }
     const b = el("button", "palette-node");
     b.dataset.type = type;
-    if (preset.device) b.dataset.preset = preset.device;
+    if (preset.device || preset.protocol) b.dataset.preset = preset.device || preset.protocol;
     b.style.cssText = `--color:${c.color};--tint:${c.tint}`;
     b.title = c.help;
     b.append(
       el("span", "node-icon", c.icon),
-      el("b", "", c.label),
+      el("b", "", own?.label || PHONE_PALETTE[type] || c.label),
       el("span", "", "+"),
     );
+    const pic = own ? partPic(own.pic) : list === phonePalette ? partPic("phone") : list === cameraPalette ? partPic("camera") : list === usbPalette ? partPic(type) : null;
+    if (pic) b.querySelector(".node-icon").replaceChildren(pic);
     b.onclick = () => {
+      const fitted = list === cameraPalette && chipFlow().nodes.find(isCamera);
+      if (fitted) {
+        if (!onTab(fitted)) currentTab = tabOf(fitted);
+        selectNodes([fitted.id], fitted.id);
+        return toast("A board has one camera: it is in its connector already.");
+      }
       const n = {
         id: newNodeId(),
         ...(flow.tabs ? { tab: currentTab } : {}),
@@ -1834,6 +1880,8 @@ function buildPalette() {
           taken.add(free);
         }
       }
+      if (own) freeNodePins(n, board); // microphone, speaker …: pins no part has (peripherals.js)
+      if (preset.protocol === "i2c" && board?.i2c) Object.assign(n.config, board.i2c); // the board's usual I2C pins
       n.name = autoName(n);
       flow.nodes.push(n);
       selectedPart = null; // a part may be selected beside PARTS (peripherals.js)
@@ -1841,7 +1889,8 @@ function buildPalette() {
       selectedLink = null;
       changed();
       render();
-      clearOfOthers(n);
+      if (list !== $("palette")) autoBoxes([n]); // a part: placed and wired (peripherals.js)
+      else clearOfOthers(n);
       showNodesInView([n]);
       showNode();
     };
@@ -1856,6 +1905,7 @@ const NEEDS = {
   display: "a built-in display",
   bluetooth: "Bluetooth (ESP32 boards only)",
   wifi: "WiFi",
+  espnow: "ESP-NOW (ESP32 boards)",
   webserver: "a web server (ESP32 or ESP8266 boards)",
   camera: "a camera (AI-Thinker ESP32-CAM or Freenove ESP32-S3 WROOM CAM)",
   localbroker: "an ESP32 board (it runs the local MQTT broker)",
@@ -1865,11 +1915,12 @@ const NEEDS = {
 // Disables palette nodes the selected board cannot run (e.g. BLE on ESP8266).
 function updatePalette() {
   const board = boards.find((b) => b.id === $("board").value);
-  for (const b of [$("palette"), $("testPalette"), usbPalette].flatMap((x) => [...x.querySelectorAll(".palette-node")])) {
+  for (const b of [$("palette"), $("testPalette"), usbPalette, cameraPalette, phonePalette, usePalette, ...Object.values(nodePalettes)].flatMap((x) => [...x.querySelectorAll(".palette-node[data-type]")])) {
     const preset = b.dataset.preset
       ? PALETTE_PRESETS[b.dataset.type]?.find((p) => p.config.device === b.dataset.preset)
       : null;
-    const c = { ...catalog[b.dataset.type], ...preset };
+    const radio = isRadioType(b.dataset.type) && radioEntries(b.dataset.type, {}).find(([, , config]) => config.protocol === b.dataset.preset)?.[1];
+    const c = { ...catalog[b.dataset.type], ...preset, ...radio };
     if (b.dataset.help) c.help = b.dataset.help; // FUNCTIONS and CUSTOM: their own text
     const missing = !!(board && c.needs && !board.features.includes(c.needs));
     b.disabled = missing;
@@ -1878,6 +1929,7 @@ function updatePalette() {
       : c.help;
   }
   countPalette();
+  showNodesTab();
   if (typeof filterPalette === "function") filterPalette(); // what this board's list has
 }
 function panel(node, stay = true) {
@@ -2018,7 +2070,7 @@ function fillNodeProps(area, popup = false) {
       ),
     );
     // Save the selection as one reusable node (custom.js).
-    if (typeof saveCustomDialog === "function") {
+    if (typeof saveCustomDialog === "function" && nodesTab()) {
       const save = el("button", "custom-save", "◈ Save as custom node");
       save.title =
         "Combine the selected nodes into one node and save it to the library (CUSTOM group, left)";
@@ -2231,6 +2283,8 @@ function fillNodeProps(area, popup = false) {
             target.pin = fits[0];
         }
       }
+      // Its given name (Radio in, MQTT in …) follows the protocol; one you typed stays.
+      if (f.key === "protocol" && isRadioType(n.type) && RADIO_TITLE.test(n.label || "")) n.label = radioTitle(n);
       if (followName) {
         setName(n, autoName(n));
         if (nameInput) nameInput.value = n.name;
@@ -2251,10 +2305,11 @@ function fillNodeProps(area, popup = false) {
   };
   // What kind of box this is, whatever its label says.
   const kind = el("div", "node-kind");
-  kind.style.cssText = `--color:${def.color};--tint:${def.tint}`;
+  const look = nodeLook(n, def);
+  kind.style.cssText = `--color:${look.color};--tint:${look.tint}`;
   const name = el("div", "node-kind-name");
   name.append(
-    el("strong", "", def.label),
+    el("strong", "", look.label),
     el("span", "node-kind-group", def.group),
   );
   const id = el("div", "node-kind-id mono", "id: " + n.id);
@@ -2265,7 +2320,9 @@ function fillNodeProps(area, popup = false) {
   // The C/C++ pop-up is a plain edit page: just the code sections, nothing else.
   // Template, name, label and types stay in the Properties panel.
   if (popup && n.type === "arduino") return area.append(...codePage(n));
-  area.append(kind);
+  area.append(kind, nodeSaysBox(n)); // nodesays.js: what it does, in plain words
+  // A timer, counter, C/C++ … after an input or before an output (extras.js).
+  if (!n.extra && fromBoard(n)) for (const more of [sourcesBlock(n, () => showNode()), extrasBlock(n, () => showNode())]) if (more) area.append(more);
   field({ key: "label", label: "Label", type: "text" }, n);
   // Variable name: checked and applied when you leave the box or press Enter.
   const nameLabel = el(
@@ -2394,7 +2451,7 @@ function fillNodeProps(area, popup = false) {
   // C/C++ node: the variables its connected inputs give the code.
   // (In the pop-up the template chooser comes first, above the code.)
   if (n.type === "arduino") {
-    const extra = [codeTemplatePicker(n, () => showNode()), codeInputs(n)];
+    const extra = [codeTemplatePicker(n, () => showNode()), codeInputs(n), ...codeGuide()];
     if (popup) kind.after(...extra);
     else area.append(...extra.reverse());
   }
@@ -2437,7 +2494,7 @@ function fillNodeProps(area, popup = false) {
     pop.onclick = () => openNodePopup(n);
     area.append(pop);
   }
-  area.append(el("p", "muted", def.help));
+  area.append(el("p", "muted", nodeLook(n, def).help));
   if (n.type === "custom" && typeof customProps === "function")
     area.append(customProps(n)); // custom.js
   if (n.type === "pwa" && typeof pwaProps === "function")
@@ -2579,12 +2636,12 @@ function openNodePopup(n) {
   }
 }
 function fillNodePopup(n) {
-  const def = catalog[n.type];
+  const def = nodeLook(n);
   const head = nodePopup.box.querySelector(".node-popup-head");
   nodePopup.box.style.setProperty("--color", def.color);
   nodePopup.box.style.setProperty("--tint", def.tint);
   head.querySelector(".node-icon").textContent = def.icon;
-  head.querySelector("b").textContent = `${n.label} · ${n.name}`;
+  head.querySelector("b").textContent = `${nodeTitle(n)} · ${n.name}`;
   fillNodeProps(nodePopup.body, true);
 }
 // After the selection or the node changed (showNode): show it, or close.
@@ -3227,7 +3284,9 @@ function codeInputs(n) {
 // up by their parts, so the code needs no pinMode().
 const CODE_TEMPLATE_MARK = "// Template from this node's wires";
 const CODE_TEMPLATE_SETUP = "// Runs once at boot."; // in templates made earlier; now setup() is left out
-function codeTemplate(n) {
+// pass: the outputs get the inputs, so that it does something at once (a template chosen
+// by hand); else those lines are examples only, and nothing moves before there is code.
+function codeTemplate(n, pass = true) {
   const unique = (list) => [...new Map(list.map((m) => [m.id, m])).values()];
   const ins = unique(upstreamOf(n));
   // A node wired both in and out (a phone page) is an input here: its name holds
@@ -3255,7 +3314,8 @@ function codeTemplate(n) {
   ].join("\n");
   const message = [
     "// Runs each time an input sends a value; `from` names that input.",
-    ...outs.map((o, k) => `${o.name} = ${ins.length ? ins[k % ins.length].name : "value"};`),
+    ...(pass || !outs.length ? [] : ["// Nothing yet: ⚙ Gen code writes it, or write it yourself. For example:"]),
+    ...outs.map((o, k) => `${pass ? "" : "// "}${o.name} = ${ins.length ? ins[k % ins.length].name : "value"};`),
   ].join("\n");
   return { vars, setup: "", message, loop: "", error: "" };
 }
@@ -3277,7 +3337,11 @@ function codeUntouched(n) {
 // After a wire to or from a C/C++ node: refresh its template while untouched.
 function autoCodeTemplate(...nodes) {
   for (const n of nodes)
-    if (n?.type === "arduino" && !followTemplate(n) && codeUntouched(n)) Object.assign(n.config, codeTemplate(n));
+    if (n?.type === "arduino" && !followTemplate(n) && codeUntouched(n)) {
+      // (a template that passes values on, from before or chosen, goes on doing so)
+      const made = String(n.config.vars || "").startsWith(CODE_TEMPLATE_MARK);
+      Object.assign(n.config, codeTemplate(n, made && /^\w+ = \w+;$/m.test(n.config.message || "")));
+    }
 }
 // After wires were removed: the C/C++ nodes at their ends follow (templates only: the
 // starter code stays). before: the wires as they were.
@@ -3651,9 +3715,7 @@ function codeExamples(n) {
   const source = ins.length ? ins[0].name : "millis() / 1000";
   const loop = [
     "  /* Remove the // in front of these lines to run them once a second: */",
-    "  // static unsigned long last = 0;",
-    "  // if (millis() - last >= 1000) { /* 1000 ms = 1 second */",
-    "  //   last = millis();",
+    "  // if (every(1000)) { /* 1000 ms = 1 second */",
     ...(!outs.length || outs.some(codeTakesJson) ? codeJsonLines(ins) : []),
     ...(outs.length ? [] : ["  //   send(json); /* to every node wired after this one */"]),
     ...outs.flatMap((m, k) => [
@@ -3840,7 +3902,7 @@ function checkCodePage(text, n) {
       problems.push(`line ${no}: missing ; at the end`);
   });
   if (/\bdelay\s*\(/.test(m))
-    problems.push("delay() stops the whole board while it waits; use millis() in loop() instead");
+    problems.push("delay() stops the whole board while it waits; use every(1000) or startTimer() in loop() instead");
   return problems;
 }
 function codePage(n) {
@@ -3926,7 +3988,7 @@ function openCodeEditor(n, before = codeSnapshot(n)) {
     area.append(label);
   }
   area.append(compileCheckBar(n)); // codecheck.js
-  area.append(el("p", "muted", def.help));
+  area.append(...codeGuide(), el("p", "muted", def.help));
   $("modal").addEventListener(
     "close",
     () => {
@@ -4192,7 +4254,7 @@ $("buildProfile").addEventListener("change", () => {
 });
 $("flowName").oninput = () => {
   flow.name = $("flowName").value;
-  document.title = `${flow.name} · Microflow`;
+  showExampleTag();
   changed();
 };
 // Each browser tab edits one flow; its URL names it (?flow=<id>, or ?new for a blank flow).
@@ -4224,6 +4286,7 @@ async function saveFlow() {
   if (before && flow.id !== before) saveCopyNote = true;
   showFlowInUrl();
   dirty = false;
+  if (typeof dockSaved === "function") dockSaved(flow.id); // testdock.js
   $("saveState").textContent = (await isGuest()) ? "Saved in this browser" : "Saved to SQLite";
   updateTestsButton();
 }
@@ -4495,6 +4558,7 @@ function deleteSelectedNode() {
   }
   const ids = new Set(selectedNodes().map((m) => m.id));
   if (!ids.size) return;
+  for (const m of flow.nodes) if (m.extra && ids.has(m.extra)) ids.add(m.id); // what was added to it (extras.js)
   flow.nodes = flow.nodes.filter((node) => !ids.has(node.id));
   flow.edges = flow.edges.filter(
     (edge) => !ids.has(edge.from) && !ids.has(edge.to),

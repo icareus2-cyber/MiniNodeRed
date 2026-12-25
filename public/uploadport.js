@@ -38,6 +38,7 @@ function comDoubt(com, last, known) {
 }
 const portsPluggedIn = async () => (await navigator.serial.getPorts()).filter((p) => p.connected !== false);
 
+let uploadPortGiven = null; // 🧪 Test all (testall.js): the board is known, nobody is asked
 // Shows the question; resolves with the port, or throws (cancelled, stopped).
 async function askUploadPort(chipId, job = null) {
   const pane = typeof testWin !== "undefined" ? testWin.panes.find((p) => p.chip.id === chipId) : null;
@@ -47,6 +48,13 @@ async function askUploadPort(chipId, job = null) {
   if (pane) pane.uploading = true;
   await releaseAllPorts(); // this chip's and every other connection of this page
   if (pane && before) pane.say("— disconnected: the upload asks for the board —\n");
+  if (uploadPortGiven) {
+    const port = uploadPortGiven;
+    uploadPortGiven = null;
+    if (pane) pane.chosen = port;
+    await askOtherTabs();
+    return port;
+  }
   const known = await portsPluggedIn();
 
   const view = twView();
@@ -91,7 +99,7 @@ async function askUploadPort(chipId, job = null) {
       input.placeholder = "e.g. COM7";
       input.setAttribute("aria-label", "COM number");
       input.value = port.comName || "";
-      const go = el("button", "primary", "↥ Upload to this board");
+      const go = el("button", "primary");
       const wrong = el("p", "up-wrong");
       wrong.setAttribute("role", "alert");
       const row = el("div", "up-row");
@@ -102,13 +110,14 @@ async function askUploadPort(chipId, job = null) {
       // The numbers used before: one click, nothing to type wrong.
       const quick = el("div", "up-row up-known");
       for (const com of known.filter((c) => !others.includes(c)).slice(0, 8)) {
-        const b = el("button", "", com);
+        const b = el("button", "primary", `↥ ${com}`);
         b.type = "button";
+        b.title = `Uploads now, to the board on ${com}`;
         b.onclick = () => ((input.value = com), form.requestSubmit());
         quick.append(b);
       }
       // They are only notes, and one may be wrong: said so, and cleared with one click.
-      const typed = el("p", "", "Numbers you typed before (not read from the browser). Press one only if it is the one you chose just now:");
+      const typed = el("p", "", "Press the number you chose just now: the upload starts. (These are numbers you typed before, not read from the browser.)");
       const forget = el("button", "up-forget", "✕ Forget these numbers");
       forget.type = "button";
       forget.onclick = () => {
@@ -122,12 +131,20 @@ async function askUploadPort(chipId, job = null) {
       typed.hidden = quick.hidden = !quick.children.length;
       quick.append(forget);
       let sure = ""; // the number asked about: pressed again, it is taken
-      input.oninput = () => ((sure = ""), (wrong.textContent = ""), (go.textContent = "↥ Upload to this board"));
-      form.append(el("strong", "", "Which COM number did you choose?"), el("p", "", "The browser keeps it to itself. Typed here, it shows beside this board. You can also leave it empty."), typed, quick, row, wrong);
+      // Without a number there is no upload: the button names the one that is typed.
+      input.oninput = () => {
+        sure = "";
+        wrong.textContent = "";
+        const com = comNumber(input.value);
+        go.disabled = !com;
+        go.textContent = com ? `↥ Upload to ${com}` : "↥ Type the number first";
+      };
+      input.oninput();
+      form.append(el("strong", "", "Which COM number did you choose?"), el("p", "", "The browser keeps it to itself, so it is asked here. It shows beside this board afterwards."), typed, quick, el("p", "", known.length ? "Another number: type it here." : "Type it here."), row, wrong);
       form.onsubmit = (e) => {
         e.preventDefault();
         const com = comNumber(input.value);
-        if (input.value.trim() && !com) return void (wrong.textContent = "Type a number such as COM7, or leave it empty.");
+        if (!com) return void (wrong.textContent = "Not uploaded: the number of the port is missing. Type it, such as COM7.");
         const doubt = sure === com ? "" : com && others.includes(com) ? `${com} is noted for the other board. Did you choose this board's port? If ${com} is right, the other board's number is wrong: correct it there.` : comDoubt(com, last, known);
         if (doubt) {
           sure = com;
@@ -185,8 +202,13 @@ async function askUploadPort(chipId, job = null) {
           r.port.comTyped = r.lost.comTyped;
         }
         status.className = "up-status found";
-        status.textContent = `✓ Found${r.port.comName ? `: ${r.port.comName}` : ""}. Starting the upload…`;
-        setTimeout(() => resolve(r.port), 1200); // Windows sets the port up
+        status.textContent = `✓ Found${r.port.comName ? `: ${r.port.comName}. Starting the upload…` : ". Its number…"}`;
+        // Windows sets the port up. A board without a number yet: that is asked first.
+        setTimeout(async () => {
+          if (!r.port.comName) await twFindCom(link, r.port).catch(() => {});
+          if (r.port.comName) resolve(r.port);
+          else noteCom(r.port);
+        }, 1200);
       }
     };
     timer = setInterval(() => check().catch(() => {}), 300);

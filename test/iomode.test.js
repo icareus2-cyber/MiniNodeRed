@@ -112,6 +112,9 @@ test("a command whose text the program does not use is a button, with its answer
   assert.equal(uses('if (from == "GO") { n++; }\nsend(value);'), true);
   assert.equal(uses('if (from == "X") { n++; } else { n = 1; }'), true);
   assert.equal(uses('if (from == "GO") { n++; }', "send(GO);"), true);
+  assert.equal(uses('if (from == "GO") n++;'), false); // without { }
+  assert.equal(uses('if (from == "GO") n = value.toInt();'), true);
+  assert.equal(uses('if (from == "X") n++; else n = 1;'), true);
   assert.equal(uses("n++;"), true); // not certain: the field stays
 });
 
@@ -156,4 +159,27 @@ test("the panel's RGB LED is a button: it lights this board's LED without MQTT",
   assert.match(js, /ioCommand\(`send \$\{r\.id\} \$\{colour\}`\)/);
   assert.match(js, /lamp\.onclick = \(\) => light\(lit \? "off" : "green"\)/);
   assert.match(js, /emuSend\("sim on"\)/); // real pins: the board is asked to report
+});
+
+test("the board runs another program than the screen shows: nothing is sent or tested", async () => {
+  const { autoProgram } = require("../public/autotest");
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "../public/iopanel.js"), "utf8").replace(/\r\n/g, "\n");
+  const code = js.slice(js.indexOf("function ioMismatch"), js.indexOf("async function ioPin"));
+  const page = (chip, screen, anyway) => {
+    const sent = [];
+    const f = new Function("ioState", "progWanted", "autoProgram", "chipLast", "PANE", "ioPanel", "ioSim", "emuSend", code + "return ioCommand;");
+    return { sent, command: f(() => "io", screen, autoProgram, chip, "A", { anyway }, () => false, async (t) => sent.push(t)) };
+  };
+  const on77 = { prog: "77", flow: "ESP-NOW chat", ex: "77A" };
+  const other = page(on77, { hash: "78", name: "Bluetooth chat", ex: "78A" });
+  await assert.rejects(other.command("say hello"), /Not sent\. The board runs #77A.*on screen is #78A/);
+  assert.deepEqual(other.sent, []);
+  const same = page(on77, { hash: "77", name: "ESP-NOW chat", ex: "77A" });
+  await same.command("say hello");
+  assert.deepEqual(same.sent, ["say hello"]);
+  const older = { hash: "77b", name: "ESP-NOW chat", ex: "77A" };
+  await assert.rejects(page(on77, older).command("ping"), /another version/);
+  const chosen = page(on77, older, "77" + "77b");
+  await chosen.command("ping");
+  assert.deepEqual(chosen.sent, ["ping"]);
 });

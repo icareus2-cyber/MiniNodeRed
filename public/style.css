@@ -931,20 +931,6 @@ body.peri-window .peri-pane.floated {
 .cpu-block:hover {
   border-color: #9fd3a8;
 }
-/* "Click to make the CPU program" (peripherals.js generateProgram) */
-.cpu-make {
-  margin: 6px 8px 0;
-  padding: 4px 6px;
-  border: 1px dashed #5f7a68;
-  border-radius: 5px;
-  color: #9fd3a8;
-  font-size: 10px;
-  text-align: center;
-}
-.cpu-block:hover .cpu-make {
-  border-style: solid;
-  color: #c3e7aa;
-}
 .cpu-head {
   display: flex;
   align-items: center;
@@ -1261,6 +1247,11 @@ body.peri-window .peri-pane.floated {
 .port.pending {
   background: #236c55;
 }
+.port { touch-action: none; }
+.port::before { content: ""; position: absolute; inset: -9px; } /* easier to hit */
+.wire-drag { fill: none; stroke: #236c55; stroke-width: 3; stroke-dasharray: 7 5; pointer-events: none; }
+.flow-node.wire-target { outline: 3px solid #236c55; outline-offset: 2px; }
+#canvas.wiring { user-select: none; cursor: crosshair; }
 .inject-trigger {
   position: absolute;
   left: -25px;
@@ -5313,11 +5304,6 @@ body:has(dialog.test-dialog[open]) #serialBadge {
   visibility: hidden;
 }
 
-#periPwa:disabled,
-#periSecurity:disabled {
-  cursor: not-allowed;
-}
-
 /* ── A window of 🧪 Test board (pair.js): the flow, and its board's terminal below ── */
 html.pane .splash,
 html.pane .rail,
@@ -5442,8 +5428,39 @@ html.pane .prog-pane {
   color: #ffb38a;
 }
 /* Its own upload and connection need more room than a simulated terminal. */
-.pane-dock:has(.pane-real:not([hidden])) {
-  height: 62vh;
+.pane-dock {
+  height: var(--pane-test, 50vh);
+}
+.pane-split {
+  flex: 0 0 9px;
+  cursor: row-resize;
+  touch-action: none;
+  background: #b9cdc0 linear-gradient(#5f7d6c, #5f7d6c) center / 44px 2px no-repeat;
+}
+.pane-split:hover {
+  background-color: #77ad52;
+}
+@media (min-width: 1100px) {
+  html.pane.pane-flow .workspace {
+    flex-direction: row;
+  }
+  html.pane.pane-flow .design {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  html.pane.pane-flow .pane-dock {
+    height: 100vh;
+    width: var(--pane-side, 50vw);
+    border-top: 0;
+  }
+  html.pane.pane-flow .pane-split {
+    cursor: col-resize;
+    background: #b9cdc0 linear-gradient(#5f7d6c, #5f7d6c) center / 2px 44px no-repeat;
+  }
+}
+html.pane:not(.pane-flow) .pane-split,
+html.pane #simPins {
+  display: none; /* (the pins are in the panel below) */
 }
 
 html.pane:not(.pane-flow) .design,
@@ -5868,3 +5885,329 @@ button.io-lamp:disabled {
 .pane-dock .io-mode:has(.io-prog:not(.io-prog-same)) {
   flex-wrap: wrap;
 }
+/* The example on screen, "#76A", before the project's name (examples.js) */
+.example-tag {
+  margin: 0 8px 0 0;
+  padding: 1px 9px;
+  border-radius: 6px;
+  background: #1c6b41;
+  color: #fff;
+  font: 700 17px/1.4 "Space Grotesk", sans-serif;
+  white-space: nowrap;
+}
+.example-tag[hidden] {
+  display: none;
+}
+.toolbar > div:has(> .example-tag:not([hidden])) {
+  white-space: nowrap;
+}
+.toolbar > div:has(> .example-tag:not([hidden])) > .eyebrow {
+  display: none;
+}
+/* How a Radio box sends, on the box (radiokinds.js) */
+.node-way {
+  color: var(--color);
+  font-weight: 700;
+}
+/* The board runs another program than the one on screen (iopanel.js) */
+.io-wrong {
+  padding: 12px 14px;
+  background: #b3261e;
+  color: #fff;
+}
+.io-wrong[hidden] {
+  display: none;
+}
+.io-wrong strong {
+  font-size: 18px;
+}
+.io-wrong p {
+  margin: 4px 0 10px;
+  font-size: 16px;
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+.io-wrong-do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.io-wrong-do button {
+  width: auto;
+  background: #fff;
+  color: #7c1a14;
+  border-color: #fff;
+}
+.io-panel.wrong .io-body {
+  opacity: 0.45;
+}
+/* (Said below, in large letters.) */
+.io-panel.wrong .io-prog {
+  display: none;
+}
+
+/* ── ✎ Edit · 🧪 Test · ◫ Both (testdock.js) ── */
+.dock-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 2px;
+  background: #e6efe8;
+  border-radius: 9px;
+}
+.dock-tabs button {
+  border: 0;
+  background: transparent;
+  padding: 3px 12px;
+  white-space: nowrap;
+}
+.dock-tabs button:hover {
+  background: #d3e4d8;
+}
+.dock-tabs button[aria-pressed="true"] {
+  background: #193d32;
+  color: #fff;
+  font-weight: 700;
+}
+#testDock,
+#dockGrip {
+  display: none;
+}
+#testDock iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+body.dock-both .shell,
+body.dock-test .shell {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+body.dock-both .shell {
+  grid-template-columns: minmax(0, 1fr) 8px var(--dock-share, 45%);
+}
+body.dock-test .shell {
+  grid-template-columns: minmax(0, 1fr);
+}
+body.dock-both .shell > header,
+body.dock-test .shell > header {
+  grid-column: 1 / -1;
+}
+body.dock-both .shell > .toolbar,
+body.dock-both .shell > main,
+body.dock-both .shell > footer {
+  grid-column: 1;
+  min-width: 0;
+}
+body.dock-test .shell > .toolbar,
+body.dock-test .shell > main,
+body.dock-test .shell > footer {
+  display: none;
+}
+body.dock-both #testDock {
+  display: block;
+  grid-column: 3;
+  grid-row: 2 / 5;
+  min-width: 0;
+  min-height: 0;
+}
+body.dock-test #testDock {
+  display: block;
+  grid-row: 2 / 5;
+  min-height: 0;
+}
+body.dock-both #dockGrip {
+  display: block;
+  grid-column: 2;
+  grid-row: 2 / 5;
+  cursor: col-resize;
+  touch-action: none;
+  background: #b9cdc0 linear-gradient(#5f7d6c, #5f7d6c) center / 2px 44px no-repeat;
+}
+#dockGrip:hover,
+#dockGrip:focus-visible,
+body.dock-drag #dockGrip {
+  background-color: #77ad52;
+}
+body.dock-both .shell > main {
+  position: relative;
+  overflow: hidden;
+}
+body.dock-both .inspector {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 30;
+  box-shadow: -6px 0 18px #0003;
+}
+body.dock-both .inspector-grip {
+  display: none;
+}
+body.dock-drag #testDock iframe {
+  pointer-events: none;
+}
+body.dock-drag {
+  user-select: none;
+}
+/* What the Test board has too: not twice. The Test tab is the way to it; while it is open
+   beside the flow (or in its own window), upload, simulation and start are there. */
+#pairButton,
+#testWindow {
+  display: none;
+}
+body.test-beside #upload,
+body.test-beside .runtime,
+body.dock-both .shell > footer {
+  display: none;
+}
+body.dock-both .toolbar {
+  height: auto;
+  flex-wrap: wrap;
+}
+body.dock-both .toolbar .actions {
+  flex-wrap: wrap;
+}
+html.pane .dock-tabs {
+  display: none;
+}
+@media (max-width: 900px) {
+  #tabBoth,
+  #tabFloat {
+    display: none;
+  }
+}
+header > .dock-tabs {
+  margin: 0 auto 0 24px; /* the board's badge has the middle of the bar */
+}
+
+/* Under a C/C++ node's code: ready-made functions, and the words of C++. */
+.code-guide { margin: 8px 0; font-size: 13px; line-height: 1.5; }
+.code-guide summary { cursor: pointer; font-weight: 600; }
+.code-guide p { margin: 6px 0; }
+.code-guide .code-group { margin-top: 12px; font-weight: 600; }
+.code-guide code, .code-guide pre { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.code-guide code { font-weight: 600; margin-right: 4px; }
+.code-guide pre { margin: 4px 0 0; white-space: pre-wrap; opacity: 0.85; }
+
+/* Parts drawn as they look (partpics.js): the drawing, and beside it name and pins. */
+.part-pic { display: block; width: 100%; height: 100%; }
+.palette-node .node-icon .part-pic { width: 26px; height: 26px; }
+.node-kind .node-icon .part-pic { width: 30px; height: 30px; }
+.peri-part.pictured {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 4px 6px;
+  border: 1px solid #c3cfc6;
+  border-radius: 9px;
+}
+.peri-part.pictured.right { flex-direction: row-reverse; padding: 4px 6px 4px 12px; }
+.peri-part.pictured > .part-pic { flex: none; width: 40px; height: 40px; }
+.peri-part-body { flex: 1; min-width: 0; }
+.peri-part.pictured .peri-part-title { font-size: 11.5px; }
+.peri-part.pictured.left .peri-part-title { justify-content: flex-end; }
+.peri-part.pictured.left .peri-part-pin .cpu-dot.right { right: -19px; }
+.peri-part.pictured.right .peri-part-pin .cpu-dot.left { left: -19px; }
+.peri-part.pictured.clash { border-color: #c4483a; }
+
+.peri-part.pictured .peri-part-title strong { white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
+.peri-part.pictured.left .peri-part-title strong { text-align: right; }
+/* 📄 In words (words.js): what it should do, and the document for the AI. */
+#panes[hidden], .words[hidden] { display: none; }
+.words-tabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: #e3e9df; }
+.words-tabs button { padding: 2px 10px; border: 0; border-radius: 6px; background: none; font-size: 11px; color: inherit; }
+.words-tabs button[aria-pressed="true"] { background: #1d5c43; color: #fff; }
+.words { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px; background: #fbfcf9; color: #22332a; }
+.words h3 { margin: 0 0 8px; font-size: 16px; }
+.words-names { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-bottom: 8px; font-size: 12px; }
+.words-names button { padding: 2px 9px; border-radius: 12px; font-size: 12px; }
+.words textarea { display: block; width: 100%; box-sizing: border-box; padding: 10px 12px; font: 15px/1.55 inherit; font-family: inherit; resize: vertical; }
+.words-box { min-height: 190px; }
+.words-answer textarea { min-height: 110px; margin-bottom: 8px; }
+.words-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; align-items: center; }
+.words-actions button { margin: 0; }
+.words-actions select { width: auto; max-width: 260px; }
+.words-answer { margin-bottom: 12px; }
+.words-note { margin: 8px 0 0; white-space: pre-wrap; color: #a33a2c; font-size: 13px; }
+.words-fold summary { cursor: pointer; font-size: 12px; font-weight: 600; margin-bottom: 6px; }
+.words-doc { margin: 0; padding: 10px 12px; border: 1px solid #d5ddd1; border-radius: 8px; background: #fff; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+
+.prog-pane.bare { min-width: 262px; }
+.prog-pane .design-sub, .prog-pane.bare .design-title { display: none; }
+.cpu-block { cursor: grab; touch-action: none; }
+.cpu-block:active, .peri-part:active { cursor: grabbing; }
+.peri-part.usb { cursor: grab; touch-action: none; }
+
+/* 🖨 Wiring diagram (words.js): a page to print. */
+body.wiring-sheet { display: block; height: auto; min-height: 0; overflow: auto; padding: 20px 24px; background: #fff; color: #1d2a23; max-width: 760px; margin: 0 auto; }
+.wiring-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wiring-sheet h1 { font-size: 20px; margin: 0; }
+.wiring-frame { position: relative; overflow: hidden; margin: 14px auto; }
+.wiring-frame > div { position: absolute; left: 0; top: 0; }
+.wiring-sheet table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.wiring-sheet th, .wiring-sheet td { border: 1px solid #b9c5bc; padding: 5px 8px; text-align: left; vertical-align: top; }
+.wiring-sheet td:nth-child(4) { font-weight: 700; white-space: nowrap; }
+.wiring-sheet tr { break-inside: avoid; }
+@media print {
+  .wiring-top button { display: none; }
+  .wiring-sheet * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+.peri-wire.air { stroke-dasharray: 2 6; stroke-linecap: round; stroke-width: 3; }
+.phone-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.phone-actions button { margin: 0; }
+.phone-outs { margin: 4px 0 8px; padding-left: 20px; font-size: 13px; }
+
+.gen-code { display: grid; gap: 12px; }
+.gen-code textarea { width: 100%; box-sizing: border-box; min-height: 130px; padding: 10px 12px; font: 15px/1.55 inherit; font-family: inherit; resize: vertical; }
+.gen-code .gen-way { display: grid; grid-template-columns: 210px 1fr; gap: 12px; align-items: center; }
+.gen-code .gen-way button { margin: 0; text-align: left; }
+.gen-code p { margin: 0; font-size: 13px; }
+
+/* What a box does, in plain words (nodesays.js) */
+.node-says { margin: 8px 0 12px; padding: 10px 12px; border-left: 4px solid #2f8a5b; border-radius: 0 8px 8px 0; background: #eaf4ec; }
+.node-says[hidden] { display: none; }
+.node-says p { margin: 0; font-size: 14px; line-height: 1.5; color: #1d3a2b; }
+.node-says p.muted { margin-top: 4px; font-size: 12px; color: var(--muted); }
+
+/* The CPU's pins: inputs down its left side, outputs down its right. */
+.cpu-cols { display: flex; justify-content: space-between; align-items: flex-start; padding-bottom: 6px; }
+.cpu-col .cpu-pin { box-sizing: border-box; height: 22px; padding: 3px 10px 3px 13px; }
+.cpu-col.right .cpu-pin { padding: 3px 13px 3px 4px; text-align: right; }
+.compact .cpu-pin { font-size: 10.5px; }
+.compact .cpu-head { padding: 8px 8px 7px; font-size: 11px; }
+.compact .peri-part.pictured { gap: 3px; padding: 4px 10px 4px 4px; }
+.compact .peri-part.pictured.right { padding: 4px 4px 4px 10px; }
+.compact .peri-part.pictured > .part-pic { width: 30px; height: 30px; }
+.compact .peri-part.pictured .peri-part-title { font-size: 10.5px; }
+.compact .peri-part.pictured .peri-part-pin { font-size: 9.5px; letter-spacing: -0.2px; }
+.compact .peri-part.pictured.left .peri-part-pin .cpu-dot.right { right: -17px; }
+.compact .peri-part.pictured.right .peri-part-pin .cpu-dot.left { left: -17px; }
+
+/* MQTT, ESP-NOW, Bluetooth … on the CPU (chipuses.js) */
+.cpu-uses { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; margin: 4px 8px 6px; padding: 8px 4px 2px; border-top: 1px solid #44564b; cursor: default; }
+.cpu-uses .cpu-builtin-label { grid-column: 1 / -1; }
+.cpu-use { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.cpu-use input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: #57b27a; cursor: pointer; }
+.cpu-use button { min-width: 0; padding: 3px 3px; border: 0; border-radius: 4px; background: none; color: #a9bcae; font-size: 11px; text-align: left; white-space: nowrap; }
+.cpu-use button:hover { background: #ffffff1a; }
+.cpu-use input:checked + button { color: #fff; font-weight: 600; }
+.cpu-use button.selected { outline: 1px solid #9fd3a8; }
+.compact .cpu-uses { grid-template-columns: 1fr; }
+.use-box, .use-add { display: block; width: 100%; margin: 0 0 6px; text-align: left; }
+
+/* A timer, counter, C/C++ … added to a part (extras.js) */
+.extras { margin: 0 0 14px; }
+.extra-item { margin: 0 0 8px; padding: 8px 10px; border: 1px solid #c3cfc6; border-radius: 8px; background: #fbfcf9; }
+.extra-item p { margin: 4px 0 6px; font-size: 12px; }
+.extra-item label { margin: 0 0 6px; }
+.extras .pack-tick { display: flex; align-items: center; gap: 8px; min-height: 30px; margin: 0; font-size: 13px; }
+.extras .pack-tick input { width: 18px; height: 18px; margin: 0; flex: none; }
+.extra-head { display: flex; gap: 6px; }
+.extra-head button { margin: 0; padding: 4px 8px; font-size: 13px; }
+.extra-name { flex: 1; text-align: left; font-weight: 700; }
+.extra-add { width: 100%; font-weight: 600; }
+.peri-extra { margin-top: 2px; font-size: 10px; font-weight: 600; color: #6b4fa0; }
+.peri-part.left .peri-extra { text-align: right; }
+.peri-from { margin-top: 2px; max-width: 150px; font-size: 10px; font-weight: 600; color: #236c55; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.peri-from.none { color: #a8650d; }
+.more-boxes { margin: 14px 0 20px; border: 0; background: none; color: #5d6b62; text-decoration: underline; cursor: pointer; }

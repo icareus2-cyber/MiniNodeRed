@@ -60,10 +60,10 @@
         "y": 260,
         "name": "REFRESH",
         "config": {
-          "vars": "/* The same shared variables as in Camera control: one variable each. */\nshared bool newPicture = false;\nshared unsigned long pictures = 0;\n/* Timer: redraw the screen at most every REFRESH_MS. */\nunsigned long lastDraw = 0;\nconst unsigned long REFRESH_MS = 100;",
+          "vars": "/* The same shared variables as in Camera control: one variable each. */\nshared bool newPicture = false;\nshared unsigned long pictures = 0;",
           "setup": "",
           "message": "",
-          "loop": "/* Like an interrupt flag plus a timer: Camera control raises newPicture; when\n   the refresh time is up, the latest picture goes to the PC's screen. */\nif (newPicture && millis() - lastDraw >= REFRESH_MS) {\n  lastDraw = millis();\n  newPicture = false;\n  /* The picture as a BMP file in memory (24-bit colour): read its pixels here. */\n  CameraBmp bmp;\n  int middle = -1;\n  if (bmp.load()) middle = bmp.gray(bmp.width() / 2, bmp.height() / 2);  /* brightness 0-255 */\n  TO_PC = Json().add(\"image\", \"camera\").add(\"shot\", pictures)\n              .add(\"bmp\", (unsigned long)bmp.size()).add(\"middle\", middle);  /* to the PC over USB */\n}  /* bmp is freed here */"
+          "loop": "/* Like an interrupt flag plus a timer: Camera control raises newPicture; when\n   the refresh time is up, the latest picture goes to the PC's screen. */\nif (newPicture && every(100)) {\n  newPicture = false;\n  /* The picture as a BMP file in memory (24-bit colour): read its pixels here. */\n  CameraBmp bmp;\n  int middle = -1;\n  if (bmp.load()) middle = bmp.gray(bmp.width() / 2, bmp.height() / 2);  /* brightness 0-255 */\n  TO_PC = Json().add(\"image\", \"camera\").add(\"shot\", pictures)\n              .add(\"bmp\", (unsigned long)bmp.size()).add(\"middle\", middle);  /* to the PC over USB */\n}  /* bmp is freed here */"
         }
       },
       {

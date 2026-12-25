@@ -18,8 +18,16 @@ function ioTakesText(flow, n) {
   return to.some((x) => {
     const c = x.config || {};
     const clean = (t) => String(t || "").replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "");
+    // if (from == "GO") n++;  is read as  if (from == "GO") { n++; }
     let code = clean(c.message),
       mine = false;
+    for (const m of [...code.matchAll(/if\s*\(\s*from\s*==/g)].reverse()) {
+      let at = code.indexOf("(", m.index) + 1;
+      for (let depth = 1; depth && at < code.length; at++) depth += code[at] === "(" ? 1 : code[at] === ")" ? -1 : 0;
+      const end = code.indexOf(";", at) + 1;
+      if (/^\s*(\{|if\b|for\b|while\b|switch\b)/.test(code.slice(at)) || !end) continue;
+      code = code.slice(0, at) + " {" + code.slice(at, end) + " }" + code.slice(end);
+    }
     // Takes out each top-level if (from == "…" …) { … }; what is left runs for every input.
     for (let m; (m = /if\s*\(\s*from\s*==\s*"(\w+)"([^{};]*)\)\s*\{/.exec(code)); ) {
       let end = m.index + m[0].length;
@@ -138,7 +146,19 @@ const ioSim = () => typeof PANE !== "undefined" && PANE && paneIs === "sim";
 // no answer yet), "" (not connected).
 const ioState = () => (ioSim() ? "sim" : !emuLinked() ? "" : !chipLast ? "wait" : chipLast.io ? "io" : "real");
 
+// The board runs another program than the one on screen: { state, text }, else null. Its
+// answers would look like this program's (examples share their commands), so nothing here is
+// sent until both are the same. An own older version may be tried on purpose (anyway).
+function ioMismatch() {
+  const state = typeof ioState === "function" ? ioState() : "";
+  if ((state !== "io" && state !== "real") || !progWanted || typeof autoProgram !== "function") return null;
+  const p = autoProgram(chipLast, progWanted);
+  if (p.state === "same" || (p.state === "older" && (!PANE || ioPanel.anyway === chipLast.prog + progWanted.hash))) return null;
+  return p;
+}
 async function ioCommand(text) {
+  const wrong = ioMismatch();
+  if (wrong) throw Error(`Not sent. ${wrong.text}`);
   if (!ioSim()) return emuSend(text);
   if (!text.startsWith("send ")) window.paneLine?.("cmd", "› " + text); // as typed in its terminal
   const r = await fetch("/sim/terminal?chip=" + PANE, { method: "POST", body: text });
@@ -146,6 +166,8 @@ async function ioCommand(text) {
   if (!r.ok || /^error/.test(reply)) throw Error(reply.replace(/^\{"error":"(.*)"\}$/, "$1"));
 }
 async function ioPin(pin, value) {
+  const wrong = ioMismatch();
+  if (wrong) throw Error(`Not sent. ${wrong.text}`);
   if (ioSim()) await api("runtime/pin", { pin, value });
   else await emuSet(pin, value);
 }
@@ -159,11 +181,16 @@ function ioPanelBox() {
     ioPanel.box.setAttribute("aria-label", "Inputs and outputs");
     ioPanel.mode = el("div", "io-mode");
     ioPanel.body = el("div", "io-body");
-    ioPanel.box.append(ioPanel.mode, ioPanel.body);
+    ioPanel.wrong = el("div", "io-wrong");
+    ioPanel.wrong.setAttribute("role", "alert");
+    ioPanel.wrong.hidden = true;
+    ioPanel.box.append(ioPanel.mode, ioPanel.wrong, ioPanel.body);
   }
   ioPanelBuild(true);
   return ioPanel.box;
 }
+// A topic with this board's Device ID in it, as it is on the way.
+const ioTopic = (to) => to.replaceAll("{{device}}", $("deviceId").value.trim() || (ioSim() ? "sim" : chipLast?.id) || "<Device ID>");
 // After each drawing of the flow: made again only when what it shows changed.
 function ioPanelBuild(force = false) {
   if (!ioPanel.box) return;
@@ -180,7 +207,7 @@ function ioPanelBuild(force = false) {
     body.append(g);
     return g;
   };
-  const where = (r) => el("span", "io-where", `${r.protocol} → ${r.to}`);
+  const where = (r) => el("span", "io-where", `${r.protocol} → ${ioTopic(r.to)}`);
   const gpio = (r) => el("span", "io-where", r.pin === null ? "" : `GPIO ${r.pin}`);
   const field = (label, value = "") => {
     const i = el("input");
@@ -238,7 +265,7 @@ function ioPanelBuild(force = false) {
         g.append(more);
       }
       for (const s of m.sends) {
-        const text = field(`Content for ${s.to}`, kept(s.id, "1"));
+        const text = field(`Content for ${ioTopic(s.to)}`, kept(s.id, "1"));
         const f = form([el("span", "io-name", s.label), text, el("button", "io-act", "Send"), where(s)], () => {
           ioPanel.sent.set(s.id, text.value);
           return ioCommand(`send ${s.id} ${text.value}`);
@@ -250,7 +277,7 @@ function ioPanelBuild(force = false) {
       const v = el("output", "io-value", "—"),
         at = el("span", "io-where", "");
       const row = el("div", "io-row");
-      row.append(el("span", "io-from", `${r.protocol} ← ${r.to}`), v, at);
+      row.append(el("span", "io-from", `${r.protocol} ← ${ioTopic(r.to)}`), v, at);
       g.append(row);
       ioPanel.rows.set(r.id, {
         show: (x) => {
@@ -380,7 +407,8 @@ function ioModeShow() {
   const jumper = selectedBoard()?.ioJumper ?? null;
   const linked = state === "io" || state === "real";
   const prog = linked && progWanted && typeof autoProgram === "function" ? autoProgram(chipLast, progWanted) : null;
-  const key = [state, live, jumper, prog?.state, prog?.text].join();
+  const wrong = ioMismatch();
+  const key = [state, live, jumper, prog?.state, prog?.text, !!wrong].join();
   if (key === ioPanel.shown) return;
   ioPanel.shown = key;
   ioPanel.box.dataset.mode = state || "none";
@@ -396,7 +424,28 @@ function ioModeShow() {
   ioPanel.mode.title = text;
   // Which program the board has.
   if (prog) ioPanel.mode.append(el("span", `io-prog io-prog-${prog.state}`, prog.state === "same" ? `✓ On the board: ${prog.text}` : `⚠ ${prog.text}`));
-  for (const c of ioPanel.body.querySelectorAll(".io-act, .io-pin")) c.disabled = c.classList.contains("io-pin") ? !live : !state;
+  for (const c of ioPanel.body.querySelectorAll(".io-act, .io-pin")) c.disabled = !!wrong || (c.classList.contains("io-pin") ? !live : !state);
+  // In large letters: what is on screen, and what is on the board.
+  ioPanel.wrong.hidden = !wrong;
+  ioPanel.box.classList.toggle("wrong", !!wrong);
+  if (!wrong) return;
+  const named = (ex, name) => (ex ? `#${ex}` : `“${name || "no name"}”`);
+  const screen = named(progWanted.ex, progWanted.name),
+    has = chipLast?.prog ? named(chipLast.ex, chipLast.flow) : "a program without a name";
+  const buttons = el("div", "io-wrong-do");
+  const up = el("button", "primary", `↥ Upload ${wrong.state === "older" ? "this version" : screen} to the board`);
+  up.onclick = () => (ioPanel.box.closest(".test-pane")?.querySelector(".tw-upload button.primary") || $("upload")).click();
+  buttons.append(up);
+  if (wrong.state === "older") {
+    const anyway = el("button", "", "Test the old version anyway");
+    anyway.onclick = () => ((ioPanel.anyway = chipLast.prog + progWanted.hash), ioModeShow());
+    buttons.append(anyway);
+  }
+  ioPanel.wrong.replaceChildren(
+    el("strong", "", wrong.state === "older" ? "⚠ The board has an older version: not tested" : "⚠ Not the same program: not tested"),
+    el("p", "", wrong.state === "older" ? `${screen} was changed after its last upload.` : `On screen: ${screen}     On the board: ${has}`),
+    buttons,
+  );
 }
 // The board said how it works (panels.js chipStatusIn): in Serial I/O mode the panel and the
 // flow follow it by themselves; when the jumper was taken out, they stop.

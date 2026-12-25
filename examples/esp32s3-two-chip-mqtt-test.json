@@ -51,9 +51,9 @@
         "x": 260,
         "y": 40,
         "config": {
-          "vars": "/* Numbers each ping and stamps it with this board's time (ms). */\nunsigned long seq = 0;",
+          "vars": "",
           "setup": "",
-          "message": "seq++;\nPING = Json().add(\"seq\", seq).add(\"t\", millis());",
+          "message": "// Sends a numbered ping with this board's time: {\"seq\": 1, \"t\": 1234}\nPING = pingNext();",
           "loop": ""
         }
       },
@@ -92,10 +92,10 @@
         "x": 260,
         "y": 180,
         "config": {
-          "vars": "/* Pongs back from chip 2: round trip, how many came back, how many were lost. */\nunsigned long got = 0, lost = 0, lastSeq = 0, lastAt = 0, ledAt = 0;\nbool ledOn = false, warned = false;",
+          "vars": "// Pongs of chip 2 coming back: how long it took, how many came back, how many were lost.\n// pingBack(), pingResult() and pingSilent() are ready-made functions.",
           "setup": "",
-          "message": "long seq = (long)jsonNumber(PONG, \"seq\");\nif (seq > 0) {\n  unsigned long rtt = millis() - (unsigned long)jsonNumber(PONG, \"t\");\n  got++;\n  if (lastSeq && (unsigned long)seq > lastSeq + 1) lost += seq - lastSeq - 1;  /* a gap: lost pings */\n  lastSeq = seq;\n  lastAt = millis();\n  warned = false;\n  RESULT = Json().add(\"seq\", seq).add(\"rtt_ms\", rtt).add(\"received\", got).add(\"lost\", lost);\n  STATS = Json().add(\"seq\", seq).add(\"rtt_ms\", rtt).add(\"received\", got).add(\"lost\", lost);\n  RGB48 = \"green\";  /* a short green flash for each pong */\n  ledAt = millis();\n  ledOn = true;\n}",
-          "loop": "if (ledOn && millis() - ledAt >= 80) { ledOn = false; RGB48 = \"off\"; }\n/* No pong for 3 s (5 s after start): say so once, and show red. */\nif (!warned && millis() > 5000 && millis() - lastAt > 3000) {\n  warned = true;\n  RESULT = \"no pong for 3 s: is chip 2 running, and are both on the same broker?\";\n  RGB48 = \"red\";\n}"
+          "message": "if (pingBack(PONG)) {\n  RESULT = pingResult();\n  STATS = pingResult();\n  RGB48 = \"green\"; // a short flash for each one\n  startTimer(\"flash\", 80);\n}",
+          "loop": "if (timerDone(\"flash\")) RGB48 = \"off\";\nif (pingSilent(3000)) { // nothing back for 3 s: said once\n  RESULT = \"no pong for 3 s: is chip 2 running, and are both on the same broker?\";\n  RGB48 = \"red\";\n}"
         }
       },
       {
@@ -215,10 +215,10 @@
         "x": 320,
         "y": 150,
         "config": {
-          "vars": "unsigned long ledAt = 0;\nbool ledOn = false;",
+          "vars": "",
           "setup": "",
-          "message": "LED2 = \"blue\";  /* a short blue flash for each ping answered */\nledAt = millis();\nledOn = true;",
-          "loop": "if (ledOn && millis() - ledAt >= 80) { ledOn = false; LED2 = \"off\"; }"
+          "message": "LED2 = \"blue\"; // a short blue flash for each ping answered\nstartTimer(\"flash\", 80);",
+          "loop": "if (timerDone(\"flash\")) LED2 = \"off\";"
         }
       },
       {

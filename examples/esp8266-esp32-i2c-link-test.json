@@ -132,9 +132,9 @@
     "x": 300,
     "y": 120,
     "config": {
-     "vars": "// Each second a numbered ping with this board's time; the FLASH button and the\n// terminal command \"msg <text>\" go to the ESP32 the same way (one I2C address).\nunsigned long seq = 0;",
+     "vars": "// Each second a numbered ping with this board's time; the FLASH button and the\n// terminal command \"msg <text>\" go to the ESP32 the same way (one I2C address).",
      "setup": "",
-     "message": "if (from == \"TICK\") TOESP32 = Json().add(\"seq\", ++seq).add(\"t\", millis());\nif (from == \"FLASH\") TOESP32 = Json().add(\"btn\", FLASH ? 0 : 1); // 1 = pressed\nif (from == \"MSG\") TOESP32 = Json().add(\"msg\", value.substring(0, 30)); // an I2C message holds 120 bytes",
+     "message": "if (from == \"TICK\") TOESP32 = pingNext();\nif (from == \"FLASH\") TOESP32 = Json().add(\"btn\", FLASH ? 0 : 1); // 1 = pressed\nif (from == \"MSG\") TOESP32 = Json().add(\"msg\", value.substring(0, 30)); // an I2C message holds 120 bytes",
      "loop": "",
      "error": ""
     }
@@ -181,10 +181,10 @@
     "x": 300,
     "y": 380,
     "config": {
-     "vars": "// The ESP32's reply is one record (last ping, BOOT button, last message), read\n// again on every poll: report only what changed. Round trip of each ping, how\n// many came back and how many were lost; no reply for 3 s is reported once.\nunsigned long got = 0, lost = 0, lastSeq = 0, lastAt = 0, lastM = 0;\nint lastBoot = 0;\nbool silent = false, first = true;",
+     "vars": "// The ESP32's reply is one record (last ping, BOOT button, last message), read\n// again on every poll: report only what changed. pingBack() counts each ping once.\nint lastBoot = 0;\nlong lastM = 0; // number of its last message\nbool first = true, lit = false;",
      "setup": "",
-     "message": "if (!jsonHas(value, \"seq\")) return; // the ESP32 has not answered yet\nunsigned long s = (unsigned long)jsonNumber(value, \"seq\");\nunsigned long t = (unsigned long)jsonNumber(value, \"t\");\nint b = (int)jsonNumber(value, \"boot\");\nunsigned long m = (unsigned long)jsonNumber(value, \"m\");\nif (first) { first = false; lastBoot = b; lastM = m; } // older news, from before this start\nif (s && s != lastSeq && t <= millis()) { // a new ping came back (a later time: from before a restart)\n  if (lastSeq && s > lastSeq + 1) lost += s - lastSeq - 1;\n  lastSeq = s; got++; lastAt = millis(); silent = false;\n  RESULT = Json().add(\"seq\", s).add(\"rtt_ms\", millis() - t).add(\"received\", got).add(\"lost\", lost);\n  LED1 = (got % 2) == 1; // the LED changes with each reply\n}\nif (b != lastBoot) {\n  lastBoot = b;\n  RESULT = String(\"ESP32 BOOT button: \") + (b ? \"pressed\" : \"released\");\n}\nif (m != lastM) {\n  lastM = m;\n  if (m) RESULT = String(\"ESP32 got: \") + jsonText(value, \"msg\");\n}",
-     "loop": "if (!silent && lastAt && millis() - lastAt > 3000) {\n  silent = true;\n  message(\"No reply from the ESP32 for 3 s: check SDA, SCL and GND between the boards.\");\n  LED1 = false;\n}",
+     "message": "if (!jsonHas(value, \"seq\")) return; // the ESP32 has not answered yet\nint b = (int)jsonNumber(value, \"boot\");\nlong m = (long)jsonNumber(value, \"m\");\nif (first) { // older news, from before this start\n  first = false;\n  lastBoot = b;\n  lastM = m;\n}\nif (pingBack(value)) {\n  RESULT = pingResult();\n  lit = !lit; // the LED changes with each reply\n  LED1 = lit;\n}\nif (b != lastBoot) RESULT = String(\"ESP32 BOOT button: \") + (b ? \"pressed\" : \"released\");\nif (m != lastM && m) RESULT = String(\"ESP32 got: \") + jsonText(value, \"msg\");\nlastBoot = b;\nlastM = m;",
+     "loop": "if (pingSilent(3000)) {\n  message(\"No reply from the ESP32 for 3 s: check SDA, SCL and GND between the boards.\");\n  LED1 = false;\n}",
      "error": ""
     }
    },

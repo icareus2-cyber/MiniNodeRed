@@ -737,7 +737,7 @@ test(
     assert.match(fw.source, /CameraBmp bmp;\n\s*int middle = -1;\n\s*if \(bmp\.load\(\)\) middle = bmp\.gray\(/);
     const debugFw = build(structuredClone(example.flow), { board: example.flow.board, ssid: "net", mqtt: false, profile: "debug" });
     assert.match(debugFw.source, /mfUsbPicture\("usb"/);
-    assert.match(fw.source, /millis\(\) - lastDraw >= REFRESH_MS/);
+    assert.match(fw.source, /if \(newPicture && mfEvery\(0, 100\)\)/);
     const shown = [];
     const screen = [];
     const runtime = new FlowRuntime((kind, message, extra) => {

@@ -167,9 +167,9 @@ const CODE_TEMPLATES = [
     label: "On-delay timer (TON)",
     short: "On-delay",
     help: "Sends 1 once the input has been on for the time, and 0 as soon as it goes off.",
-    vars: "const unsigned long TIME = 1000; // ms\nbool was = false, on = false;\nunsigned long since = 0;",
-    message: "bool now = {IN};\nif (now && !was) since = millis();\nwas = now;\nif (!now && on) {\n  on = false;\n  {OUT} = 0;\n}",
-    loop: "if (was && !on && millis() - since >= TIME) {\n  on = true;\n  {OUT} = 1;\n}",
+    vars: "bool was = false, on = false;",
+    message: "bool now = {IN};\nif (now && !was) startTimer(\"delay\", 1000); // ms\nif (!now) {\n  stopTimer(\"delay\");\n  if (on) {OUT} = 0;\n  on = false;\n}\nwas = now;",
+    loop: "if (timerDone(\"delay\")) {\n  on = true;\n  {OUT} = 1;\n}",
   },
   {
     key: "offDelay",
@@ -177,9 +177,9 @@ const CODE_TEMPLATES = [
     label: "Off-delay timer (TOF)",
     short: "Off-delay",
     help: "Sends 1 as soon as the input is on, and 0 the time after it went off.",
-    vars: "const unsigned long TIME = 1000; // ms\nbool was = false, on = false;\nunsigned long since = 0;",
-    message: "bool now = {IN};\nif (!now && was) since = millis();\nwas = now;\nif (now && !on) {\n  on = true;\n  {OUT} = 1;\n}",
-    loop: "if (!was && on && millis() - since >= TIME) {\n  on = false;\n  {OUT} = 0;\n}",
+    vars: "bool was = false, on = false;",
+    message: "bool now = {IN};\nif (!now && was) startTimer(\"delay\", 1000); // ms\nif (now) {\n  stopTimer(\"delay\");\n  if (!on) {OUT} = 1;\n  on = true;\n}\nwas = now;",
+    loop: "if (timerDone(\"delay\")) {\n  on = false;\n  {OUT} = 0;\n}",
   },
   {
     key: "pulse",
@@ -187,40 +187,40 @@ const CODE_TEMPLATES = [
     label: "Pulse timer (TP)",
     short: "Pulse",
     help: "Each change of the input from 0 to 1 gives a 1 for the time, then 0. Inputs during the pulse change nothing.",
-    vars: "const unsigned long TIME = 500; // ms\nbool was = false, on = false;\nunsigned long since = 0;",
-    message: "bool now = {IN};\nif (now && !was) {\n  if (!on) {\n    on = true;\n    since = millis();\n    {OUT} = 1;\n  }\n}\nwas = now;",
-    loop: "if (on && millis() - since >= TIME) {\n  on = false;\n  {OUT} = 0;\n}",
+    vars: "bool was = false;",
+    message: "bool now = {IN};\nif (now && !was && !timerOn(\"pulse\")) {\n  {OUT} = 1;\n  startTimer(\"pulse\", 500); // ms\n}\nwas = now;",
+    loop: "if (timerDone(\"pulse\")) {OUT} = 0;",
   },
   // ── Timing ──
   {
     key: "every",
     group: "TIMING",
-    label: "Send every second (millis timer)",
+    label: "Send every second",
     short: "Every 1 s",
-    help: "Counts up once a second from loop(), with millis() instead of delay(), so the board keeps running.",
-    vars: "const unsigned long PERIOD = 1000; // ms\nunsigned long last = 0;\nunsigned long ticks = 0;",
-    loop: "if (millis() - last >= PERIOD) {\n  last = millis();\n  ticks++;\n  {OUT} = ticks;\n}",
+    help: "Counts up once a second from loop(), with every(1000) instead of delay(), so the board keeps running.",
+    vars: "unsigned long ticks = 0;",
+    loop: "if (every(1000)) { // ms\n  ticks++;\n  {OUT} = ticks;\n}",
   },
   {
     key: "jsonEvery",
     group: "TIMING",
     label: "JSON message every second (text, numbers, arrays)",
     short: "JSON every 1 s",
-    help: "Once a second sends one JSON message with text, numbers, true / false, an int array, a text array and the latest value of every connected input. With millis() instead of delay(), so the board keeps running.",
+    help: "Once a second sends one JSON message with text, numbers, true / false, an int array, a text array and the latest value of every connected input. With every(1000) instead of delay(), so the board keeps running.",
     vars:
-      'const unsigned long PERIOD = 1000; // ms between messages\nunsigned long last = 0;\n\nString device = "board1";           // text\nint count = 0;                      // whole number\nfloat level = 21.5;                 // decimal number\nbool active = true;                 // true / false\nint readings[] = {10, 20, 30};      // int array\nString tags[] = {"lab", "floor 1"}; // text array\nJson json;                          // the JSON variable',
+      'String device = "board1";           // text\nint count = 0;                      // whole number\nfloat level = 21.5;                 // decimal number\nbool active = true;                 // true / false\nint readings[] = {10, 20, 30};      // int array\nString tags[] = {"lab", "floor 1"}; // text array\nJson json;                          // the JSON variable',
     loop:
-      'if (millis() - last >= PERIOD) {\n  last = millis();\n  count++;\n  json = Json(); // empty it: add() only adds\n  json.add("device", device);\n  json.add("count", count);\n  json.add("level", level, 1); // 1 decimal place\n  json.add("active", active);\n  json.add("readings", readings);\n  json.add("tags", tags);\n  json{ADDINS}; // the connected inputs\n  {OUT} = json;\n}',
+      'if (every(1000)) { // ms between messages\n  count++;\n  json = Json(); // empty it: add() only adds\n  json.add("device", device);\n  json.add("count", count);\n  json.add("level", level, 1); // 1 decimal place\n  json.add("active", active);\n  json.add("readings", readings);\n  json.add("tags", tags);\n  json{ADDINS}; // the connected inputs\n  {OUT} = json;\n}',
   },
   {
     key: "blink",
     group: "TIMING",
-    label: "Blink / two-state machine (millis)",
+    label: "Blink / two-state machine",
     short: "Blink",
-    help: "Sends 1 and 0 in turn: on for onMs, off for offMs. A starting point for a state machine.",
-    vars: "enum State { OFF, ON };\nState state = OFF;\nunsigned long since = 0;\nunsigned long onMs = 500, offMs = 1500;",
-    loop:
-      "unsigned long t = millis() - since;\nif (state == OFF && t >= offMs) { state = ON; since = millis(); {OUT} = 1; }\nelse if (state == ON && t >= onMs) { state = OFF; since = millis(); {OUT} = 0; }",
+    help: "Sends 1 and 0 in turn: on for half a second, off for one and a half. A starting point for a state machine.",
+    vars: "bool on = false;",
+    setup: "startTimer(\"next\", 1500);",
+    loop: "if (timerDone(\"next\")) {\n  on = !on;\n  {OUT} = on;\n  startTimer(\"next\", on ? 500 : 1500); // ms on : ms off\n}",
   },
   // ── JSON ──
   {
@@ -247,8 +247,7 @@ const CODE_TEMPLATES = [
     label: "MQTT: report all inputs every 10 s",
     short: "MQTT report",
     help: "Every 10 seconds sends one JSON message with the latest value of every connected input. Wire the output to a Radio out (MQTT) node.",
-    vars: "const unsigned long EVERY = 10000; // ms\nunsigned long last = 0;",
-    loop: "if (millis() - last >= EVERY) {\n  last = millis();\n  {OUT} = Json(){ADDINS};\n}",
+    loop: "if (every(10000)) {OUT} = Json(){ADDINS}; // ms",
   },
   {
     key: "mqttCommand",
@@ -260,8 +259,84 @@ const CODE_TEMPLATES = [
       '// value is the MQTT payload: on, off, or {"cmd":"set","level":42}.\nString cmd = jsonHas(value, "cmd") ? jsonText(value, "cmd") : value;\ncmd.trim();\ncmd.toLowerCase();\nif (cmd == "on") {OUT} = 1;\nelse if (cmd == "off") {OUT} = 0;\nelse if (cmd == "set") {OUT} = jsonNumber(value, "level");',
   },
   // ── I2C between chips (through Radio in / Radio out nodes, protocol I2C) ──
+  // (listed: false = not in FUNCTIONS: it is chosen at the part itself, extras.js. A box
+  // of an older flow keeps its code, and the code editor still offers it.)
+  {
+    key: "allOn",
+    listed: false,
+    group: "LOGIC",
+    label: "All of them on",
+    short: "All on",
+    help: "Sends 1 while every one of its inputs is on, else 0 (AND).",
+    vars: "const int inputs = 2;\nString names[8]; // where each value came from\nbool on[8];      // its latest value\nint count = 0;",
+    message:
+      "int at = 0;\nwhile (at < count && names[at] != from) at++;\nif (at < 8) {\n  if (at == count) count++;\n  names[at] = from;\n  on[at] = {IN} != 0;\n  int lit = 0;\n  for (int i = 0; i < count; i++) if (on[i]) lit++;\n  {OUT} = lit >= inputs;\n}",
+  },
+  {
+    key: "anyOn",
+    listed: false,
+    group: "LOGIC",
+    label: "Any one of them on",
+    short: "Any on",
+    help: "Sends 1 while at least one of its inputs is on, else 0 (OR).",
+    vars: "String names[8]; // where each value came from\nbool on[8];      // its latest value\nint count = 0;",
+    message:
+      "int at = 0;\nwhile (at < count && names[at] != from) at++;\nif (at < 8) {\n  if (at == count) count++;\n  names[at] = from;\n  on[at] = {IN} != 0;\n  int lit = 0;\n  for (int i = 0; i < count; i++) if (on[i]) lit++;\n  {OUT} = lit >= 1;\n}",
+  },
+  {
+    key: "blinkOn",
+    listed: false,
+    group: "TIMING",
+    label: "Blink while on",
+    short: "Blink while on",
+    help: "While the input is on it sends 1 and 0 in turn, every half second. Off: 0.",
+    vars: "bool lit = false;",
+    message: "bool now = {IN};\nif (now && !timerOn(\"blink\")) {\n  lit = true;\n  {OUT} = 1;\n  startTimer(\"blink\", 500); // ms\n}\nif (!now) {\n  stopTimer(\"blink\");\n  lit = false;\n  {OUT} = 0;\n}",
+    loop: "if (timerDone(\"blink\")) {\n  lit = !lit;\n  {OUT} = lit;\n  startTimer(\"blink\", 500); // ms\n}",
+  },
+  {
+    key: "stamp",
+    listed: false,
+    group: "FILES",
+    label: "Time and name in front",
+    short: "Time in front",
+    help: "Seconds since start, the name of the box it came from and the value, with commas: 12.5,TEMP,21.5. A spreadsheet opens such lines.",
+    message: '{OUT} = String(millis() / 1000.0, 1) + "," + from + "," + value;',
+  },
+  {
+    key: "invert",
+    listed: false,
+    group: "LOGIC",
+    label: "Turn it round",
+    short: "Turned round",
+    help: "0 becomes 1 and 1 becomes 0. A button to GND gives 0 while it is pressed: after this, pressed = 1.",
+    message: "{OUT} = {IN} == 0;",
+  },
+  {
+    key: "packAll",
+    listed: false,
+    group: "JSON",
+    label: "Several values in one message",
+    short: "All in one message",
+    help: 'Remembers the latest value of every box wired into it and sends them together, each by the name of its box: {"TEMP":"21.5","HUM":"48"}. The other side takes one out by that name. At most 8 values; over I2C at most 120 characters.',
+    vars: "String names[8];  // the box each value came from\nString values[8]; // its latest value\nint count = 0;",
+    message:
+      "int at = 0;\nwhile (at < count && names[at] != from) at++;\nif (at < 8) {\n  if (at == count) count++;\n  names[at] = from;\n  values[at] = value;\n  Json all;\n  for (int i = 0; i < count; i++) all.add(names[i].c_str(), values[i]);\n  {OUT} = all;\n}",
+  },
+  {
+    key: "listValue",
+    listed: false,
+    group: "JSON",
+    label: "One value out of a list with commas",
+    short: "One of a list",
+    help: 'From a text such as "21.50,48.00" it sends only one value: the first, the second … Without that many values nothing is sent.',
+    vars: "const int which = 1; // Which value, 1 = the first",
+    message:
+      "String rest = value;\nint skip = which - 1;\nwhile (skip > 0 && rest.indexOf(',') >= 0) {\n  rest = rest.substring(rest.indexOf(',') + 1);\n  skip--;\n}\nif (skip == 0) {\n  if (rest.indexOf(',') >= 0) rest = rest.substring(0, rest.indexOf(','));\n  rest.trim();\n  {OUT} = rest;\n}",
+  },
   {
     key: "i2cSend",
+    listed: false,
     group: "I2C",
     label: "I2C: send two values to another chip",
     short: "I2C send",
@@ -270,6 +345,7 @@ const CODE_TEMPLATES = [
   },
   {
     key: "i2cParse",
+    listed: false,
     group: "I2C",
     label: "I2C: read a packet from another chip",
     short: "I2C read",
@@ -294,8 +370,8 @@ const CODE_TEMPLATES = [
     label: "Log all inputs every 10 s (JSON lines)",
     short: "SD: log inputs",
     help: 'Every 10 seconds adds one line to /data.jsonl: {"t":seconds, and the latest value of every connected input}. Needs an SD card part.',
-    vars: 'const char* LOG_FILE = "/data.jsonl";\nconst unsigned long EVERY = 10000; // ms\nunsigned long last = 0;',
-    loop: 'if (millis() - last >= EVERY) {\n  last = millis();\n  Json row = Json().add("t", (long)(millis() / 1000)){ADDINS};\n  fileAppend(LOG_FILE, row.text() + "\\n");\n}',
+    vars: 'const char* LOG_FILE = "/data.jsonl";',
+    loop: 'if (every(10000)) { // ms\n  Json row = Json().add("t", (long)(millis() / 1000)){ADDINS};\n  fileAppend(LOG_FILE, row.text() + "\\n");\n}',
   },
   {
     key: "fileLogLimit",
@@ -465,6 +541,40 @@ function codeTemplatePicker(n, after) {
   label.append(select);
   return label;
 }
+// Under a C/C++ node's code: the ready-made functions, and the few words of C++ that the
+// templates and examples use, for whoever has not programmed before.
+const CODE_WORDS = [
+  ["Variable", "A box with a name that keeps a value: int count = 0; makes one, count = 5; puts 5 in it, count++; adds 1. The nodes wired into this one are variables already.", ""],
+  ["Kinds of values", "bool: on or off (true / false). int: a whole number. float: a number with decimals. String: text, written in quotes.", 'bool lampOn = false;\nfloat temp = 21.5;\nString name = "Pump 1";'],
+  ["if … else", "Does something only when it is true. == means “is equal to”, && “and”, || “or”, ! “not”.", 'if (TEMP > 30 && !DOOR) FAN = 1;\nelse FAN = 0;'],
+  ["Sending", "Write the name of a node wired after this one, = and the value. send(x) goes to all of them.", 'LED = 1;\nsend("hello");'],
+  ["When it runs", "“On message” runs each time a value comes in, “setup()” once at the start, and “loop()” all the time, many times a second. So nothing there may wait: use every() or a timer.", "if (every(1000)) send(++count);"],
+  ["Function", "A piece of code with a name, to use again and again. The ready-made ones above are functions; you can write your own in the variables.", "float half(float x) { return x / 2; }"],
+  ["JSON", "Text that holds several values, each with a name: {\"temp\": 21.5, \"on\": true}. One message can so carry everything at once.", 'float t = jsonNumber(value, "temp"); // read\nsend(Json().add("temp", t).add("on", true)); // write'],
+  ["C++", "The language of these lines. Every line ends with ; and { } keep lines together. What follows // is a note for people: the board skips it.", ""],
+];
+function codeGuide() {
+  const row = (name, what, code) => {
+    const p = el("p", "code-word");
+    p.append(el("b", "", name), document.createTextNode(" " + what));
+    if (code) p.append(el("pre", "", code));
+    return p;
+  };
+  const made = el("details", "code-guide");
+  made.append(el("summary", "", "Ready-made functions (nothing to include)"));
+  for (const g of catalog.arduino.functions || []) {
+    made.append(el("p", "code-group", g.title));
+    for (const [name, what] of Object.entries(g.names)) {
+      const p = el("p", "code-word");
+      p.append(el("code", "", name), document.createTextNode(" " + what));
+      made.append(p);
+    }
+  }
+  const words = el("details", "code-guide");
+  words.append(el("summary", "", "New to code? Variable, if, JSON, C++ in a few words"));
+  for (const w of CODE_WORDS) words.append(row(...w));
+  return [made, words];
+}
 // FUNCTIONS in the node library: C/C++ nodes with a template already filled in.
 function functionPalette() {
   const box = $("palette");
@@ -472,6 +582,7 @@ function functionPalette() {
   if (!c) return; // the catalog is not loaded yet (buildPalette runs again then)
   box.append(el("div", "group-label", "FUNCTIONS (C/C++)"));
   for (const t of CODE_TEMPLATES) {
+    if (t.listed === false) continue;
     const b = el("button", "palette-node function-node");
     b.dataset.type = "arduino";
     b.style.cssText = `--color:${c.color};--tint:${c.tint}`;

@@ -26,6 +26,10 @@
       section select { flex: 1; min-width: 0; background: #fff; color: #17362c; border-color: #9dbbaa; }
       section button { background: #fff; color: #17362c; border-color: #9dbbaa; }
       section button:hover { background: #eef7f0; }
+      #autoResults label { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; }
+      #autoResults .all-do { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+      #autoResults .all-list { max-height: 24vh; overflow: auto; margin: 8px 0; padding: 4px 10px; border: 1px solid #c6d3cb; border-radius: 8px; }
+      #autoResults p { margin: 6px 0; }
       #autoResults { max-height: 38vh; overflow: auto; margin: 0 8px 8px; padding: 8px 12px; background: #fff; color: #17362c; border-radius: 10px; }
       .auto-head { display: flex; align-items: center; gap: 10px; position: sticky; top: -8px; background: #fff; padding: 2px 0; }
       .auto-head strong { flex: 1; }
@@ -37,7 +41,35 @@
       .auto-bad b { color: #a3271b; }
       .auto-skip b { color: #7a5200; }
       [hidden] { display: none !important; }
-      main.one { grid-template-columns: 1fr; }
+      /* A project for one board: its half, and an empty one. */
+      .modes { display: inline-flex; border: 1px solid #ffffff55; border-radius: 9px; overflow: hidden; }
+      .modes button { border: 0; border-radius: 0; }
+      .modes small { font-size: 11px; font-weight: 400; opacity: 0.8; }
+      #blankOpen { display: none; }
+      #blank { background: transparent; border: 1px dashed #4d7467; align-items: center; justify-content: center; overflow: auto; }
+      #blank > .ask { display: block; background: transparent; color: #eaf5e3; max-width: 460px; padding: 16px; }
+      #blank h2 { font-size: 19px; margin: 0 0 6px; }
+      #blank p { margin: 0 0 14px; }
+      #blank .small { margin: 14px 0 0; color: #b9d3c4; font-size: 13px; }
+      #blank .say { margin: 8px 0 0; color: #ffe2a8; }
+      #blank .say:empty, #mqttBox .say:empty { display: none; }
+      #blank button { background: #24584a; color: #eaf5e3; border-color: #ffffff55; }
+      #blank .ask > button { display: block; margin-bottom: 14px; text-align: left; }
+      #blank button.main { background: #c3e7aa; color: #122e26; font-weight: 700; }
+      .do { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+      #mqttState { cursor: pointer; }
+      #mqttState.good { color: #c3e7aa; border-color: transparent; background: transparent; }
+      #mqttState.bad { background: #ffe2a8; color: #5a2a00; border-color: #ffe2a8; font-weight: 700; }
+      #mqttBox { margin: 0 8px 8px; padding: 8px 12px; background: #fff6e0; color: #3d2a00; border-radius: 10px; }
+      #mqttBox .auto-head { background: transparent; }
+      #mqttBox p { margin: 4px 0; }
+      #mqttBox .bad, #mqttBox .say { color: #a3271b; font-weight: 600; }
+      #mqttBox .ok { color: #1e7a45; }
+      #mqttBox .do { margin: 8px 0 2px; }
+      #mqttBox button, #mqttBox input { background: #fff; color: #17362c; border: 1px solid #b59a5a; }
+      #mqttBox input { font: inherit; border-radius: 8px; padding: 6px 10px; }
+      section .close { padding: 3px 8px; }
+      main.one section .close { display: none; }
       .id { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; }
       section > div > button { white-space: nowrap; padding: 3px 10px; }
       section > div > select { min-width: 70px; padding: 3px 8px; }
@@ -51,24 +83,38 @@
       #empty { margin: 12vh auto; text-align: center; font-size: 18px; max-width: 560px; }
       #empty button { font-size: 20px; padding: 12px 24px; background: #c3e7aa; color: #122e26; font-weight: 700; }
       iframe { flex: 1; width: 100%; border: 0; }
-      @media (max-width: 800px) { main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
+      /* One board: the whole page is for it, and the question is one line below. */
+      main.one { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
+      #blank h2, #blank .ask > p:not(.say) { display: none; }
+      #blank > .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: none; width: 100%; padding: 8px 10px; }
+      #blank .do { margin: 0; flex: 1; min-width: 300px; }
+      #blank select { flex: 1; min-width: 120px; }
+      #blank .ask > button { margin: 0; }
+      #blank:not(.open) > .ask { display: none; }
+      #blank:not(.open) { border: 0; border-radius: 0; }
+      #blank:not(.open) > #blankOpen { display: block; background: transparent; border: 0; color: #b9d3c4; font-size: 13px; padding: 0; }
+      @media (max-width: 1000px) { main:not(.one) { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
     </style>
   </head>
   <body>
     <header>
       <button id="back" title="Back to the editor with Board A's project">◀ Back to editing</button>
-      <strong>🧪 Test board</strong>
+      <strong id="heading">🧪 Test board</strong>
       <span class="spacer"></span>
       <button id="add" title="Pick the USB port of a board. Microflow sees by itself which program it runs and opens it">🔌 Choose a board</button>
       <button id="second" aria-pressed="false" title="Shows a second board beside this one, or takes it away">＋ Second board</button>
-      <button id="sim" aria-pressed="false" title="Runs on this PC; two boards with MQTT and ESP-NOW between them. No board needed">▶ Simulate</button>
-      <button id="real" aria-pressed="false" title="The boards on this computer's USB: found by themselves, each with its own connection">⚙ Real board</button>
+      <span class="modes" role="group" aria-label="Without or with a board">
+        <button id="sim" aria-pressed="false" title="No hardware: the program runs on this PC; two boards with MQTT and ESP-NOW between them">▶ Simulate <small>no board</small></button><button id="real" aria-pressed="false" title="With hardware: the boards on this computer's USB, found by themselves, each with its own connection">⚙ Real board <small>on USB</small></button>
+      </span>
       <button id="autotest" title="Microflow tries the board by itself: every command, message, input, output and timer, and tells what works">🧪 Auto test</button>
+      <button id="testall" title="With the boards plugged in: uploads one example after the other to them, tests each, and shows one table of results">🧪 Test all</button>
       <button id="mqtt" title="Each board sends a message to the MQTT broker, and Microflow looks whether it comes back; two boards also to each other. No pin moves">📡 MQTT test</button>
-      <button id="flows" aria-pressed="false" title="Shows each board's flow above its panel">⌘ Show flows</button>
+      <button id="mqttState" hidden></button>
+      <button id="flows" aria-pressed="false" title="The program beside its test (above it where there is little room), or only the test. Simulate and Real board each remember their own; drag the line between the two">⌘ Show program</button>
       <button id="again" title="Start the simulation again">↻ Restart</button>
     </header>
     <p id="note" role="status"></p>
+    <div id="mqttBox" role="alert" hidden></div>
     <div id="autoResults" hidden></div>
     <div id="empty" hidden>
       <p>Plug the board into USB, then choose it. Microflow reads which program it runs and opens that project.</p>
@@ -77,11 +123,12 @@
     </div>
     <main>
       <section aria-label="Board A">
-        <div><b id="titleA">Board A</b><span class="id" id="idA"></span><select id="pickA" aria-label="Board A's project"></select><small id="boardA"></small><button id="editA" title="Open this project in the editor">✎ Edit</button></div>
+        <div><b id="titleA">Board A</b><span class="id" id="idA"></span><select id="pickA" aria-label="Board A's project"></select><small id="boardA"></small><button id="editA" title="Open this project in the editor">✎ Edit</button><button id="closeA" class="close" title="Take this board away: only the other one stays">✕</button></div>
       </section>
       <section aria-label="Board B">
-        <div><b id="titleB">Board B</b><span class="id" id="idB"></span><select id="pickB" aria-label="Board B's project"></select><small id="boardB"></small><button id="editB" title="Open this project in the editor">✎ Edit</button></div>
+        <div><b id="titleB">Board B</b><span class="id" id="idB"></span><select id="pickB" aria-label="Board B's project"></select><small id="boardB"></small><button id="editB" title="Open this project in the editor">✎ Edit</button><button id="closeB" class="close" title="Take this board away: only the other one stays">✕</button></div>
       </section>
+      <section id="blank" aria-label="Another program" hidden><button id="blankOpen">＋ Open another program beside it…</button></section>
     </main>
     <script src="api.js"></script>
     <script src="guest.js"></script>
@@ -91,5 +138,8 @@
     <script src="findboard.js"></script>
     <script src="autotest.js"></script>
     <script src="pairpage.js"></script>
+    <script src="testall.js"></script>
+    <script src="mqttcheck.js"></script>
+    <script src="sidebox.js"></script>
   </body>
 </html>

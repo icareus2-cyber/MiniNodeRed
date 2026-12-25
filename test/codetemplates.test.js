@@ -35,7 +35,7 @@ test("JSON every 1 s: a second between messages, arrays, the inputs, and the out
   const ins = [{ id: "i", name: "TEMP", label: "Temp" }];
   const { CODE_TEMPLATES, fillCodeTemplate } = load(ins, [{ id: "d", name: "LOG", label: "Log" }]);
   const c = fillCodeTemplate(CODE_TEMPLATES.find((t) => t.key === "jsonEvery"), { id: "c" });
-  assert.match(c.vars, /PERIOD = 1000;/);
+  assert.match(c.loop, /^if \(every\(1000\)\)/);
   assert.match(c.loop, /json\.add\("readings", readings\);/);
   assert.match(c.loop, /json\.add\("TEMP", TEMP\);/);
   assert.match(c.loop, /LOG = json;/);
@@ -66,7 +66,7 @@ test("a fresh C/C++ page has a JSON variable and a 1 s timer in loop(), all comm
     assert.match(vars, /^Json json;/);
     for (const line of loop.split("\n")) assert.match(line, /^\s*(\/\/|\/\*.*\*\/$)/, "nothing runs by itself");
     const code = loop.replace(/^ *\/\/ ?/gm, ""); // the // removed, as the user does
-    assert.match(code, /millis\(\) - last >= 1000/);
+    assert.match(code, /if \(every\(1000\)\)/);
     assert.match(code, /int readings\[\][\s\S]*json = Json\(\);[\s\S]*json\.add\("readings", readings\);/);
     assert.ok(code.includes(sent), sent);
     if (ins.length) assert.ok(code.includes('json.add("TEMP", TEMP);'));

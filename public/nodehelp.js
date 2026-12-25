@@ -810,7 +810,7 @@ function helpWindow(type, example) {
 }
 // The button at the bottom of Node properties (app.js showNode).
 function helpButton(n) {
-  const b = el("button", "full help-button", `❓ Help example: ${catalog[n.type]?.label || n.type}`);
+  const b = el("button", "full help-button", `❓ Help example: ${nodeLook(n)?.label || n.type}`);
   b.title =
     "Show a small example flow for this node, with how to try it (your flow is kept and comes back)";
   b.onclick = () => openHelp(n.type);

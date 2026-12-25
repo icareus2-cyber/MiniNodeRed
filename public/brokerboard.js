@@ -379,7 +379,7 @@ function brokerChooser(reason, lan, devices = []) {
     presets.push([
       "pc",
       "This PC",
-      `${lan}: needs an MQTT broker (e.g. Mosquitto) running on this PC.`,
+      `${lan}, the PC that runs Microflow: private and without internet, for boards on the same network. One click below starts it.`,
       lan,
       1883,
       "mqtt://127.0.0.1:1883", // the editor reaches a broker on this PC locally
@@ -410,11 +410,25 @@ function brokerChooser(reason, lan, devices = []) {
   );
   const status = el("p", "muted", "");
   const state = { ok: null, host: "" };
+  const startPc = Object.assign(el("button", "", "▶ Start the MQTT broker on this PC"), { type: "button", hidden: true });
+  startPc.title = "Microflow has a broker of its own. It starts again with Microflow; Windows may ask once whether Node.js may use the network: allow it on private networks";
+  startPc.onclick = async () => {
+    startPc.disabled = true;
+    try {
+      await api("broker/pc", { on: true });
+      await check();
+    } catch (e) {
+      status.className = "bad";
+      status.textContent = "✗ " + (e.detail || e.message);
+    }
+    startPc.disabled = false;
+  };
   let token = 0;
   async function check() {
     const h = host.value.trim(),
       p = Number(port.value) || 1883;
     state.host = h;
+    startPc.hidden = true;
     const mine = ++token;
     if (!h) {
       state.ok = false;
@@ -427,11 +441,13 @@ function brokerChooser(reason, lan, devices = []) {
     status.className = "muted";
     status.textContent = `Checking ${h}:${p}…`;
     try {
-      const r = await api("broker/probe", { host: h, port: p });
+      // A real message through it, not only whether something listens there.
+      const r = await api("broker/ready", { host: h, port: p, username: $("username").value, password: $("mqttPassword").value });
       if (mine !== token) return;
       state.ok = r.ok;
       status.className = r.ok ? "port-free" : "bad";
       status.textContent = (r.ok ? "✓ " : "✗ ") + r.message;
+      startPc.hidden = r.ok || h !== lan || p !== 1883;
     } catch (e) {
       if (mine !== token) return;
       state.ok = false;
@@ -484,6 +500,7 @@ function brokerChooser(reason, lan, devices = []) {
     fields,
     label("This editor uses (Broker URL, for tests and Devices)", url),
     status,
+    startPc,
   );
   check();
   // Saves the fields to the Device panel (called when uploading).
@@ -492,6 +509,8 @@ function brokerChooser(reason, lan, devices = []) {
     $("mqttPort").value = Number(port.value) || 1883;
     if (url.value.trim()) $("brokerUrl").value = url.value.trim();
     saveSettings();
+    // A side of the Test board: the other board uses the same broker.
+    if (PANE) window.parent.netShare?.({ host: $("host").value, mqttPort: $("mqttPort").value, brokerUrl: $("brokerUrl").value }, PANE);
   };
-  return { box, state, commit, host: () => host.value.trim() };
+  return { box, state, commit, check, host: () => host.value.trim() };
 }
