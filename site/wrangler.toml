@@ -1,5 +1,5 @@
 # Cloudflare Worker in front of the MiniNodeRed server (which runs on this PC and
-# reaches Cloudflare through the "microflow" tunnel). Publish: npx wrangler deploy (needs Node 22+)
+# reaches Cloudflare through the "microflow2" tunnel). Publish: npx wrangler deploy (needs Node 22+)
 name = "microflow-site"
 main = "worker.js"
 compatibility_date = "2026-11-01"

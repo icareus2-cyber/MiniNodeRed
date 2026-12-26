@@ -21,7 +21,7 @@ powershell -NoProfile -Command "if (Get-CimInstance Win32_Process -Filter \"Name
 if "%TUNNEL_ON%"=="1" echo The tunnel to https://micrologiclink.com is running already.
 if "%TUNNEL_ON%"=="0" if exist "%CLOUDFLARED%" if exist "%TUNNEL_CONFIG%" (
   echo Starting tunnel to https://micrologiclink.com ...
-  start "MiniNodeRed tunnel" /min "%CLOUDFLARED%" tunnel --config "%TUNNEL_CONFIG%" run microflow
+  start "MiniNodeRed tunnel" /min "%CLOUDFLARED%" tunnel --config "%TUNNEL_CONFIG%" run microflow2
 )
 set RESTARTS=0
 :run
