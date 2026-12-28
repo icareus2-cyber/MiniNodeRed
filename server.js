@@ -47,8 +47,6 @@ const { diagnoseRemote } = require("./lib/diagnose");
 const { LocalSerialMonitor } = require("./lib/serial");
 const png = require("./lib/png");
 const { BuildProgress, noise } = require("./lib/progress");
-const amebafw = require("./lib/amebafw");
-const picofw = require("./lib/picofw");
 const linuxDeploy = require("./lib/linuxdeploy");
 const remoteInstaller = require("./lib/remoteinstaller");
 const mfManager = require("./lib/mfmanager");
@@ -206,6 +204,7 @@ app.get("/api/catalog", (req, res) =>
     boards: publicBoards(),
     limits: LIMITS,
     reserved: [...RESERVED], // names a node's variable name may not take
+    ownLed: true, // With Simulate drives the board's plain onboard LED too (lib/flow.js ownLed)
   }),
 );
 // ── Serial monitor ──────────────────────────────────────────────
@@ -1487,16 +1486,6 @@ async function uploadPreflight(port, boardId) {
       esptool: chipcheck.findEsptool(await arduinoDataDir()),
     });
   } catch (e) {
-    // A Pico held in BOOTSEL mode (or a new one) is a USB drive, not a serial port:
-    // the upload copies the firmware onto that drive (RPI-RP2 / RP2350).
-    if (board?.family === "rp2040" && / is not connected/.test(e.message)) {
-      emit(
-        "build",
-        `⚠ ${port} is not connected. If the Pico is in BOOTSEL mode (a USB drive named RPI-RP2 or RP2350), the upload copies the firmware onto it.
-`,
-      );
-      return { chip: null, notes: [] };
-    }
     throw Object.assign(e, { stage: "board" }); // the upload window explains it
   }
   if (r.chip)
@@ -1752,9 +1741,7 @@ async function compile(flow, rawSettings, progress, guest = false, check = false
     };
   }
 }
-// Board packages Microflow installs itself on first use: Realtek's core for the BW16
-// (RTL8720DN) and Earle Philhower's core for the Raspberry Pi Pico boards. The ESP8266 /
-// ESP32 cores are installed with Arduino IDE / CLI as before.
+// Board packages Microflow installs itself on first use, when Arduino IDE / CLI has not.
 const EXTRA_CORES = [
   {
     core: "esp32:esp32",
@@ -1765,16 +1752,6 @@ const EXTRA_CORES = [
     core: "esp8266:esp8266",
     url: "https://arduino.esp8266.com/stable/package_esp8266com_index.json",
     note: "the ESP8266 Arduino core (first time only: about 150 MB, a few minutes)",
-  },
-  {
-    core: amebafw.CORE,
-    url: amebafw.INDEX_URL,
-    note: "Realtek's Arduino core for the BW16 (first time only: about 110 MB from GitHub, a few minutes)",
-  },
-  {
-    core: picofw.CORE,
-    url: picofw.INDEX_URL,
-    note: "the Raspberry Pi Pico Arduino core (first time only: about 300 MB from GitHub, several minutes)",
   },
 ];
 async function ensureCore(fqbn) {
@@ -1831,15 +1808,6 @@ async function compileSketch(folder, name, fw, progress) {
     if (e.stage === "stopped") dropFresh(path.join(root, "cache"));
     throw e;
   });
-  // Realtek boards: the image stays in the build folder as km0_km4_image2.bin; a copy
-  // under the sketch's name is what Arduino CLI's upload looks for.
-  if (boards[fw.board || folder]?.family === "ameba") {
-    fs.mkdirSync(path.join(root, "out"), { recursive: true });
-    fs.copyFileSync(
-      path.join(root, "cache", amebafw.IMAGE),
-      path.join(root, "out", name + ".ino.bin"),
-    );
-  }
   return {
     dir,
     root,
@@ -2083,17 +2051,6 @@ function guestCompileAllowed(req) {
 // The firmware image to flash at address 0: ESP32 cores write a merged image
 // (bootloader + partitions + app); an ESP8266 .bin already starts at 0.
 function firmwareImage(fw, since) {
-  if (boards[fw.board]?.family === "ameba") return null; // Realtek's own tool
-  // Raspberry Pi Pico: a UF2 file, copied onto the board's USB drive (BOOTSEL).
-  if (boards[fw.board]?.family === "rp2040") {
-    const uf2 = fw.bin.replace(/\.bin$/, ".uf2");
-    if (!fs.existsSync(uf2) || fs.statSync(uf2).mtimeMs < since) return null;
-    return {
-      name: `microflow-${fw.board}-${fw.build}.uf2`,
-      format: "uf2",
-      base64: fs.readFileSync(uf2).toString("base64"),
-    };
-  }
   const merged = fw.bin.replace(/\.bin$/, ".merged.bin");
   const file = [merged, fw.bin].find(
     (f) => fs.existsSync(f) && fs.statSync(f).mtimeMs >= since,
@@ -2296,10 +2253,6 @@ app.post(
     }
     if (!["usb", "mqtt", "lan"].includes(method))
       throw Error("Unknown upload method.");
-    if (method !== "usb" && ["ameba", "rp2040"].includes(boards[settings.board]?.family))
-      throw Error(
-        `Remote update is not available on ${boards[settings.board].label}: upload over USB.`,
-      );
     let port = String(settings.serialPort || "");
     if (method === "usb" && !/^(COM\d+|\/dev\/[a-zA-Z0-9._/-]+)$/.test(port))
       throw Error("Enter a serial port such as COM3 or /dev/ttyUSB0.");

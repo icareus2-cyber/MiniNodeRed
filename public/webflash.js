@@ -3,7 +3,7 @@
 // with Espressif's esptool-js (public/vendor/esptool-js-0.6.1.js, Apache-2.0). So a
 // visitor (guest or logged in) uploads to the board on their own desk, not the
 // server's. Needs Chrome or Edge on https or localhost. ESP8266 and ESP32 boards;
-// Realtek (BW16) boards use Realtek's own tool. After flashing, the console opens on
+// others are refused. After flashing, the console opens on
 // the same port, so the board's first messages show.
 const ESPTOOL_URL = "./vendor/esptool-js-0.6.1.js";
 const FLASH_BAUDS = [460800, 115200]; // fast first; slower if the USB bridge fails
@@ -216,7 +216,7 @@ async function webFlash(port, firmware, { board, onProgress, onLine, onStage, ps
                 ? `The chip did not answer (${e.message}): it did not go into upload mode. ${boards.find((x) => x.id === board).uploadHelp}`
                 : `The chip did not answer (${e.message}): it did not go into upload mode. Put it there by hand: hold the BOOT button (PRG on Heltec, FLASH on NodeMCU), press and release RESET (EN or RST), release BOOT, then upload again. Still nothing: try another USB cable (some only charge) or USB socket, and check the port is the board's (unplugging it makes the port disappear).`,
           ),
-          { final: busy || baudrate === FLASH_BAUDS.at(-1) },
+          { final: busy || baudrate === FLASH_BAUDS.at(-1), silent: true, busy },
         );
       }
       onStage?.("Checking the module…");
@@ -271,9 +271,27 @@ async function webFlash(port, firmware, { board, onProgress, onLine, onStage, ps
       await releasePort(transport, port);
     }
   }
-  throw Error(
-    `Upload failed: ${lastError?.message || "unknown error"}. Try another USB cable or port, and close other programs using the port.`,
+  throw Object.assign(
+    Error(`Upload failed: ${lastError?.message || "unknown error"}. Try another USB cable or port, and close other programs using the port.`),
+    { silent: true, half: true },
   );
+}
+// A board that does not answer needs a hand: a reset, or its cable out and in. That is
+// asked (uploadport.js askAwake), and the upload goes on with the program it has already.
+// Gives { chip, baudrate, port }: the port may be a new one after the cable.
+async function webFlashAwake(port, firmware, options, ask) {
+  let half = false; // an earlier try broke off while writing
+  for (;;)
+    try {
+      return { ...(await webFlash(port, firmware, options)), port };
+    } catch (e) {
+      if (!e.silent || !ask) throw e;
+      half = e.half = !!(half || e.half);
+      options.onLine?.(e.message);
+      options.onStage?.("The board does not answer: waiting for you…");
+      port = await ask(port, e);
+      options.job?.set("before");
+    }
 }
 
 // Compile on the server, then flash the board on this computer's USB. The port is
@@ -284,7 +302,7 @@ async function uploadInBrowser({ flow, settings, stage, progress, job = null }) 
   const board = settings.board;
   if (!flashChipName(board))
     throw Error(
-      "This board is flashed with its maker's own tool (Realtek): use ✓ Compile, download the firmware and flash it with Realtek's image tool.",
+      "The browser cannot write this board: only ESP8266 and ESP32 boards.",
     );
   // The console was open: it opens again after the upload. Else the port is only
   // watched until the board says its address, then let go (watchStart).
@@ -292,7 +310,8 @@ async function uploadInBrowser({ flow, settings, stage, progress, job = null }) 
   const consoleWasOpen = !!browserSerial.port;
   const chipId = currentChipId();
   if (!webFlashSupported()) await pickFlashPort(); // says what is missing
-  const port = await askUploadPort(chipId, job); // every time anew (uploadport.js)
+  const alone = !!uploadPortGiven; // 🧪 Test all: nobody is there to help the board
+  let port = await askUploadPort(chipId, job); // every time anew (uploadport.js)
   // The chip's pane shows its COM port from now on (testwindow.js).
   if (typeof testRememberPort === "function") {
     testRememberPort(chipId, port);
@@ -330,14 +349,15 @@ async function uploadInBrowser({ flow, settings, stage, progress, job = null }) 
       note(`Serial monitor closed (${monitor.path || "its port"}): the upload needs the port.`);
     }
     note(`Browser upload: build ${r.build} (${Math.round(r.firmware.base64.length * 0.75 / 1024)} KB) to the board on USB`);
-    const done = await webFlash(port, r.firmware, {
+    const done = await webFlashAwake(port, r.firmware, {
       board,
       onProgress: progress,
       onLine: note,
       onStage: (t) => (stage?.(t), note(t)),
       psram: r.resources?.psram,
       job,
-    });
+    }, alone ? null : (p, e) => askAwake(p, e, job));
+    port = done.port;
     // The number noted for this Device ID is this port's from now on (none: not known).
     if (settings.deviceId && !port.comFound && typeof setComNote === "function") setComNote(settings.deviceId, port.comName || "");
     note(`Browser upload done: ${done.chip} at ${done.baudrate} baud. The board restarts.`);
@@ -470,8 +490,6 @@ function uploadTopBar(show = (p) => buildBar(p), now = () => Date.now(), every =
 // (.ota-progress), result = where the outcome shows. For guests and logged-in users.
 async function browserUploadInto({ go, progress, result, compact = false, details = null }) {
   if (typeof pwaUploadGuard === "function") pwaUploadGuard(); // phonecontrol.js: phone control set up first
-  if (boards.find((b) => b.id === settings().board)?.family === "rp2040")
-    return picoUploadInto({ go, progress, result });
   showConsole("upload"); // the console follows the upload
   const text = go.textContent;
   // The bar at the top of the page (app.js buildBar) follows the server's compile; the
@@ -562,103 +580,3 @@ async function browserUploadInto({ go, progress, result, compact = false, detail
   }
 }
 
-// ── Raspberry Pi Pico (UF2) ──
-// A Pico is flashed by copying a .uf2 file onto the USB drive it shows in BOOTSEL mode
-// (RPI-RP2 on a Pico, RP2350 on a Pico 2). Opening its serial port at 1200 baud and
-// closing it restarts a Pico running Arduino firmware into that mode, so the steps
-// are: compile, ① restart into the drive, ② save the file onto the drive. Each step
-// is its own click (the browser allows its port list and save dialog only then).
-
-// Restarts the Pico on a port into its USB drive (the 1200-baud "touch").
-async function picoTouch() {
-  let port;
-  if (browserSerial.port) {
-    port = browserSerial.port;
-    await browserSerial.disconnect();
-  } else port = await navigator.serial.requestPort();
-  await port.open({ baudRate: 1200 });
-  await port.setSignals?.({ dataTerminalReady: false }).catch(() => {});
-  await port.close();
-}
-
-// Saves the UF2 onto the Pico's drive (Chrome / Edge save dialog), else downloads it.
-async function picoSave(firmware) {
-  const data = Uint8Array.from(atob(firmware.base64), (c) => c.charCodeAt(0));
-  if (!window.showSaveFilePicker) {
-    saveFirmware(firmware); // guest.js: a normal download
-    return "downloaded";
-  }
-  const handle = await window.showSaveFilePicker({
-    suggestedName: firmware.name,
-    types: [{ description: "Pico firmware (UF2)", accept: { "application/octet-stream": [".uf2"] } }],
-  });
-  const out = await handle.createWritable();
-  await out.write(data);
-  // The Pico flashes as the blocks arrive and restarts after the last one, so the
-  // drive can vanish before the browser finishes: an error here is expected.
-  await out.close().catch(() => {});
-  return "saved";
-}
-
-async function picoUploadInto({ go, progress, result }) {
-  showConsole("upload");
-  const text = go.textContent;
-  go.disabled = true;
-  $("upload").disabled = true;
-  progress.hidden = true;
-  result.replaceChildren();
-  let r;
-  try {
-    go.textContent = "Compiling on the server…";
-    r = await api("compile", { flow: structuredClone(chipFlow()), settings: settings(), download: true });
-    if (!r.firmware) throw Error("The server returned no firmware file to upload.");
-  } catch (e) {
-    result.replaceChildren(el("p", "result-head fail", "✗ " + e.message));
-    throw e;
-  } finally {
-    go.disabled = false;
-    $("upload").disabled = false;
-    go.textContent = text;
-  }
-  const touch = el("button", "", "① Restart the Pico as a USB drive");
-  touch.title = "Pick the Pico's port (e.g. COM5) in the browser's list: it restarts as a drive named RPI-RP2 (Pico) or RP2350 (Pico 2).";
-  touch.disabled = !webFlashSupported();
-  touch.onclick = attempt(async () => {
-    await picoTouch();
-    toast("The Pico restarts as a USB drive (RPI-RP2 or RP2350). Now click ② and choose that drive.");
-  });
-  const save = el("button", "primary", "② Save the firmware onto the Pico drive");
-  const done = el("div");
-  save.onclick = attempt(async () => {
-    const how = await picoSave(r.firmware);
-    lastUploadedBuild = r.build;
-    markUploaded();
-    done.replaceChildren(
-      el(
-        "p",
-        "result-head pass",
-        how === "saved"
-          ? `✓ Build ${r.build} copied onto the Pico. It restarts with the new program: click Connect serial (Web Serial) to see its messages.`
-          : `Build ${r.build} downloaded (${r.firmware.name}): drag it onto the RPI-RP2 / RP2350 drive. The Pico restarts with the new program.`,
-      ),
-    );
-  });
-  const steps = el("div", "step-row");
-  steps.append(touch, save);
-  result.replaceChildren(
-    el("p", "result-head pass", `✓ Build ${r.build} compiled. Copy it onto the Pico:`),
-    sizeReport(r.size),
-    el(
-      "p",
-      "",
-      "① puts the Pico into its USB-drive mode (it must be running a Microflow or Arduino program). A new Pico, or one that does not react: hold BOOTSEL while plugging in the USB cable instead.",
-    ),
-    el(
-      "p",
-      "",
-      "② opens a save window: choose the drive named RPI-RP2 (Pico) or RP2350 (Pico 2) and click Save. If the browser then reports an error, that is normal: the Pico restarted as soon as the file arrived.",
-    ),
-    steps,
-    done,
-  );
-}

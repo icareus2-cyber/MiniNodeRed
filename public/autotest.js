@@ -136,6 +136,9 @@ function autoTests(sides, { model, simulated = true } = {}) {
           name: `${on(k)}analog input “${i.label}” (GPIO ${i.pin})`,
           moves: true,
           steps: [
+            // (another value first: a knob that sends only a new one may stand at 900 already)
+            { board: k, do: "set", node: i.id, value: 100 },
+            { do: "wait", ms: Math.min(AUTO_MAX_MS, (Number(autoNode(doc, i.id)?.config?.interval) || 1000) + 300) },
             { board: k, do: "set", node: i.id, value: 900 },
             { board: k, do: "expect", node: i.id, ms: Math.min(AUTO_MAX_MS, 2 * (Number(autoNode(doc, i.id)?.config?.interval) || 1000) + 2000) },
           ],

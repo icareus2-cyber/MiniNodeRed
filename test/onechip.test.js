@@ -15,7 +15,7 @@ const twoChip = fs
   .filter((e) => e.flow?.chips?.length > 1);
 
 test("every two-chip example splits into one complete project per chip", () => {
-  assert.equal(twoChip.length, 10);
+  assert.equal(twoChip.length, 11);
   for (const { f, flow } of twoChip) {
     const all = validate(structuredClone(flow));
     const parts = splitChips(all);
@@ -59,10 +59,10 @@ test("the editor has no chip bar, split screens or link table", () => {
     assert.ok(!fs.existsSync(path.join(__dirname, "../public", f)), f);
   }
   assert.doesNotMatch(read("app.js"), /flow\.chips\b|addChip|showChip/);
-  // splash.js right after its own markup; then onechip.js first (it says which window this
+  // panelook.js in the head (a test window's look), splash.js right after its own markup; then onechip.js first (it says which window this
   // is), pair.js last (it wraps the buttons).
   const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(scripts.slice(0, 2), ["splash.js", "onechip.js"]);
+  assert.deepEqual(scripts.slice(0, 3), ["panelook.js", "splash.js", "onechip.js"]);
   assert.deepEqual(scripts.slice(-2), ["pair.js", "testdock.js"]);
 });
 

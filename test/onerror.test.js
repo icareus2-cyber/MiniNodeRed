@@ -85,9 +85,6 @@ test("problems of the board: watched only where the flow and the board have them
   assert.doesNotMatch(source({ message: "send(1);" }, {}), /mfSystem/);
   assert.doesNotMatch(source({ message: 'error("x");' }, {}), /mfSystem/); // no onError()
   assert.match(source(handler, withMqtt, { board: "esp8266" }), /getResetInfoPtr/);
-  const pico = source(handler, withMqtt, { board: "picow" });
-  assert.doesNotMatch(pico, /RestartedAfterCrash|esp_reset_reason/);
-  assert.match(pico, /LowMemory/);
 });
 test("in the simulation: MqttLost once, and again after the broker was back", async () => {
   const got = [];

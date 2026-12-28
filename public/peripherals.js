@@ -49,11 +49,16 @@ function layoutDesign() {
   $("progPane").classList.toggle("bare", bare && !floated);
   peri.pane.style.flex = floated ? "" : `${ratio} 1 0`;
   $("progPane").style.flex = floated ? "1 1 0" : `${1 - ratio} 1 0`;
+  // The boxes that came by themselves (a web page …) are to be seen without dragging the
+  // bar: wide enough for them, up to 60 %, until the bar has been dragged.
+  const right = Math.max(0, ...flow.nodes.filter(onTab).map((n) => n.x + nodeArea(n).w + 40));
+  $("progPane").style.minWidth = bare && !floated && !design.dragged && right ? `min(${Math.round(right)}px, 60%)` : "";
 }
 // ── The vertical bar ──
 (() => {
   const grip = $("designGrip");
   const setRatio = (r) => {
+    if (noProgram()) design.dragged = true;
     design[noProgram() ? "start" : "ratio"] = Math.max(0.15, Math.min(0.85, r));
     layoutDesign();
   };
@@ -75,6 +80,8 @@ function layoutDesign() {
   };
   grip.ondblclick = () => {
     setRatio(noProgram() ? 0.8 : 0.4);
+    design.dragged = false;
+    layoutDesign();
     saveDesign();
     renderPeripherals();
   };
@@ -235,18 +242,16 @@ function pinTakers(gpio, exceptPart) {
 }
 // ── I2C pin pairs: [SDA, SCL] often used on each chip (the board's own bus first) ──
 // ESP32 chips route I2C to almost any pin, so these are the usual wirings of boards
-// and modules; the RP2040's I2C has fixed pin groups (Wire: SDA 0/4/8/12/16/20).
+// and modules.
 const I2C_PAIRS = {
   esp32: [[21, 22], [4, 15], [5, 4], [32, 33], [25, 26], [13, 14], [16, 17], [18, 19]],
   esp32s3: [[8, 9], [1, 2], [4, 5], [17, 18], [41, 42], [47, 21], [38, 39]],
   esp32c3: [[8, 9], [4, 5], [6, 7], [0, 1], [2, 3]],
   esp32c6: [[20, 19], [23, 22], [6, 7], [4, 5]],
-  esp32p4: [[7, 8], [9, 10]],
   esp8266: [[4, 5], [0, 2], [12, 14], [13, 14]],
-  rp2040: [[4, 5], [0, 1], [8, 9], [12, 13], [16, 17], [20, 21]],
 };
 function i2cChip(board) {
-  const m = /:(esp32s3|esp32c3|esp32c6|esp32p4)\b/.exec(board.fqbn || "");
+  const m = /:(esp32s3|esp32c3|esp32c6)\b/.exec(board.fqbn || "");
   return m ? m[1] : board.family;
 }
 // The pairs this board can use: its own bus (also when that is the built-in screen's,
@@ -356,7 +361,7 @@ function partPinClash(p, x) {
 const pinCatch = (board, g) =>
   (!board.notes?.[g] ? 0 : /\bSD\b/.test(board.notes[g]) ? 3 : 9) +
   (board.strapping?.[g] ? 7 : 0) +
-  (g === board.i2c?.sda || g === board.i2c?.scl ? 5 : 0) +
+  (g === board.i2c?.sda || g === board.i2c?.scl ? 8 : 0) + // (the last to go: a display or sensor will want them)
   (Object.values(board.sd || {}).includes(g) ? 4 : 0); // the card slot's
 // Pins taken on this chip, by parts and by nodes (but: not by this one).
 const pinsTaken = (but = null) => new Set([...chipParts().flatMap(partPins), ...chipFlow().nodes.filter((n) => n !== but).flatMap(nodePins), ...(linkOnBoard() ? linkPins() : [])].map((x) => x.pin));
@@ -402,7 +407,7 @@ function addPart(type, want = null, quiet = false) {
   const short = [];
   for (const d of def.pins) {
     const wanted = want?.pins?.[d.key];
-    if (d.optional) {
+    if (d.optional && !d.choose) {
       pins[d.key] = wanted ?? d.default;
       continue;
     }
@@ -412,7 +417,10 @@ function addPart(type, want = null, quiet = false) {
     }
     // I2C parts join the board's bus; the others take a free pin that suits them
     // (the one wanted first).
-    let pin = d.shared === "i2c" && board?.i2c?.[d.key] !== undefined ? board.i2c[d.key] : null;
+    const same = d.shared === "tft" && chipParts().find((q) => q.type === type); // displays share SCK and MOSI
+    // (the usual I2C pins, unless a part that is not on the bus has one of them)
+    const bus = d.shared === "i2c" && board?.i2c && !chipParts().some((q) => partPins(q).some((x) => x.shared !== "i2c" && (x.pin === board.i2c.sda || x.pin === board.i2c.scl)));
+    let pin = same ? same.pins[d.key] : bus && board.i2c[d.key] !== undefined ? board.i2c[d.key] : null;
     if (
       pin === null &&
       Number.isInteger(wanted) &&
@@ -431,7 +439,7 @@ function addPart(type, want = null, quiet = false) {
       if (board && !fits.length) short.push(d.label);
     }
     pins[d.key] = pin;
-    if (!d.shared && partWhen(config, d.when, def.fields)) taken.add(pin);
+    if (d.shared !== "i2c" && partWhen(config, d.when, def.fields)) taken.add(pin);
   }
   const base = want?.name || def.label.split(/ \(| \/ |, /)[0];
   const names = new Set(chipParts().map((q) => q.name));
@@ -451,6 +459,7 @@ function addPart(type, want = null, quiet = false) {
   changed();
   autoBoxes(); // its box in the program
   showPart(); // with the list of what can be added to it (extras.js)
+  $("properties").querySelector(".every-row input")?.select(); // how often? asked at once
   if (short.length)
     toast(`${name}: no free pin that suits ${short.join(", ")} on this board. Choose one in Properties.`);
 }
@@ -474,6 +483,8 @@ function deletePart(id) {
   // Its boxes in the program go with it.
   const boxes = new Set(chipFlow().nodes.filter((n) => isPinNode(n) && pinNodeSignal(n)?.part?.id === id).map((n) => n.id));
   for (const n of flow.nodes) if (n.extra && boxes.has(n.extra)) boxes.add(n.id); // what was added to it
+  const asked = boxes.size;
+  alsoGone(flow.nodes, flow.edges, boxes, staysAlone); // what is left without a value (nextstep.js)
   const hubs = flow.edges.filter((e) => boxes.has(e.from) || boxes.has(e.to)).map((e) => flow.nodes.find((n) => n.id === (boxes.has(e.from) ? e.to : e.from)));
   flow.nodes = flow.nodes.filter((n) => !boxes.has(n.id));
   flow.edges = flow.edges.filter((e) => !boxes.has(e.from) && !boxes.has(e.to));
@@ -484,7 +495,7 @@ function deletePart(id) {
   changed();
   render();
   panel(false);
-  toast(`${p.name} removed from the board${boxes.size ? ", and its box from the program" : ""}. Undo brings it back.`);
+  toast(`${p.name} removed from the board${boxes.size ? ", and its box from the program" : ""}${goneWords(boxes.size - asked)}. Undo brings it back.`);
 }
 function selectPart(id) {
   selectedPart = id;
@@ -536,6 +547,7 @@ function pinNodeSummary(n) {
     return Number.isInteger(n.config.pin) && n.config.pin >= 0
       ? `${shortPin(board, n.config.pin, "in")} · no signal`
       : "choose a pin";
+  if (isPolled(n)) return `${shortPin(board, x.sig.gpio, "in")} · ${n.config.kind === "potentiometer" && n.config.send === "change" ? "when it changes" : `every ${everyText(n.config.interval)}`}${n.config.kind === "potentiometer" ? ` · 0–${2 ** readBits(n) - 1}` : ""}`;
   return `${shortPin(board, x.sig.gpio, pinDir(n) === "in" ? "in" : "out")} · ${x.sig.label} ${sigUnit(n, x.sig)}`;
 }
 // What is wrong with a pin node, or "" (as lib/parts.js pinNodeProblem()).
@@ -546,7 +558,8 @@ function pinNodeIssue(n) {
   const x = pinNodeSignal(n);
   if (!x)
     return `${n.name}: GPIO ${n.config.pin} has no ${dir} signal "${n.config.signal || "?"}": wire a part to it in Peripheral devices, or choose another pin.`;
-  const twin = pinNodeUsers(x.part, x.sig.key, pinDir(n)).find((m) => m.id !== n.id);
+  // (A display takes several boxes: each writes its own line.)
+  const twin = isDisplayPart(x.part) ? null : pinNodeUsers(x.part, x.sig.key, pinDir(n)).find((m) => m.id !== n.id);
   if (twin)
     return pinDir(n) === "in"
       ? `${n.name} and ${twin.name} both read the ${x.sig.label} of GPIO ${x.sig.gpio}: one Input pin node per signal. Keep one and wire its output to every node that needs it.`
@@ -564,7 +577,93 @@ function setPinSignal(n, x) {
   n.config.kind = x.part.type;
   n.config.part = x.part.id; // which part, when several share the pin (one I2C bus)
   if (n.type === "pin-in" && kindChanged) n.config.interval = READ_EVERY[x.part.type] || 1000;
+  if (n.type === "pin-in" && kindChanged && x.part.type === "potentiometer") n.config.send = "change"; // not the same number again and again
   if (followName) setName(n, autoName(n));
+}
+// ── How often a knob or a sensor sends its value ──
+// Such a part has no value “of its own accord”: the program reads it every so often, and
+// that is how often a message goes out. So the time is asked where the part is added, not in
+// a box behind it that drops what was read too often.
+const isPolled = (n) => n.type === "pin-in" && !!pinNodeSignal(n) && partWhen(n.config, catalog["pin-in"].fields.find((f) => f.key === "interval").when, catalog["pin-in"].fields);
+const everyText = (ms) => (ms % 60000 === 0 ? `${ms / 60000} min` : `${ms / 1000} s`);
+// A knob, how finely it is read: with 8 bits it gives 0 to 255, just what a lamp's brightness
+// takes; no box behind it that changes the range.
+const readBits = (n) => Number(n.config.bits) || (periBoard()?.family === "esp8266" ? 10 : 12);
+function rangeLabel(n, done) {
+  const label = periEl("label", "", "Read it as");
+  const pick = periEl("select");
+  pick.setAttribute("aria-label", "Range of the reading");
+  const now = readBits(n);
+  for (const [bits, text] of [[8, "0 to 255"], [10, "0 to 1023"], [12, "0 to 4095"]]) pick.append(new Option(text, bits));
+  pick.value = now;
+  pick.onchange = () => {
+    const old = 2 ** readBits(n) - 1,
+      top = 2 ** Number(pick.value) - 1;
+    remember("the range of the reading");
+    n.config.bits = pick.value;
+    // A Change the range right behind it that took the whole turn still does.
+    for (const e of flow.edges.filter((e) => e.from === n.id)) {
+      const m = flow.nodes.find((x) => x.id === e.to);
+      if (m?.type === "scale" && Number(m.config.inMin) === 0 && Number(m.config.inMax) === old) m.config.inMax = top;
+    }
+    changed();
+    render();
+    done();
+  };
+  label.append(pick);
+  return label;
+}
+// A knob: the same number again and again, or only a new one.
+function sendLabel(n, done) {
+  const label = periEl("label", "", "Send");
+  const pick = periEl("select");
+  pick.setAttribute("aria-label", "When the value is sent");
+  pick.append(new Option("only when it changes", "change"), new Option("every time", "every"));
+  pick.value = n.config.send || "every";
+  pick.onchange = () => {
+    remember("when it sends");
+    n.config.send = pick.value;
+    changed();
+    render();
+    done();
+  };
+  label.append(pick);
+  return label;
+}
+// The question, for the boxes of one part (a DHT has two). done: after a new time.
+function everyRow(boxes, done = () => {}) {
+  const least = boxes.some((n) => n.config.kind === "dht") ? 2 : 0.05;
+  const row = periEl("div", "every-row");
+  const knob = boxes.length === 1 && boxes[0].config.kind === "potentiometer";
+  const label = periEl("label", "", knob ? "Look every" : "Send a value every");
+  const input = Object.assign(periEl("input"), { type: "number", min: least, max: 86400, step: "any", value: boxes[0].config.interval / 1000 });
+  input.setAttribute("aria-label", "Seconds between two values");
+  label.append(input, periEl("span", "", "seconds"));
+  const quick = periEl("div", "every-quick");
+  const set = (s) => {
+    if (!Number.isFinite(s) || s < least || s > 86400) {
+      input.value = boxes[0].config.interval / 1000;
+      return toast(`From ${least} second${least === 1 ? "" : "s"} to a day (86400).`);
+    }
+    const ms = Math.round(s * 1000);
+    input.value = s;
+    if (boxes.every((n) => n.config.interval === ms)) return;
+    remember("how often it sends");
+    for (const n of boxes) n.config.interval = ms;
+    changed();
+    render();
+    done();
+  };
+  for (const s of [0.2, 1, 10, 60].filter((s) => s >= least)) {
+    const b = periEl("button", "", everyText(s * 1000));
+    b.type = "button";
+    b.onclick = () => set(s);
+    quick.append(b);
+  }
+  input.onchange = () => set(input.value === "" ? NaN : Number(input.value));
+  const range = knob ? rangeLabel(boxes[0], done) : null;
+  row.append(...(knob ? [sendLabel(boxes[0], done)] : []), label, quick, ...(range ? [range] : []), periEl("p", "muted", `Short: it follows quickly. Long: fewer messages for MQTT, a display or an SD card.${knob ? " Only when it changes: nothing goes out while the knob stands still." : ""}${range ? " 0 to 255 is what a lamp's brightness takes; 0 to 4095 has the finest steps." : ""}`));
+  return row;
 }
 // The pin + signal chooser at the top of a pin node's Properties.
 function pinNodeChooser(n) {
@@ -675,6 +774,8 @@ function pinNodeHardware(n) {
         maxUs: h.maxUs,
         start: h.start,
       });
+    case "tftdisplay":
+      return as("tft-write", { ...x.part.pins, ...h });
     case "stepper":
     case "i2cdisplay":
       return as("output-device", { device: x.part.type });
@@ -746,8 +847,9 @@ function missingBoxes() {
 }
 const boxDir = (n) =>
   n.type === "status" ? ""
-  : ["camera", "speak", "display", "debug", "test-scope", "test-screen", "usb-out"].includes(n.type) ? "out"
-  : ["test-switch", "test-button", "func-gen", "pulse-train", "voice-in"].includes(n.type) ? "in"
+  : ["speak", "display", "debug", "test-scope", "test-screen", "usb-out"].includes(n.type) ? "out"
+  : ["camera", "test-switch", "test-button", "func-gen", "pulse-train", "voice-in"].includes(n.type) ? "in"
+  : n.type === "terminal" ? "in"
   : chipUseOf(n) || /^mqtt-/.test(n.type) ? { in: "in", ut: "out" }[n.type.slice(-2)] || "" : isPinNode(n) ? (pinDir(n) === "in" ? "in" : "out") : catalog[n.type].source ? "in" : catalog[n.type].sink ? "out" : "";
 // ── C/C++ in front of one output ──
 // Does this C/C++ box work for one part alone (extras.js)?
@@ -794,6 +896,7 @@ function codeBefore(out) {
 // Adds what is missing; added: boxes just put there by a click in PARTS, to place and wire.
 // Part of the edit under way (its undo step), without selecting anything.
 // wantHub: with a C/C++ box between them all, to write the program in.
+const onlyShows = (n) => ["display", "debug"].includes(n.type) || (isPinNode(n) && isDisplayPart(pinNodeSignal(n)?.part));
 function autoBoxes(added = [], wantHub = false) {
   const fresh = [...added];
   const plain = noLogic();
@@ -846,7 +949,8 @@ function autoBoxes(added = [], wantHub = false) {
   const x0 = hub && !fresh.includes(hub) ? hub.x : AUTO_X.hub;
   for (const n of fresh) {
     const d = dir.get(n);
-    n.x = Math.max(30, Math.min(1200, d === "in" ? x0 - 240 : d === "out" ? x0 + 240 : x0));
+    const right = d === "out" || n.type === "web-page"; // (what people see: with the outputs)
+    n.x = Math.max(30, Math.min(1200, d === "in" ? x0 - 240 : right ? x0 + 240 : x0));
     const others = flow.nodes.filter((m) => m !== n && onTab(m) && !(fresh.includes(m) && fresh.indexOf(m) > fresh.indexOf(n))).map(nodeArea);
     n.y = n === hub ? 130 : 40;
     while (n.y < 740 && others.some((o) => areasTouch(nodeArea(n), o))) n.y += 10;
@@ -854,10 +958,34 @@ function autoBoxes(added = [], wantHub = false) {
   }
   // One input and one output: they belong together. With more, the output's Properties ask
   // what controls it (sources.js).
-  const both = flow.nodes.filter((n) => !n.extra && !phone.has(n) && n.type !== "arduino");
+  const both = flow.nodes.filter((n) => !n.extra && !phone.has(n) && n.type !== "arduino" && n.type !== "camera");
   const ins = both.filter((n) => boxDir(n) === "in"),
     outs = both.filter((n) => boxDir(n) === "out");
-  if (!hub && plain && !periBoard()?.linux && ins.length === 1 && outs.length === 1 && (!chipUseOf(ins[0]) || chipUseOf(ins[0]) !== chipUseOf(outs[0])) && !flow.edges.some((e) => e.from === extraEnd(ins[0]).id || e.to === extraEnd(outs[0]).id)) connectNodes(ins[0], outs[0]);
+  if (!hub && plain && !periBoard()?.linux && ins.length === 1 && outs.length === 1 && (!chipUseOf(ins[0]) || chipUseOf(ins[0]) !== chipUseOf(outs[0])) && !flow.edges.some((e) => e.from === extraEnd(ins[0]).id || e.to === extraEnd(outs[0]).id)) asOneStep(() => connectNodes(ins[0], outs[0]));
+  // What only shows a value (a screen, Debug): with one input in the program it shows that,
+  // also when the input controls something already.
+  else if (!hub && plain && !periBoard()?.linux && ins.length === 1 && !flow.nodes.some((n) => n.type === "camera"))
+    for (const n of outs)
+      if (fresh.includes(n) && n.type !== "display" && onlyShows(n) && chipUseOf(ins[0]) !== (chipUseOf(n) || 0) && !flow.edges.some((e) => e.to === extraEnd(n).id)) {
+        asOneStep(() => connectNodes(ins[0], n));
+        toast(`${nodeTitle(n)} shows what comes from ${nodeTitle(ins[0])}.`);
+      }
+  // The camera: its picture goes to the web page (or what else shows it). With only a
+  // button on the board, the button is its trigger.
+  const cam = plain && !hub && !periBoard()?.linux && flow.nodes.find((n) => n.type === "camera" && onTab(n) && !phone.has(n));
+  if (cam) {
+    const to = outs.filter((n) => (fresh.includes(n) || fresh.includes(cam)) && !flow.edges.some((e) => e.to === extraEnd(n).id) && (["web-out", "test-screen", "debug", "usb-out"].includes(n.type) || (n.type === "mqtt-out" && (n.config.protocol || "mqtt") === "mqtt")));
+    for (const n of to) {
+      if (n.type === "mqtt-out" && n.config.topic === catalog["mqtt-out"].fields.find((f) => f.key === "topic").default) n.config.topic = CAMERA_TOPIC;
+      asOneStep(() => connectNodes(cam, n));
+    }
+    if (!to.length && !outs.length && ins.length === 1 && isPinNode(ins[0]) && extraKind(ins[0]) === "digital" && !flow.edges.some((e) => e.to === cam.id || e.from === extraEnd(ins[0]).id)) {
+      asOneStep(() => connectNodes(ins[0], cam));
+      Object.assign(cam, { x: x0 + 240, y: ins[0].y }); // after its trigger
+    }
+  }
+  screenShowsInputs(); // the board's own screen (chipuses.js)
+  for (const n of fresh) if (onlyShows(n)) rollMessages(n);
   render();
 }
 // ── The part library (PARTS tab, left) ──
@@ -868,7 +996,7 @@ function buildPartPalette() {
   for (const group of Object.keys(groups)) {
     box.append(periEl("div", "group-label", group));
     for (const [type, d] of Object.entries(partTypes)) {
-      if (d.group !== group) continue;
+      if (d.group !== group || type === "i2cdisplay" || type === "tftdisplay") continue;
       const b = periEl("button", "palette-node");
       b.style.cssText = `--color:${d.color};--tint:${d.color}1f`;
       b.title = d.help;
@@ -879,19 +1007,18 @@ function buildPartPalette() {
       b.onclick = () => (type === "uart" ? addSerialPort() : addPart(type));
       box.append(b);
     }
-    if (group === "INPUTS") box.append(usbPalette); // Inject, Terminal (app.js)
+    if (group === "INPUTS") box.append(usbPalette, terminalPart()); // Inject (app.js), Terminal (chipuses.js)
     if (group === "SENSORS") box.append(cameraPalette); // the camera (app.js)
     if (nodePalettes[group]) box.append(nodePalettes[group]); // microphone, speaker … (app.js)
     if (group === "PORTS") box.append(linkPart()); // chipuses.js
+    if (group === "OUTPUTS") box.append(periEl("div", "group-label", "DISPLAYS"), displayPalette()); // displays.js
     if (group === "OUTPUTS") box.append(periEl("div", "group-label", "PHONE"), phonePalette);
   }
 }
 // The library follows the pane you work in: PARTS for the board, NODE LIBRARY for
 // the program. With EXAMPLES open, the examples of that pane (examples.js).
 peri.body.addEventListener("pointerdown", () => {
-  if (!$("productsPane").hidden) {
-    // PRODUCTS stays open: it is for either pane (products.js).
-  } else if (!$("examplesPane").hidden) {
+  if (!$("examplesPane").hidden) {
     if (examplesSide !== "peripheral") showExamplesSide("peripheral");
   } else if ($("partsPane").hidden) showPaletteTab("parts");
   examplesSide = "peripheral";
@@ -902,19 +1029,6 @@ $("panes").addEventListener("pointerdown", () => {
   } else if (!$("partsPane").hidden) showPaletteTab("library");
   examplesSide = "program";
 });
-// Tidy: moved parts go back into the automatic layout.
-$("periTidy").onclick = () => {
-  const moved = chipParts().filter((p) => p.x !== undefined);
-  if (!moved.length && !flow.places) return toast("Nothing to tidy: no part has been moved.");
-  remember("tidy the parts");
-  for (const p of moved) {
-    delete p.x;
-    delete p.y;
-  }
-  delete flow.places;
-  changed();
-  render();
-};
 // Clicking empty board space clears the part selection.
 peri.body.addEventListener("click", (event) => {
   if (event.target.closest(".peri-part, .cpu-block") || !selectedPart) return;
@@ -945,7 +1059,7 @@ const nodeIsPart = (n) => USB_PARTS.includes(n.type) || isCamera(n) || isPhoneNo
 const nodePartPins = (n) =>
   isCamera(n) ? cameraPins() : n.type === "pwa" ? phonePins(WIFI_ROW) : n.type === "ble-phone" ? phonePins(BLE_ROW) : partNode(n) ? nodePins(n) : usbPins();
 // Width of a part's card: small things small.
-const WIDE_PARTS = ["stepper", "uart", "sdcard", "i2cdisplay", "mpu6050"];
+const WIDE_PARTS = ["stepper", "uart", "sdcard", "i2cdisplay", "tftdisplay", "mpu6050"];
 function renderPeripherals() {
   if (!peri.stage || !Object.keys(catalog).length) return; // types not loaded yet
   layoutDesign(); // the first program node, or the last one deleted
@@ -963,12 +1077,16 @@ function renderPeripherals() {
     ...(linkOnBoard()
       ? [{ id: "i2c", use: "use:i2c", usb: true, pic: "board", title: "Another board", icon: "▣", color: "#5d7681", kind: "I2C link", pins: linkPins(), input: true }]
       : []),
+    // The terminal: one card for what comes in and what goes out.
+    ...(terminalOnBoard()
+      ? [{ id: "terminal", use: "use:terminal", usb: true, pic: "terminal", title: "Terminal", icon: ">_", color: "#8b9d57", kind: "typed and shown on the PC", pins: usbPins(), input: true }]
+      : []),
     ...chipParts().map((p) => {
       const def = partDef(p);
       return {
         id: p.id,
         part: p,
-        pic: p.type,
+        pic: partLook(p),
         title: p.name,
         icon: def.icon,
         color: def.color,
@@ -978,7 +1096,7 @@ function renderPeripherals() {
       };
     }),
     ...chipFlow()
-      .nodes.filter((n) => n !== phoneNode && chipUseOf(n) !== I2C_LINK)
+      .nodes.filter((n) => n !== phoneNode && !chipUseOf(n)?.part)
       .map((n) => ({ n, pins: nodeIsPart(n) ? nodePartPins(n) : nodePins(n) }))
       .filter((x) => x.pins.length)
       .map(({ n, pins }) => ({
@@ -1061,7 +1179,7 @@ function renderPeripherals() {
         return { line, x };
       });
       // What is added to it (extras.js), under its pins.
-      const mine = (it.node ? [it.node] : it.part ? chipFlow().nodes.filter((n) => isPinNode(n) && pinNodeSignal(n, board)?.part?.id === it.part.id) : []).filter((n) => fromBoard(n));
+      const mine = (it.use === "use:terminal" ? useNodes(TERMINAL) : it.node ? [it.node] : it.part ? chipFlow().nodes.filter((n) => isPinNode(n) && pinNodeSignal(n, board)?.part?.id === it.part.id) : []).filter((n) => fromBoard(n));
       const added = mine.flatMap(extrasOf);
       for (const n of added) if (!isJoin(n)) body.append(periEl("div", "peri-extra", `+ ${n.label.split(" · ").at(-1).replace(/^(before|after) it$/, "C/C++")}`));
       // … and what controls it (sources.js).
@@ -1089,7 +1207,9 @@ function renderPeripherals() {
         if (selectedPart === it.part.id) card.classList.add("selected");
         dragCard(card, it.title, (x, y) => Object.assign(it.part, { x, y }), () => selectPart(it.part.id));
       } else {
-        card.title = it.use
+        card.title = it.id === "terminal"
+          ? "Terminal: what you type comes in, what the board says goes out. Click for its command words and what it shows; drag to move."
+          : it.use
           ? "Another board, over I2C (SDA, SCL, GND). Click for its pins, role and address; drag to move."
           : it.phone
           ? "Phone: switches the outputs of this board. Click to set it up, for its QR codes and its security; drag to move."
@@ -1103,6 +1223,8 @@ function renderPeripherals() {
         const open = it.phone ? selectPhone : it.use ? () => selectPart(it.use) : () => {
           if (!onTab(it.node)) currentTab = tabOf(it.node);
           selectNodes([it.node.id], it.node.id);
+          // In 🧪 Test board: straight to where its value is typed (iopanel.js).
+          if (typeof PANE !== "undefined" && PANE) document.querySelector(`.io-panel [data-inject="${it.node.id}"]`)?.select();
         };
         if (it.usb) dragCard(card, it.title, (x, y) => setPlace(it.id, x, y), open);
         else card.onclick = open;
@@ -1316,7 +1438,7 @@ function showPart() {
   name.append(periEl("strong", "", def.label), periEl("span", "node-kind-group", `PART · ${def.group}`));
   text.append(name, periEl("div", "node-kind-id mono", "part: " + p.id));
   const icon = periEl("span", "node-icon", def.icon);
-  if (partPic(p.type)) icon.replaceChildren(partPic(p.type));
+  if (partPic(partLook(p))) icon.replaceChildren(partPic(partLook(p)));
   kind.append(icon, text);
   area.append(kind);
   const edited = (rebuild) => {
@@ -1341,6 +1463,9 @@ function showPart() {
   };
   nameLabel.append(nameInput);
   area.append(nameLabel);
+
+  const polled = chipFlow().nodes.filter((n) => isPolled(n) && pinNodeSignal(n).part.id === p.id);
+  if (polled.length) area.append(everyRow(polled));
 
   // Pins: a number with the suitable pins as buttons, or the one pin the board allows.
   area.append(periEl("div", "group-label", "WIRING"));
@@ -1501,9 +1626,10 @@ function showPart() {
   // A timer, counter, limit … after it, or something before it (extras.js).
   const boxes = chipFlow().nodes.filter((n) => isPinNode(n) && pinNodeSignal(n, board)?.part?.id === p.id);
   const top = [...area.children].find((x) => x.classList.contains("group-label")); // WIRING
+  if (isDisplayPart(p) && !board?.linux) area.insertBefore(displayLines(p, showPart), top); // displays.js
   for (const n of boxes) {
-    const which = boxes.length > 1 ? pinNodeSignal(n, board).sig.label : "";
-    for (const block of [sourcesBlock(n, showPart, which), extrasBlock(n, showPart, which)]) if (block) area.insertBefore(block, top);
+    const which = boxes.length < 2 ? "" : isDisplayPart(p) ? `line ${(Number(n.config.line) || 0) + 1}` : pinNodeSignal(n, board).sig.label;
+    for (const block of [isDisplayPart(p) ? null : sourcesBlock(n, showPart, which), extrasBlock(n, showPart, which)]) if (block) area.insertBefore(block, top);
   }
   area.append(periEl("p", "muted device-help", def.help));
   const remove = periEl("button", "full danger", "Remove part");

@@ -27,6 +27,11 @@ function connectNodes(a, b, port = 0) {
     const why = !a.extra && boxDir(a) === "in" ? fitWire(a, b, notes) : ""; // sources.js
     if (why) return toast(why);
   }
+  if (b.type === "camera") {
+    remember(`connect ${nodeTitle(a)} to ${nodeTitle(b)}`);
+    const why = !a.extra && boxDir(a) === "in" ? fitTrigger(a, notes) : ""; // sources.js
+    if (why) return toast(why);
+  }
   const from = !a.extra && extrasOf(a).length && boxDir(a) === "in" && !extrasOf(a).includes(b) ? extraEnd(a) : a;
   const to = !b.extra && extrasOf(b).length && boxDir(b) === "out" && !extrasOf(b).includes(a) ? extraEnd(b) : b;
   if (from === to) return;

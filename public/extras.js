@@ -29,6 +29,9 @@ const EXTRAS = [
   { id: "listValue", code: "listValue", gives: null, in: ["text"], out: [], label: { in: "One value out of a list: 21.5,48" } },
   { id: "packAll", code: "packAll", gives: "text", front: true, in: [], out: ["text"], label: { out: "Several values in one message, each by its name" } },
   { id: "stamp", code: "stamp", gives: "text", front: true, in: [], out: ["text"], label: { out: "Time and name in front (for a list on an SD card)" } },
+  // (sentences, nextstep.js)
+  { id: "when", code: "when", gives: "digital", front: true, menu: false, in: ["number"], out: ["digital"], label: { in: "When it is more or less than a number", out: "When it is more or less than a number" } },
+  { id: "through", node: "compare", menu: false, in: ["number", "text"], out: ["number", "text"], label: { in: "Only when it is so: lets it through", out: "Only when it is so: lets it through" } },
   // (chosen under “When there are several”, sources.js)
   { id: "allOn", code: "allOn", front: true, menu: false, in: [], out: ["digital"], label: { out: "All of them must be on" } },
   { id: "anyOn", code: "anyOn", front: true, menu: false, in: [], out: ["digital"], label: { out: "Any one of them on" } },
@@ -83,7 +86,7 @@ function extraKind(n) {
     if (at.sig.key === "on" || at.sig.key === "level") return "digital";
     return ["color", "text", "append", "tx", "rx", "all"].includes(at.sig.key) ? "text" : "number";
   }
-  if (["camera", "pulse-train", "test-switch", "test-button"].includes(n.type)) return "digital";
+  if (["pulse-train", "test-switch", "test-button"].includes(n.type)) return "digital";
   return n.type === "func-gen" || n.type === "test-scope" ? "number" : "text";
 }
 // Is on = 0? A button to GND with a pull-up.
@@ -92,13 +95,14 @@ const extraTurned = (n) => {
   return at?.part.type === "button" && at.part.config.pull !== "pulldown";
 };
 // quiet: part of the edit under way (its undo step), which also draws it.
-function addExtra(box, x, quiet = false) {
+// after: the box of the chain behind an input that it comes behind (else the last one).
+function addExtra(box, x, quiet = false, after = null) {
   const dir = boxDir(box);
   if (x.own && dir === "out") return codeBefore(box);
   if (x.own) return codeAfter(box);
   const what = x.label[dir].split(":")[0];
   if (!quiet) remember(`add “${what}” to ${nodeTitle(box)}`);
-  const first = dir === "in" && !extrasOf(box).length && extraTurned(box); // pressed = 0
+  const first = dir === "in" && (after ? after === box : !extrasOf(box).length) && extraTurned(box); // pressed = 0
   const type = x.node || "arduino";
   const n = {
     id: newNodeId(),
@@ -117,7 +121,7 @@ function addExtra(box, x, quiet = false) {
     if (first) n.config.message = n.config.message.replace(/^bool now = (.+);$/m, "bool now = !$1; // pressed = 0");
   } else if (first) Object.assign(n.config, type === "timer" ? { setEdge: "falling" } : type === "counter" ? { countOn: "falling" } : {});
   n.name = autoName(n);
-  const near = dir === "in" || x.front ? extraEnd(box) : box; // (front: before what is there already)
+  const near = after || (dir === "in" || x.front ? extraEnd(box) : box); // (front: before what is there already)
   flow.nodes.push(n);
   if (dir === "in") {
     for (const e of flow.edges) if (e.from === near.id) (e.from = n.id), delete e.port;
@@ -252,7 +256,7 @@ function extrasBlock(box, again, title = "") {
             return true;
           });
     } else
-      for (const f of catalog[n.type].fields.filter((f) => ({ timer: ["t1", "t2"], counter: ["preset1"], scale: ["inMin", "inMax", "outMin", "outMax"], throttle: ["interval"], template: ["template"] })[n.type]?.includes(f.key)))
+      for (const f of catalog[n.type].fields.filter((f) => ({ compare: ["value"], timer: ["t1", "t2"], counter: ["preset1"], scale: ["inMin", "inMax", "outMin", "outMax"], throttle: ["interval"], template: ["template"] })[n.type]?.includes(f.key)))
         field(f.label, n.config[f.key], f.type === "number" ? "number" : "text", (v) => {
           const num = Number(v);
           if (f.type === "number" && (String(v).trim() === "" || !Number.isFinite(num) || num < (f.min ?? -Infinity) || num > (f.max ?? Infinity) || (f.integer && !Number.isInteger(num)))) return false;

@@ -1201,6 +1201,42 @@ body.peri-window .peri-pane.floated {
 .port.out {
   right: -7px;
 }
+/* What next? Sentences in the right-click menu of a box (nextstep.js). */
+.canvas-menu:has(.next-steps) { max-width: min(560px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; }
+.next-steps { padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.next-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; padding: 1px 6px; border-radius: 6px; font-size: 13px; }
+.next-row.open { padding-bottom: 8px; }
+.next-row.open { background: #eef4ec; }
+.next-row > :not(.next-pick, .next-why) { display: none; }
+.next-row.open > :not(.next-pick, .next-why) { display: revert; }
+.ai-menu .next-pick { flex-basis: 100%; padding: 4px 6px; }
+.next-row[class="next-row open"] .next-pick { font-weight: 600; }
+.menu-rest summary { padding: 6px 12px; font-size: 12px; color: #5d6f63; cursor: pointer; }
+.next-row input, .next-row select { width: auto; margin: 0; padding: 3px 6px; font-size: 13px; }
+.next-row input { width: 74px; }
+.next-row input.word { width: 120px; }
+.next-row input.wide { width: 210px; }
+.next-steps .next-add { width: auto; margin-left: auto; padding: 3px 9px; border: 1px solid #2f7d4f; border-radius: 6px; color: #1d5c43; font-weight: 600; }
+.next-why { flex-basis: 100%; margin: 2px 0 0; color: #a32d2d; font-size: 12px; }
+.next-so-far { padding: 6px 8px 2px; color: #1d5c43; font-weight: 600; font-size: 13px; }
+.ai-menu .next-done { font-weight: 600; }
+.next-plus { position: absolute; right: -12px; top: 42px; width: 22px; height: 22px; padding: 0; border: 1px solid #2f7d4f; border-radius: 50%; background: #fff; color: #1d5c43; font-size: 12px; line-height: 20px; cursor: pointer; opacity: 0.75; }
+.next-plus:hover, .next-plus:focus-visible { opacity: 1; background: #e3f1e6; }
+@media (pointer: coarse) { .next-plus { width: 30px; height: 30px; line-height: 28px; right: -16px; } }
+.before-build-gap { border: 1px solid var(--line); border-left: 4px solid #c08a3e; border-radius: 8px; padding: 10px 14px; margin: 0 0 12px; }
+.before-build-gap p { margin: 4px 0 10px; }
+.before-build-gap label[hidden] { display: none; }
+.before-build-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.before-build-wait { min-height: 1.4em; }
+/* A trigger that may stay empty (Camera): smaller than the way values go. */
+.port.in.trigger {
+  width: 8px;
+  height: 8px;
+  top: 22px;
+  left: -5px;
+  border-width: 1px;
+  border-radius: 50%;
+}
 .node-types {
   font:
     9px ui-monospace,
@@ -2816,6 +2852,16 @@ label.method small {
     #e7ece4 var(--pct, 0%)
   );
 }
+.ota-progress[data-text]::before {
+  content: attr(data-text);
+  display: block;
+  transform: translateY(12px);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ota-progress[data-text] {
+  margin-bottom: 34px;
+}
 /* Author display rules (e.g. label { display: block }) must not defeat [hidden]. */
 [hidden] {
   display: none !important;
@@ -3357,6 +3403,28 @@ header strong {
 }
 .node-value:empty {
   display: none;
+}
+.node-value.stopped {
+  color: #a3341f;
+  font-weight: 600;
+  white-space: normal;
+}
+.io-stopped {
+  color: #a3341f;
+  font-size: 12px;
+}
+.io-stopped:empty,
+.io-only:empty {
+  display: none;
+}
+.io-only {
+  margin: 0 0 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #fdeee9;
+  color: #a3341f;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 /* Console */
@@ -5448,6 +5516,11 @@ html.pane .prog-pane {
     flex: 1 1 0;
     min-width: 0;
   }
+  /* Until pair.js has made the test's half, its place is kept. */
+  html.pane.pane-flow .workspace:not(:has(.pane-dock)) .design {
+    margin-right: calc(var(--pane-side, 50vw) - 9px);
+    border-right: 9px solid #b9cdc0;
+  }
   html.pane.pane-flow .pane-dock {
     height: 100vh;
     width: var(--pane-side, 50vw);
@@ -5546,6 +5619,84 @@ html.pane:not(.pane-flow) .pane-dock {
   display: flex;
   gap: 6px;
   flex: 1;
+}
+.every-row {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid #9fc3a8;
+  border-radius: 8px;
+  background: #eef6ef;
+}
+.every-row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.every-row input {
+  width: 74px;
+  margin: 0;
+  padding: 3px 6px;
+}
+.every-row select {
+  width: auto;
+  margin: 0;
+  padding: 3px 6px;
+}
+.every-quick + label {
+  margin-top: 8px;
+}
+.every-quick {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.every-row .every-quick button {
+  flex: none;
+  width: auto;
+  border: 1px solid #9fc3a8;
+  border-radius: 6px;
+  background: #fff;
+  padding: 2px 9px;
+  font-size: 12px;
+}
+.every-row p {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.io-i2c {
+  padding: 6px 10px;
+  border-bottom: 1px solid #d5ded7;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.io-i2c-bad {
+  color: #8c1c13;
+  font-weight: 600;
+}
+.io-way {
+  padding: 6px 10px;
+  border-bottom: 1px solid #d5ded7;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.io-way-ok {
+  color: #1e6b40;
+}
+.io-way-bad {
+  color: #a3341f;
+  font-weight: 600;
+}
+.io-way-wait {
+  color: #5f6f67;
+}
+.io-arrives {
+  flex-wrap: wrap;
+}
+.io-arrives .io-name {
+  flex: none;
 }
 .io-word {
   font-family: Consolas, monospace;
@@ -5909,6 +6060,40 @@ button.io-lamp:disabled {
   color: var(--color);
   font-weight: 700;
 }
+/* A pin that the chosen board does not have (iopanel.js): in place of the panel below it */
+.misfit {
+  margin: 4px 0 10px;
+  padding: 14px 16px;
+  border: 1px solid #d9a441;
+  border-radius: 8px;
+  background: #fff6e0;
+  color: #3d2c05;
+}
+.misfit strong {
+  font-size: 18px;
+}
+.misfit p {
+  margin: 8px 0 0;
+  font-size: 15px;
+}
+.misfit-use {
+  display: block;
+  margin-top: 2px;
+  font-weight: 600;
+}
+.misfit-next {
+  color: #5d4a1c;
+}
+.misfit button.primary {
+  flex: none;
+  width: max-content;
+  padding: 8px 22px;
+  margin-left: 0;
+  margin-top: 12px;
+}
+.has-misfit .io-panel {
+  display: none;
+}
 /* The board runs another program than the one on screen (iopanel.js) */
 .io-wrong {
   padding: 12px 14px;
@@ -6186,6 +6371,7 @@ body.wiring-sheet { display: block; height: auto; min-height: 0; overflow: auto;
 /* MQTT, ESP-NOW, Bluetooth … on the CPU (chipuses.js) */
 .cpu-uses { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; margin: 4px 8px 6px; padding: 8px 4px 2px; border-top: 1px solid #44564b; cursor: default; }
 .cpu-uses .cpu-builtin-label { grid-column: 1 / -1; }
+.cpu-use:has([data-use="watchdog"]) { grid-column: 1 / -1; }
 .cpu-use { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .cpu-use input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: #57b27a; cursor: pointer; }
 .cpu-use button { min-width: 0; padding: 3px 3px; border: 0; border-radius: 4px; background: none; color: #a9bcae; font-size: 11px; text-align: left; white-space: nowrap; }
@@ -6208,6 +6394,42 @@ body.wiring-sheet { display: block; height: auto; min-height: 0; overflow: auto;
 .extra-add { width: 100%; font-weight: 600; }
 .peri-extra { margin-top: 2px; font-size: 10px; font-weight: 600; color: #6b4fa0; }
 .peri-part.left .peri-extra { text-align: right; }
+.display-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: -2px 0 10px 26px; font-size: 12px; }
+.display-line input { margin: 0; min-width: 0; width: 72px; }
+.display-line .break { flex-basis: 100%; height: 0; }
+.display-line input[type="number"] { width: 52px; flex: none; }
 .peri-from { margin-top: 2px; max-width: 150px; font-size: 10px; font-weight: 600; color: #236c55; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .peri-from.none { color: #a8650d; }
 .more-boxes { margin: 14px 0 20px; border: 0; background: none; color: #5d6b62; text-decoration: underline; cursor: pointer; }
+
+/* ── ⚙ Screen setup (screensetup.js) ── */
+.screen-setup { display: grid; grid-template-columns: minmax(0, 446px) minmax(0, 1fr); gap: 22px; align-items: start; }
+.screen-setup-left { display: grid; gap: 12px; position: sticky; top: 0; }
+.screen-setup-guide { display: grid; gap: 9px; }
+.screen-say { display: grid; gap: 3px; padding-top: 8px; border-top: 1px solid var(--line); }
+.screen-say-head { display: flex; justify-content: space-between; align-items: center; }
+.screen-say-head button { padding: 2px 9px; font-size: 12px; }
+.screen-say code { font: 13px/1.5 Consolas, monospace; background: #13261f; color: #c3e7aa; padding: 4px 8px; border-radius: 5px; overflow-wrap: anywhere; user-select: all; }
+.screen-say small { color: var(--muted); }
+@media (max-width: 760px) { .screen-setup { grid-template-columns: 1fr; } .screen-setup-left { position: static; } }
+.screen-setup-view { max-width: 100%; border: 6px solid #26332c; border-radius: 8px; cursor: grab; touch-action: none; justify-self: start; }
+.screen-setup-view:active { cursor: grabbing; }
+.screen-setup p { margin: 0; }
+.screen-setup-which:empty { display: none; }
+.screen-setup-which, .screen-setup-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.screen-setup-controls { display: grid; gap: 10px; }
+.screen-setup-line > span { width: 90px; font-weight: 600; }
+.screen-setup-line label { display: flex; align-items: center; gap: 6px; margin: 0; }
+.screen-setup-line input[type="number"] { width: 76px; }
+.screen-setup-line input[type="text"] { width: 240px; }
+.screen-setup button[aria-pressed="true"] { background: var(--green); color: #fff; font-weight: 700; }
+.screen-setup .screen-swatch { width: 34px; height: 34px; padding: 0; border: 2px solid #9aa89f; border-radius: 50%; }
+.screen-setup .screen-swatch[aria-pressed="true"] { outline: 3px solid var(--green); outline-offset: 2px; }
+.screen-open { width: 100%; margin: 8px 0; font-weight: 600; }
+.flow-node .screen-gear { position: absolute; top: 6px; right: 8px; padding: 2px 6px; font-size: 15px; line-height: 1; }
+.cpu-use .screen-gear { color: #fff; font-size: 14px; }
+.line-ways { display: grid; gap: 5px; margin: 6px 0 10px; }
+.line-ways button { text-align: left; }
+.line-ways button[aria-pressed="true"] { background: var(--green); color: #fff; font-weight: 700; }
+.io-inks { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.io-row .io-ink::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 5px; border: 1px solid #7a877f; border-radius: 50%; background: var(--swatch); vertical-align: -1px; }

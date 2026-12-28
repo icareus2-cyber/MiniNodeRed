@@ -49,3 +49,38 @@ test("ESP8266: 12 bits scale the 10-bit reading up", () => {
 test("other resolutions are refused", () => {
   assert.throws(() => validate(flowWith("16")), /valid resolution/);
 });
+test("a knob that sends only when it changes: quiet while it stands still, ends reached", async (t) => {
+  const { execFileSync, spawnSync } = require("node:child_process");
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+  const f = flowWith("8");
+  f.nodes[0].config.send = "change";
+  f.nodes[0].config.interval = 50;
+  const src = build(f, { board: "esp32", ssid: "n", host: "h", profile: "release", ota: false }).source;
+  const line = src.split("\n").find((l) => l.includes("static int last0"));
+  assert.ok(line, "its own loop line");
+  assert.doesNotMatch(source("8"), /static int last0/, "saved without the setting: as before");
+  // Simulator: once, then only the new value.
+  const { FlowRuntime } = require("../lib/runtime");
+  const got = [];
+  const rt = new FlowRuntime(() => {});
+  rt.run = (id, v) => id === f.nodes[0].id && got.push(v);
+  let pin = 7;
+  rt.readPin = () => pin;
+  rt.startSimulation({ nodes: [f.nodes[0]], edges: [] });
+  await new Promise((r) => setTimeout(r, 180));
+  pin = 9;
+  await new Promise((r) => setTimeout(r, 180));
+  rt.timers.forEach(clearInterval);
+  assert.deepEqual(got, ["7", "9"]);
+  if (spawnSync("g++", ["--version"]).error) return t.diagnostic("g++ not found: the C++ was not run");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "knob-"));
+  fs.writeFileSync(path.join(dir, "k.cpp"), `#include <cstdio>
+#include <cstdlib>
+#include <string>
+using namespace std; typedef string S; unsigned long now = 0; int reads[] = {1000, 1010, 990, 1005, 1100, 1110, 4080, 4095, 4095, 10, 0, 3, 0}; int k = 0;
+unsigned long millis() { return now; } int analogRead(int) { return reads[k]; } S String(int v) { return to_string(v); } void node0(S v) { printf("%s ", v.c_str()); }
+void loop() { ${line} }
+int main() { for (k = 0; k < 13; k++) { now += 60; loop(); } }`);
+  execFileSync("g++", ["-o", path.join(dir, "k"), path.join(dir, "k.cpp")]);
+  assert.equal(execFileSync(path.join(dir, "k")).toString().trim(), "62 68 255 0");
+});

@@ -304,6 +304,28 @@ const CODE_TEMPLATES = [
     message: '{OUT} = String(millis() / 1000.0, 1) + "," + from + "," + value;',
   },
   {
+    // (a sentence, nextstep.js: the sign and the number are filled in there)
+    key: "when",
+    listed: false,
+    group: "LOGIC",
+    label: "When it is more or less than a number",
+    short: "When",
+    help: "Compares each number with the level: 1 when it is so, 0 when not.",
+    vars: "float level = 30.0; // the number to compare with",
+    message: "bool yes = {IN} > level;\n{OUT} = yes;",
+  },
+  {
+    // (a sentence, nextstep.js: the colours and the question are filled in there)
+    key: "colour",
+    listed: false,
+    group: "LOGIC",
+    label: "A colour for the RGB LED",
+    short: "Colour",
+    help: "Sends one of two colours to the RGB LED.",
+    vars: 'String yes = "green"; // the colour when it is so\nString no = "off";    // and when it is not',
+    message: "bool now = true;\nsend(now ? yes : no);",
+  },
+  {
     key: "invert",
     listed: false,
     group: "LOGIC",
@@ -532,7 +554,7 @@ function codeTemplatePicker(n, after) {
     if (!codeUntouched(n) && !templateOf(n) && !confirm("Replace this node's code with the template?")) return;
     remember("C/C++ template");
     const t = CODE_TEMPLATES.find((x) => x.key === key);
-    Object.assign(n.config, t ? fillCodeTemplate(t, n) : codeTemplate(n));
+    Object.assign(n.config, t ? { trigger: "message", ...fillCodeTemplate(t, n) } : codeTemplate(n));
     if (t && n.label === catalog.arduino.label) n.label = t.short;
     changed();
     render();
@@ -548,7 +570,7 @@ const CODE_WORDS = [
   ["Kinds of values", "bool: on or off (true / false). int: a whole number. float: a number with decimals. String: text, written in quotes.", 'bool lampOn = false;\nfloat temp = 21.5;\nString name = "Pump 1";'],
   ["if … else", "Does something only when it is true. == means “is equal to”, && “and”, || “or”, ! “not”.", 'if (TEMP > 30 && !DOOR) FAN = 1;\nelse FAN = 0;'],
   ["Sending", "Write the name of a node wired after this one, = and the value. send(x) goes to all of them.", 'LED = 1;\nsend("hello");'],
-  ["When it runs", "“On message” runs each time a value comes in, “setup()” once at the start, and “loop()” all the time, many times a second. So nothing there may wait: use every() or a timer.", "if (every(1000)) send(++count);"],
+  ["When it runs", "“onChange()” runs when a value coming in is a new one, “onMessage()” each time one comes in, also the same again (use one of the two), “setup()” once at the start, and “loop()” all the time, many times a second. So nothing there may wait: use every() or a timer.", "if (every(1000)) send(++count);"],
   ["Function", "A piece of code with a name, to use again and again. The ready-made ones above are functions; you can write your own in the variables.", "float half(float x) { return x / 2; }"],
   ["JSON", "Text that holds several values, each with a name: {\"temp\": 21.5, \"on\": true}. One message can so carry everything at once.", 'float t = jsonNumber(value, "temp"); // read\nsend(Json().add("temp", t).add("on", true)); // write'],
   ["C++", "The language of these lines. Every line ends with ; and { } keep lines together. What follows // is a note for people: the board skips it.", ""],

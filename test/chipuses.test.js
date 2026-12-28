@@ -37,3 +37,25 @@ test("the ticks are saved with the project, and are not part of the program itse
   assert.ok(!("uses" in validate({ ...flow(), uses: "mqtt" })));
   assert.equal(undoDiff({ uses: ["mqtt"] }, {}).what, "change what the chip uses");
 });
+
+test("the Terminal is one part with a way in and a way out", () => {
+  const { TERMINAL } = require("../public/chipuses");
+  const { build } = require("../lib/flow");
+  assert.deepEqual(TERMINAL.boxes.map(([dir, , type]) => [dir, type]), [["in", "terminal"], ["out", "terminal-out"]]);
+  assert.equal(chipUseOf({ type: "terminal", config: { command: "say" } }), TERMINAL);
+  const flow = {
+    name: "t",
+    nodes: [
+      { id: "in", type: "terminal", label: "Terminal", x: 0, y: 0, config: { command: "say" } },
+      { id: "out", type: "terminal-out", label: "Terminal out", x: 200, y: 0, config: {} },
+    ],
+    edges: [{ from: "in", to: "out" }],
+  };
+  // Shown in the finished program too, where Debug prints nothing.
+  for (const profile of ["debug", "release"]) {
+    const fw = build(validate(structuredClone(flow)), { board: "esp32", ssid: "n", password: "p", host: "b", profile });
+    assert.match(fw.source, /Serial\.println\(value\);/, profile);
+    assert.match(fw.source, /cmd == "say"/, profile);
+  }
+  assert.throws(() => validate({ ...structuredClone(flow), edges: [{ from: "out", to: "in" }] }));
+});

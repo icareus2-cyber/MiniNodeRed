@@ -67,9 +67,10 @@ function filterPalette() {
     );
   // Inject, Terminal, the cameras, the phones and the test tools are on the PARTS tab: say so when their name
   // is searched.
-  const tools = [...usbPalette.children, ...cameraPalette.children, ...phonePalette.children, ...$("testPalette").children].map((b) => b.querySelector("b").textContent);
+  const onBoard = (b) => chipUseOf({ type: b.dataset.type, config: { protocol: b.dataset.preset } })?.part; // Terminal, another board
+  const tools = [...usbPalette.children, ...cameraPalette.children, ...phonePalette.children, ...$("testPalette").children, ...usePalette.children].filter((b) => b.parentElement !== usePalette || onBoard(b)).map((b) => b.querySelector("b").textContent);
   const found = words.length ? tools.filter((t) => words.every((w) => t.toLowerCase().includes(w))) : [];
-  const inside = words.length ? [...usePalette.children].map((b) => b.querySelector("b").textContent).filter((t) => words.every((w) => t.toLowerCase().includes(w))) : [];
+  const inside = words.length ? [...usePalette.children].filter((b) => !onBoard(b)).map((b) => b.querySelector("b").textContent).filter((t) => words.every((w) => t.toLowerCase().includes(w))) : [];
   if (inside.length) box.append(el("p", "palette-empty", `${inside.join(", ")}: inside the chip. Tick it on the CPU, in Peripheral devices.`));
   if (found.length) box.append(el("p", "palette-empty", `${found.join(", ")}: on the PARTS tab.`));
   else if (words.length && !shown && !box.querySelector(".palette-empty"))
@@ -80,10 +81,9 @@ function filterPalette() {
 const SEARCH_ITEM = ".palette-node, .example-item, .product-card";
 const SEARCH_LISTS = {
   parts: ["partPalette", "testList", "customList"],
-  examples: ["partExamples", "boardTests", "exampleFlows"],
-  products: ["productList"],
+  examples: ["partExamples", "boardTests", "exampleFlows", "productList"],
 };
-const SEARCH_HINT = { parts: "parts", library: "nodes", examples: "examples", products: "products" };
+const SEARCH_HINT = { parts: "parts", library: "nodes", examples: "examples" };
 const paletteTabNow = () =>
   document.querySelector('.palette-tab[aria-selected="true"]')?.dataset.tab || "library";
 const searchWords = () => $("paletteSearch").value.toLowerCase().split(/\s+/).filter(Boolean);

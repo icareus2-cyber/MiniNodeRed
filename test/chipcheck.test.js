@@ -16,8 +16,6 @@ test("each board names the chip it is built for", () => {
   assert.equal(cc.expectedChip(boards.esp32c3), "ESP32-C3");
   assert.equal(cc.expectedChip(boards["esp32c3-dual"]), "ESP32-C3");
   assert.equal(cc.expectedChip(boards["esp32c6-mini"]), "ESP32-C6");
-  assert.equal(cc.expectedChip(boards["esp32p4-wifi6"]), "ESP32-P4");
-  assert.equal(cc.expectedChip(boards.bw16), null, "Realtek: not checked");
 });
 test("esptool 4 and 5 output is read", () => {
   assert.equal(cc.parseChip("Connecting....\nChip type:          ESP32-S3 (QFN56) (revision v0.2)"), "ESP32-S3");
@@ -119,8 +117,6 @@ test("the right chip passes; an unreadable chip only warns", async () => {
   assert.equal(r.chip, null);
   assert.match(r.notes[0], /Could not read the chip type on COM5 \(the chip did not answer\)\. Uploading anyway/);
   await assert.rejects(check("esp32", "could not open port 'COM5': PermissionError(13, 'Access is denied.')"), /COM5 is in use: .*Unplug .*Nothing was compiled/);
-  // Realtek boards: only the port is checked.
-  assert.deepEqual(await check("bw16", "never run"), { chip: null, notes: [], port: "COM5" });
   // No esptool installed: a note, and the upload goes on.
   const none = await cc.checkUploadTarget({ port: "COM5", board: boards.esp32, listPorts: ports, esptool: null });
   assert.match(none.notes[0], /esptool was not found/);

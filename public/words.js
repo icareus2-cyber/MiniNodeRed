@@ -76,13 +76,15 @@ else
       });
       if (linkOnBoard())
         for (const x of linkPins()) rows.push({ part: "Another board", kind: "A second board, over I2C", pin: x.label.replace(" pin", ""), gpio: gpio(x), dir: "bus", settings: "", note: x.key === "sda" ? "SDA to SDA, SCL to SCL and GND to GND of the other board." : "" });
+      if (terminalOnBoard())
+        rows.push({ part: "Terminal", kind: "Terminal on the PC", pin: "USB", gpio: "USB serial (115200)", dir: "both ways", settings: useNodes(TERMINAL).filter((n) => n.type === "terminal").map(summary).join("; "), note: "On the PC, over the USB cable: no wires." });
       for (const n of chipFlow().nodes.filter(partNode))
         for (const [k, x] of nodePins(n).entries())
           rows.push({ part: n.label, kind: catalog[n.type].label, pin: x.label || x.key, gpio: gpio(x), dir: pinRole(x.use) === "input" ? "board reads it" : "board drives it", settings: k ? "" : summary(n), note: "" });
       const own = phoneOnBoard() ? phoneLogicNodes().pwa : null;
       if (phoneOnBoard())
         rows.push({ part: "Phone", kind: "Phone with a web page (PWA)", pin: "no wire", gpio: "WiFi", dir: "both ways", settings: `switches: ${phoneOutputs().map((x) => x.part.name).join(", ") || "none yet"}`, note: "Over WiFi: no wires." });
-      for (const n of chipFlow().nodes.filter((x) => nodeIsPart(x) && x !== own && !partNode(x)))
+      for (const n of chipFlow().nodes.filter((x) => nodeIsPart(x) && x !== own && !partNode(x) && !chipUseOf(x)))
         rows.push(
           isPhoneNode(n)
             ? { part: n.label, kind: catalog[n.type].label, pin: "no wire", gpio: n.type === "pwa" ? "WiFi" : "Bluetooth", dir: "both ways", settings: summary(n), note: "Through the air: no wires." }
@@ -99,6 +101,7 @@ else
         board?.fqbn && `Arduino board: ${board.fqbn}`,
         board?.display && `Built-in screen: ${board.display.driver || ""} ${board.display.width} × ${board.display.height}, pins ${JSON.stringify(board.display.pins).replace(/[{}"]/g, "")}`,
         usesNow().some((u) => !u.part) && `Uses, inside the chip: ${usesNow().filter((u) => !u.part).map((u) => u.label + (u.id === "mqtt" && $("brokerUrl").value.trim() ? ` (broker ${$("brokerUrl").value.trim().replace(/\/\/[^/@]*@/, "//")})` : "")).join(", ")}`,
+        flow.watchdog && `Watchdog: the board restarts itself when the program hangs for ${flow.watchdog} s`,
         camera && `Camera connector pins: ${Object.entries(camera).filter(([, v]) => Number.isInteger(v)).map(([k, v]) => `${k} ${v}`).join(", ")}`,
       ].filter(Boolean);
       const nodes = chipFlow().nodes;

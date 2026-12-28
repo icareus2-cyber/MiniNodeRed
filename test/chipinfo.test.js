@@ -148,7 +148,6 @@ test("the I2C pins of a board: any pair, strapping pins with care, none that sto
   const e8266 = i2cPinInfo(pb("esp8266"));
   assert.ok(e8266.software && !e8266.free.includes(16));
   assert.deepEqual(e8266.avoid.map(([p]) => p), [15]);
-  assert.equal(i2cPinInfo(pb("pico")), null);
 });
 
 test("🔍 Test this board asks for the port first: USB ports first, COM9 before COM12", () => {

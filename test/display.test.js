@@ -51,7 +51,7 @@ test("display firmware: SPI pins, landscape init, backlight, boot text and row o
   assert.match(src, /mfLcd\(0, 3, ST77XX_CYAN, "Microflow"\);/);
   assert.match(
     src,
-    /mfLcd\(2, 2, ST77XX_YELLOW, String\("Button 1: "\) \+ value\);/,
+    /mfLcdText\(2, 2, ST77XX_YELLOW, String\("Button 1: "\) \+ value\);/,
   );
   assert.match(
     src,
@@ -120,7 +120,7 @@ test(
           .status()
           .lcd.map((l) => l.row)
           .sort(),
-        [0, 2, 3, 5, 6],
+        [0, 2, 3, 4, 5, 6], // (row 4: "..." until button 2 is pressed)
       );
     } finally {
       runtime.stop();
@@ -180,7 +180,6 @@ test("boards with a built-in OLED: Display node rows on the SSD1306, sent from l
   for (const [board, wire] of [
     ["heltec-wifi-kit-32", "Wire.begin(4, 15);"],
     ["heltec-wifi-kit-32-v3", "Wire.begin(17, 18);"],
-    ["lolin32-oled", "Wire.begin(5, 4);"],
   ]) {
     const fw = make(structuredClone(flow), { board, profile: "release", network: false });
     assert.match(fw.source, /#include <Adafruit_SSD1306\.h>/, board);

@@ -58,7 +58,7 @@ function codePageLine(n, key, line, text) {
     let nth = vars.slice(0, line).filter((l) => l === want).length;
     return lines.findIndex((l) => l === want && --nth === 0) + 1;
   }
-  const name = key === "message" ? "onMessage" : key === "error" ? "onError" : key;
+  const name = key === "message" ? "on(?:Message|Change)" : key === "error" ? "onError" : key;
   const head = new RegExp(`\\b${name}\\s*\\(\\s*\\)\\s*\\{[ \\t]*\\n?`).exec(codeMask(text));
   return head ? text.slice(0, head.index + head[0].length).split("\n").length - 1 + line : 0;
 }

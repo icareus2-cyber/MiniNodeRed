@@ -83,8 +83,6 @@ test("a Web page node needs no wires and a board with a web server", () => {
   const ok = analyze(flowOf(page()), "freenove-s3cam");
   assert.deepStrictEqual(ok.errors, []);
   assert.ok(!ok.warnings.some((w) => /My page/.test(w)), ok.warnings.join(" "));
-  const pico = analyze({ name: "x", nodes: [page()], edges: [] }, "pico");
-  assert.ok(pico.errors.some((e) => /web/i.test(e)), pico.errors.join(" "));
 });
 
 test("Ethernet build: W5500 on SPI, no WiFi credentials, WiFi calls mapped to Ethernet", () => {

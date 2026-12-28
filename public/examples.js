@@ -42,7 +42,7 @@ function boardTestPins(b, use) {
     .filter((pin) => use !== "out" || !b.inputOnly.includes(pin))
     .map((pin) => {
       const name = silk.get(pin);
-      const gpio = b.family === "ameba" ? `D${pin}` : `GPIO ${pin}`;
+      const gpio = `GPIO ${pin}`;
       const printed = name && name !== String(pin) && name !== gpio;
       return { pin, name: printed ? `${name} (${gpio})` : gpio, short: printed ? name : gpio };
     });
@@ -257,6 +257,105 @@ function showExampleTag() {
 }
 // Opens an example as a new project. A and B of one example belong together: with one of
 // them on screen, the other opens as its partner, not as another copy.
+// Examples whose last box becomes the board's own RGB LED, on a board that has one: that one
+// needs no wire, and lights also With Simulate. to: a Debug box, or an LED on a pin.
+// colours: the words of the C/C++ box `from` before it, as colours. Not so in the example
+// itself, whose LED pin would then keep it from every board without that LED.
+const EXAMPLE_LEDS = {
+  "learn-02-switch-and-led": { to: "light" },
+  "learn-03-blink": { to: "light" },
+  "learn-04-decisions": { to: "result", from: "decide", colours: { open: "green", closed: "off" } },
+  "learn-08-mqtt-remote": { to: "light" },
+  "learn-11-logic": { to: "light" },
+};
+async function exampleLed(name) {
+  const led = EXAMPLE_LEDS[name];
+  const from = led && flow.nodes.find((x) => x.id === led.from),
+    to = led && flow.nodes.find((x) => x.id === led.to);
+  const board = periBoard();
+  const pin = Object.keys(board?.notes || {}).map(Number).find((g) => /onboard RGB LED/.test(board.notes[g]));
+  if (!to || (led.from && !from) || pin === undefined || pinsTaken().has(pin)) return;
+  const before = isPinNode(to) ? pinNodeSignal(to)?.part.id : null;
+  const { part } = addPart("rgbled", { name: to.label, pins: { pin } }, true);
+  if (before) flow.parts = flow.parts.filter((p) => p.id !== before);
+  to.type = "pin-out";
+  to.config = Object.fromEntries(catalog["pin-out"].fields.map((f) => [f.key, f.default]));
+  setPinSignal(to, { part, sig: partSignals(part, board).find((x) => x.dir === "out") });
+  to.name = autoName(to);
+  for (const [word, colour] of Object.entries(led.colours || {})) from.config.vars = from.config.vars.replace(`"${word}"`, `"${colour}"`);
+  changed();
+  render();
+  await saveFlow();
+}
+// Examples that start with a part on the board: box: the Inject that stands for it (so that
+// the example fits every board), which becomes the part, on an analog pin that is free here.
+const EXAMPLE_PARTS = { "learn-05-map-range": { box: "knob", part: "potentiometer", every: 200, bits: "8" } };
+async function examplePart(name) {
+  const want = EXAMPLE_PARTS[name];
+  const n = want && flow.nodes.find((x) => x.id === want.box);
+  if (!n || !periBoard()) return;
+  const before = flow.parts;
+  const { part, short } = addPart(want.part, { name: n.label }, true);
+  if (short.length) return void (before ? (flow.parts = before) : delete flow.parts);
+  n.type = "pin-in";
+  n.config = Object.fromEntries(catalog["pin-in"].fields.map((f) => [f.key, f.default]));
+  setPinSignal(n, { part, sig: partSignals(part, periBoard()).find((x) => x.dir === "in") });
+  n.config.interval = want.every;
+  if (want.bits) n.config.bits = want.bits;
+  n.name = autoName(n);
+  changed();
+  render();
+  await saveFlow();
+}
+// A saved copy of an example stays as it was, also when the example itself was improved
+// since; F5 and Upload then go on with the old one. Boxes that the example has now and the
+// copy lacks tell it: Microflow asks, once for each copy and version ("Keep").
+const exampleLacks = (doc, example) => {
+  const have = new Set(doc.nodes.map((n) => n.id));
+  return example.nodes.filter((n) => !have.has(n.id));
+};
+async function exampleNewer() {
+  const { id, example: name } = flow;
+  if (!id || !name || flow.side !== undefined || flow.partner) return;
+  const now = await api("examples/" + encodeURIComponent(name)).catch(() => null);
+  if (!now || now.flow.chips?.length || flow.id !== id) return;
+  const lacks = exampleLacks(flow, now.flow);
+  // “Lesson 11 · Logic” is Lesson 5 now: an old number on screen would name another lesson.
+  const lesson = (s) => /^Lesson \d+/.exec(s || "")?.[0];
+  const moved = lesson(flow.name) && lesson(now.flow.name) !== lesson(flow.name);
+  if (!lacks.length && !moved) return;
+  const key = "mf.exampleKept." + id,
+    version = lacks.map((n) => n.id).join() + (moved ? now.flow.name : "");
+  try {
+    if (localStorage.getItem(key) === version) return;
+  } catch {}
+  choose(`There is a newer “${now.flow.name}”`, [[`This is your older saved copy, “${flow.name}”.`, moved && "The lessons have new numbers.", lacks.length && `It lacks: ${lacks.map((n) => n.label || n.type).join(", ")}.`].filter(Boolean).join(" "), "The new one opens as a copy of its own; this one stays among your saved flows. For the board: ↥ Upload again."], [
+    { label: "Open the new version", primary: true, run: attempt(() => openExample({ name, title: now.flow.name })) },
+    {
+      label: "Keep this one",
+      run: () => {
+        try {
+          localStorage.setItem(key, version);
+        } catch {}
+      },
+    },
+  ]);
+}
+// On a board with a screen of its own, the example shows its value there as well.
+const EXAMPLE_SCREENS = { "learn-05-map-range": { from: "knob", label: "Knob: " } };
+async function exampleScreen(name) {
+  const want = EXAMPLE_SCREENS[name];
+  const from = want && flow.nodes.find((x) => x.id === want.from);
+  if (!from || !periBoard()?.features?.includes("display") || flow.nodes.some((x) => x.type === "display")) return;
+  const n = { id: newNodeId(), type: "display", label: "Screen", x: from.x + 195, y: from.y + 110, config: Object.fromEntries(catalog.display.fields.map((f) => [f.key, f.default])) };
+  Object.assign(n.config, { row: 0, size: "2", label: want.label });
+  n.name = autoName(n);
+  flow.nodes.push(n);
+  flow.edges.push({ from: from.id, to: n.id });
+  changed();
+  render();
+  await saveFlow();
+}
 async function openExample(e) {
   if (dirty && !confirm("Discard unsaved changes?")) return;
   dirty = false;
@@ -271,6 +370,9 @@ async function openExample(e) {
   if (e.side !== undefined) return void (await loadFlow(await splitSaved({ ...saved, example: e.name }, true, e.side), "example"));
   await api("flows", { ...saved, example: e.name }); // the board can then tell which one it runs (lib/progfw.js)
   await loadFlow(saved.id, "example");
+  await exampleLed(e.name);
+  await examplePart(e.name);
+  await exampleScreen(e.name);
   toast(`Added ${e.number ? `#${e.number} ` : ""}"${e.title}" to Saved flows.${boardNote ? ` ${boardNote}` : ""}`);
 }
 
@@ -362,7 +464,7 @@ function addDesign(e) {
   const project = ["id", "name", "example", "side", "product", "partner"];
   undoStack.at(-1).project = Object.fromEntries(project.map((k) => [k, flow[k]])); // Undo: that project again
   Object.assign(flow, { name: e.title, nodes: [], edges: [], parts: [] });
-  for (const k of ["id", "words", "uses", "phone", "places", "tabs", "example", "side", "product", "partner"]) delete flow[k];
+  for (const k of ["id", "words", "uses", "watchdog", "phone", "places", "tabs", "example", "side", "product", "partner"]) delete flow[k];
   currentTab = null;
   selected = selectedLink = pending = null;
   updateTestsButton();
@@ -412,8 +514,10 @@ function showExamplesSide(side) {
     renderBoardTests();
     if (!$("partExamples").childElementCount)
       renderPartExamples().catch((e) => toast(e.message));
-  } else if (!$("exampleFlows").childElementCount)
-    renderExampleFlows().catch((e) => toast(e.message));
+  } else {
+    if (!$("exampleFlows").childElementCount) renderExampleFlows().catch((e) => toast(e.message));
+    renderProducts().catch((e) => toast(e.message)); // complete circuits, below them (products.js)
+  }
 }
 for (const b of document.querySelectorAll(".example-side"))
   b.onclick = () => showExamplesSide(b.dataset.side);
@@ -426,11 +530,8 @@ function showPaletteTab(name) {
   $("libraryPane").hidden = name !== "library";
   $("examplesPane").hidden = name !== "examples";
   $("partsPane").hidden = name !== "parts";
-  $("productsPane").hidden = name !== "products";
   if (name === "parts" && typeof buildPartPalette === "function") buildPartPalette();
   if (name === "examples") showExamplesSide(examplesSide);
-  if (name === "products" && typeof renderProducts === "function")
-    renderProducts().catch((e) => toast(e.message)); // products.js
   if (typeof filterTab === "function") filterTab(); // palettesearch.js: the search follows the tab
 }
 for (const t of document.querySelectorAll(".palette-tab"))

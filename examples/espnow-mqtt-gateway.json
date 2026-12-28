@@ -1,5 +1,5 @@
 {
-  "description": "ESP-NOW sample 3 of 3 · Gateway board (any ESP32 on your WiFi): bridges the two protocols. Sensor levels heard over ESP-NOW (sensor/+/level) are published to the MQTT broker (microflow/<device>/gateway/level), so this PC, phones and the Devices list can see them; commands sent to microflow/<device>/gateway/light over MQTT are broadcast over ESP-NOW as home/light (e.g. to Lesson 10 boards). ESP-NOW boards then need no WiFi of their own; set their ESP-NOW channel to your router's channel.",
+  "description": "ESP-NOW sample 3 of 3 · Gateway board (any ESP32 on your WiFi): bridges the two protocols. Sensor levels heard over ESP-NOW (sensor/+/level) are published to the MQTT broker (microflow/<device>/gateway/level), so this PC, phones and the Devices list can see them; commands sent to microflow/<device>/gateway/light over MQTT are broadcast over ESP-NOW as home/light (to boards with a Radio in on that topic). ESP-NOW boards then need no WiFi of their own; set their ESP-NOW channel to your router's channel.",
   "flow": {
     "name": "ESP-NOW ↔ MQTT gateway",
     "nodes": [

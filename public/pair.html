@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Test board · Microflow</title>
+    <script src="panelook.js"></script>
     <style>
       * { box-sizing: border-box; }
       body { margin: 0; height: 100vh; display: flex; flex-direction: column; background: #193d32; font: 14px "DM Sans", system-ui, sans-serif; color: #eaf5e3; }
@@ -83,6 +84,10 @@
       #empty { margin: 12vh auto; text-align: center; font-size: 18px; max-width: 560px; }
       #empty button { font-size: 20px; padding: 12px 24px; background: #c3e7aa; color: #122e26; font-weight: 700; }
       iframe { flex: 1; width: 100%; border: 0; }
+      /* While the board's window loads, its two halves are there already (pairpage.js). */
+      @media (min-width: 1100px) {
+        main.one.halves section:not(#blank) { background: linear-gradient(to right, #f3f5ee calc(100% - var(--pane-side, 50vw)), #b9cdc0 0 calc(100% - var(--pane-side, 50vw) + 9px), #fff 0); }
+      }
       /* One board: the whole page is for it, and the question is one line below. */
       main.one { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) auto; }
       #blank h2, #blank .ask > p:not(.say) { display: none; }

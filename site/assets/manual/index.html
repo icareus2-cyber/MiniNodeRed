@@ -184,7 +184,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <div class="card"><span class="tag">EDITOR</span><h3>Undo everything</h3><p><kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes any edit of the flow, up to 100 steps, even after a save. New button starts an empty flow.</p></div>
     <div class="card"><span class="tag">C/C++</span><h3>C/C++ in the simulator</h3><p>C/C++ nodes run in ▶ Simulate. New <code>onError()</code> handles lost WiFi or MQTT, low memory and restarts.</p></div>
     <div class="card"><span class="tag">UPLOAD</span><h3>USB without a broker</h3><p>✓ Compile no longer needs a broker. The upload window offers “Upload without MQTT (USB only)”.</p></div>
-    <div class="card"><span class="tag">BOARDS</span><h3>Board fixes</h3><p>ESP32-C3 uploads through its own USB, ESP32-CAM upload help, Pico GP25 LED usable in flows.</p></div>
+    <div class="card"><span class="tag">BOARDS</span><h3>Board fixes</h3><p>ESP32-C3 uploads through its own USB.</p></div>
     <div class="card"><span class="tag">SIMULATE</span><h3>ADC slider</h3><p>Analog inputs get a slider for the reading while simulating, in step with the VIRTUAL PINS strip.</p></div>
   </div>
 </section>
@@ -211,7 +211,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 
   <h3>What you need for a real board</h3>
   <ul>
-    <li>An ESP8266 or ESP32 board (ESP32, S3, C3, C6, P4, ESP32-CAM, TTGO T-Display, Heltec…), a Raspberry Pi Pico or a Realtek BW16, and a USB <b>data</b> cable.</li>
+    <li>An ESP8266 or ESP32 board (ESP32, S3, C3, C6, Freenove S3 CAM, TTGO T-Display, Heltec…) and a USB <b>data</b> cable.</li>
     <li>Chrome or Edge, to talk to the board over USB from the browser (Web Serial).</li>
     <li>For WiFi features: the network name and password, and an MQTT broker the board can reach.</li>
   </ul>
@@ -316,7 +316,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <h3>SD card <small>(new)</small></h3>
   <ol class="steps">
     <li>PARTS › PORTS › <b>SD card</b>. ESP32 boards only; the card must be FAT32.</li>
-    <li>Wiring: an SPI module on CS, SCK, MISO, MOSI, or <b>Wiring: SD_MMC</b> for a board's own slot. ESP32-CAM, Freenove ESP32-S3 CAM and Waveshare ESP32-S3-ETH fill in their slot's pins.</li>
+    <li>Wiring: an SPI module on CS, SCK, MISO, MOSI, or <b>Wiring: SD_MMC</b> for a board's own slot. Freenove ESP32-S3 CAM and Waveshare ESP32-S3-ETH fill in their slot's pins.</li>
     <li>Wire a value into the SD card's <b>Output pin</b>: each value is added as a line to <code>/log.csv</code>, starting with the seconds since start. A data logger without code.</li>
     <li>For more, use C/C++ nodes and the <b>Files (SD card)</b> templates (see <a href="#cpp">C/C++ nodes</a>).</li>
   </ol>
@@ -328,7 +328,6 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <h3>Board notes</h3>
   <ul>
     <li><b>ESP32-C3 with two Type-C sockets:</b> uploads go through the chip's own USB, and Serial moves to that socket. Don't use pins 18/19 in a flow (they are the USB lines); Microflow warns you.</li>
-    <li><b>Raspberry Pi Pico / Pico 2:</b> GP25, the onboard LED, can now be used in flows.</li>
   </ul>
 </section>
 
@@ -636,11 +635,10 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <div class="wrap"><table>
     <tr><th>#</th><th>Example</th><th>What it shows</th></tr>
     <tr><td>56</td><td>Phone switch panel (ESP32-C3)</td><td>Switches pins from the <a href="#phone">phone panel</a> over MQTT</td></tr>
-    <tr><td>57</td><td>ESP8266 starter (NodeMCU, D1 mini)</td><td>Blue LED on GPIO 2 (on when LOW), FLASH button on GPIO 0</td></tr>
+    <tr><td>57</td><td>ESP8266 starter (NodeMCU)</td><td>Blue LED on GPIO 2 (on when LOW), FLASH button on GPIO 0</td></tr>
     <tr><td>58</td><td>ESP32 starter (DevKit V1 / DevKitC)</td><td>Blue LED on GPIO 2 (on when HIGH), BOOT button on GPIO 0</td></tr>
     <tr><td>59</td><td>ESP32-C3 SuperMini starter</td><td>LED on GPIO 8 (on when LOW), BOOT on GPIO 9, native USB</td></tr>
     <tr><td>60</td><td>ESP32-C6 SuperMini starter</td><td>RGB LED (WS2812) on GPIO 8 blinks green, BOOT on GPIO 9</td></tr>
-    <tr><td>61</td><td>Waveshare ESP32-P4-WIFI6 starter</td><td>No LED: reports “alive · uptime” every 5 s, a terminal command tests the CPU</td></tr>
     <tr><td>62A · 62B</td><td>ESP8266 ↔ ESP32 I2C link test</td><td>Two chips talk over 3 wires, no WiFi: NodeMCU as controller, ESP32 as peripheral at address 8</td></tr>
     <tr><td>63–65</td><td>ESP8266 NodeMCU + 1-, 2- or 4-channel relay module <small>(PRODUCTS tab)</small></td><td>Relays on D1, D2, D5, D6, switched from the terminal or on-screen switches (<a href="#product">see above</a>)</td></tr>
     <tr><td>66</td><td>ESP8266 NodeMCU + 8-channel relay module <small>(PRODUCTS tab)</small></td><td>Relays on D0–D7 (D8 stays free: it stops the board from booting), relays powered by their own 5 V supply</td></tr>
@@ -680,7 +678,6 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <tr><td>“Failed to open serial port”</td><td>Another program holds the port: Arduino IDE's monitor, PuTTY, another browser tab or Microflow window. Close it, or press ■ Stop on Microflow's own monitor.</td></tr>
     <tr><td>No port listed</td><td>Use a data cable, not a charge-only one. Some boards need a USB-serial driver (CH340, CP210x).</td></tr>
     <tr><td>Upload stops: wrong chip</td><td>The board chosen doesn't match the chip. Use the offered button to switch, or 🔍 Chip info to see which boards fit.</td></tr>
-    <tr><td>ESP32-CAM won't upload</td><td>It has no USB of its own. <b>On the ESP32-CAM-MB base:</b> hold the base's IO0 button, press and release RST on the camera board, release IO0, then upload again; if that fails, use a short cable or a powered hub. <b>On a USB-serial adapter:</b> wire IO0 to GND, press RST, upload, then remove the wire and press RST to run.</td></tr>
     <tr><td>Unreadable text in the monitor</td><td>Set 115200 baud or use <b>Auto-detect baud</b>. Repeating <code>Fatal exception</code> lines at 74880 mean the chip is crash-looping: reset it and upload again.</td></tr>
     <tr><td>Board doesn't reach MQTT</td><td><code>127.0.0.1</code> on a board means the board itself: use the broker's LAN address or a cloud broker. For EMQX Cloud Serverless use port 8883 on an ESP32.</td></tr>
     <tr><td>Two boards keep disconnecting</td><td>They share a Device ID. Give each board its own, or leave it blank for the automatic one.</td></tr>

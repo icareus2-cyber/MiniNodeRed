@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const app = fs.readFileSync(path.join(__dirname, "../public/app.js"), "utf8");
-const code = /let buildBarHide = null;\r?\nfunction buildBar\([\s\S]*?\r?\n\}\r?\n/.exec(app)[0];
+const code = /let buildBarHide = null;\r?\n[\s\S]*?function buildBar\([\s\S]*?\r?\n\}\r?\n/.exec(app)[0];
 
 // Just enough of a page for buildBar().
 function page() {

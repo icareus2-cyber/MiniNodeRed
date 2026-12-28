@@ -116,25 +116,12 @@ test("Serial port part: lines in, text out, on each board family's UART", () => 
   assert.match(src("esp32", { ending: "crlf" }), /mfUart\.print\("\\r\\n"\);/);
   // Never SoftwareSerial: the ESP8266 has no hardware UART to spare.
   assert.throws(() => build(uart("esp8266"), { ...settings, board: "esp8266" }), /cannot use a Serial port part: its only hardware UART/);
-  const { boards } = require("../lib/boards");
-  const ofFamily = (family) => Object.keys(boards).find((b) => boards[b].family === family);
-  // Pico: a hardware UART when both pins belong to it, else the PIO (TX first).
-  assert.match(src(ofFamily("rp2040")), /SerialPIO mfUart\(5, 4\);/);
-  const pico = uart(ofFamily("rp2040"));
-  pico.parts[0].pins = { rx: 5, tx: 4 };
-  pico.nodes[0].config.pin = 5;
-  pico.nodes[2].config.pin = 4;
-  const hw = build(pico, { ...settings, board: pico.board }).source;
-  assert.match(hw, /SerialUART& mfUart = Serial2;/);
-  assert.match(hw, /mfUart\.setTX\(4\); mfUart\.setRX\(5\); mfUart\.begin\(38400\);/);
   // As a terminal: "<command> <data>" sends data and is answered; saved parts read lines.
   const term = src("esp32", { mode: "terminal", command: "Led" });
   assert.match(term, /if \(cmd == "led"\) \{\s*node0\(data\);/);
   assert.doesNotMatch(esp32, /unknown command \(say/);
   assert.throws(() => src("esp32", { mode: "terminal", command: "two words" }), /Command word/);
-  // BW16 has no Serial port part yet; a board has one at most.
-  const bw = ofFamily("ameba");
-  assert.throws(() => build(uart(bw), { ...settings, board: bw }), /cannot use a Serial port part yet/);
+  // A board has one at most.
   const two = uart("esp32");
   two.parts.push({ id: "u2", type: "uart", name: "Second", pins: { rx: 18, tx: 19 } });
   assert.throws(() => validate(two), /one Serial port part/);

@@ -8,3 +8,4 @@ __pycache__/
 site/assets/*
 !site/assets/manual/
 site/.wrangler/
+_to_delete/

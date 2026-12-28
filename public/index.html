@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Microflow · Embedded flow studio</title>
+    <script src="panelook.js"></script>
     <link rel="stylesheet" href="style.css" />
     <link
       rel="icon"
@@ -60,7 +61,7 @@
         </div>
         <div class="dock-tabs" role="group" aria-label="What to show">
           <button id="tabEdit" type="button" aria-pressed="true" title="Only the flow">✎ Edit</button
-          ><button id="tabTest" type="button" aria-pressed="false" title="Only the Test board. The project is saved first; the boards stay connected when you switch">🧪 Test</button
+          ><button id="tabTest" type="button" aria-pressed="false" title="Upload the program to the board and test it, on one page. The project is saved first; the boards stay connected when you switch">🧪 Upload &amp; Test</button
           ><button id="tabBoth" type="button" aria-pressed="false" title="The flow and the Test board side by side: drag the line between them">◫ Both</button
           ><button id="tabFloat" type="button" aria-pressed="false" title="The Test board in a window of its own, for a second monitor">⧉ Own window</button>
         </div>
@@ -143,15 +144,7 @@
               aria-selected="false"
               title="Examples for the pane you work in. Peripheral devices: board designs (a click puts one on the board, in place of what is there) and board tests. CPU program: example flows (click to open one as a new flow)"
             >
-              EXAMPLES</button
-            ><button
-              class="palette-tab"
-              data-tab="products"
-              role="tab"
-              aria-selected="false"
-              title="Products: a complete circuit (a board with its parts wired, e.g. an ESP8266 with a relay module). Click one to open it as a new flow; Wiring shows how to connect it"
-            >
-              PRODUCTS
+              EXAMPLES
             </button>
           </div>
           <input
@@ -191,10 +184,8 @@
             </div>
             <div id="progExamples">
               <div id="exampleFlows"></div>
+              <div id="productList"></div>
             </div>
-          </div>
-          <div id="productsPane" hidden>
-            <div id="productList"></div>
           </div>
           <div class="tip">
             <span>✦</span><strong>Small chip. Big ideas.</strong>
@@ -211,7 +202,7 @@
               <span class="design-title">▣ PERIPHERAL DEVICES</span>
               <span class="design-sub" id="periSub">board design · CPU as a component</span>
               <span class="design-actions"
-                ><button id="periTidy" title="Put the parts you moved back in the automatic layout">Tidy</button
+                ><button id="periTidy" title="Puts both sides in order again: the parts on the board and the boxes of the program (Undo brings the old places back)">⇅ Tidy both sides</button
                 ><button id="periSwap" title="Swap the two panes left ↔ right">⇄</button
                 ><button
                   id="periFloat"
@@ -369,8 +360,8 @@
               TARGET DEVICE
             </div>
             <label
-              title="What you build on: a product (a board with its parts wired, e.g. an ESP8266 with a relay module) or a bare board"
-              >Product<select id="product"></select
+              title="The board you build on"
+              >Board<select id="product"></select
             ></label>
             <details id="boardChoice" class="board-choice">
               <summary>
@@ -832,8 +823,10 @@
     <script src="seriallink.js"></script>
     <script src="undo.js"></script>
     <script src="boardmatch.js"></script>
+    <script src="i2csays.js"></script>
     <script src="iopanel.js"></script>
     <script src="radiokinds.js"></script>
+    <script src="loopcheck.js"></script>
     <script src="app.js"></script>
     <script src="panels.js"></script>
     <script src="browserfiles.js"></script>
@@ -853,7 +846,11 @@
     <script src="askai.js"></script>
     <script src="boardview.js"></script>
     <script src="partpics.js"></script>
+    <script src="lcdtext.js"></script>
+    <script src="screensetup.js"></script>
     <script src="chipuses.js"></script>
+    <script src="camerapage.js"></script>
+    <script src="beforebuild.js"></script>
     <script src="peripherals.js"></script>
     <script src="findboard.js"></script>
     <script src="testwindow.js"></script>
@@ -864,10 +861,13 @@
     <script src="consolesection.js"></script>
     <script src="codetemplates.js"></script>
     <script src="codecheck.js"></script>
+    <script src="nextstep.js"></script>
     <script src="examples.js"></script>
     <script src="products.js"></script>
+    <script src="tidy.js"></script>
     <script src="aiassist.js"></script>
     <script src="nodesays.js"></script>
+    <script src="displays.js"></script>
     <script src="extras.js"></script>
     <script src="sources.js"></script>
     <script src="wiredrag.js"></script>

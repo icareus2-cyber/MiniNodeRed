@@ -34,7 +34,7 @@ function showSimPins(pins, lcd) {
   updatePinLeds();
   updateSimSwitches();
   if (!simPins) simLcd = null;
-  else if (lcd) simLcd = new Map(lcd.map((l) => [l.row, l]));
+  else if (lcd) simLcd = new Map(lcd.map((l, k) => [l.log ? `${l.log}:${k}` : l.x ? `${l.row}:${l.x}` : l.row, l]));
   else if (!simLcd && flowHasDisplay()) simLcd = new Map();
   const strip = $("simPins");
   // The virtual LCD appears only for boards that have a screen (e.g. not ESP8266).
@@ -120,7 +120,7 @@ function showSimPins(pins, lcd) {
       canvas.dataset.kind = s.kind;
       canvas.dataset.target = s.target || "";
       if (s.main) canvas.dataset.main = "1";
-      if (s.kind !== "tft") canvas.style.width = w * 2 + "px"; // small screens drawn twice as large
+      if (!s.kind.startsWith("tft")) canvas.style.width = w * 2 + "px"; // small screens drawn twice as large
       canvas.setAttribute("aria-label", "Simulated " + title);
       box.append(el("span", "sim-title", s.title || title), canvas);
       strip.append(box);
@@ -146,6 +146,7 @@ const LCD_CSS = {
   orange: "#ff8000",
   red: "#ff0000",
   magenta: "#ff00ff",
+  blue: "#3b5bff",
 };
 // The screens the simulation draws: [width, height, title].
 const SIM_SCREENS = {
@@ -159,18 +160,29 @@ const SIM_SCREENS = {
 const i2cScreens = () =>
   chipFlow()
     .nodes.map((n) => (typeof pinNodeSignal === "function" ? pinNodeSignal(n)?.part : null))
-    .filter((p) => p?.type === "i2cdisplay");
+    .filter(isDisplayPart);
 const flowHasI2cScreen = () => i2cScreens().length > 0;
 // The board's own screen (TTGO: colour LCD, Heltec / Lolin32: OLED), else the first
 // I2C display part's.
 function simScreenKind() {
   const b = boards.find((x) => x.id === $("board").value)?.display;
   if (b) return b.height === 64 ? "oled" : "tft";
-  const s = i2cScreens()[0]?.config?.screen || "oled64";
+  const p = i2cScreens()[0];
+  if (p?.type === "tftdisplay") return tftKind(p);
+  const s = p?.config?.screen || "oled64";
   return s === "oled32" ? "oled32" : s.startsWith("lcd") ? s : "oled";
 }
 // The I2C display a part is: "sda,scl,address" (as lib/devices.js outputHost target).
+// A colour display part: its kind of virtual screen, by its size as it is turned.
+function tftKind(p) {
+  const m = /_(\d+)x(\d+)$/.exec(p.config.panel) || [0, 240, 240];
+  const [w, h] = Number(p.config.rotation) % 2 ? [+m[2], +m[1]] : [+m[1], +m[2]];
+  const kind = `tft${w}x${h}`;
+  SIM_SCREENS[kind] ||= [w, h, `Colour LCD ${w}×${h}`];
+  return kind;
+}
 const i2cTarget = (p) => {
+  if (p.type === "tftdisplay") return `tft${p.pins.dc}`;
   const c = p.config || {};
   const addr = c.addr && c.addr !== "auto" ? c.addr : String(c.screen || "oled64").startsWith("oled") ? "0x3C" : "0x27";
   return `${p.pins.sda},${p.pins.scl},${addr}`;
@@ -186,6 +198,10 @@ function simScreenList() {
   const list = own ? [{ kind: simScreenKind(), target: ownTarget, main: true }] : [];
   for (const [target, p] of seen) {
     if (target === ownTarget) continue;
+    if (p.type === "tftdisplay") {
+      list.push({ kind: tftKind(p), target, main: !list.length, title: `${SIM_SCREENS[tftKind(p)][2]} · ${p.name}` });
+      continue;
+    }
     const [sda, scl, addr] = target.split(",");
     list.push({
       kind: screenKindOf(p.config.screen),
@@ -212,14 +228,17 @@ function drawOneScreen(canvas) {
   g.fillRect(0, 0, canvas.width, canvas.height);
   g.textBaseline = "top";
   // (Lines of I2C display boxes belong to their own screen.)
-  for (const l of linesFor(canvas).filter((l) => !l.screen).sort((a, b) => a.row - b.row)) {
+  const lines = linesFor(canvas).filter((l) => !l.screen);
+  // A text ends where the next one on its row starts.
+  const roomOf = (l) => Math.min(canvas.width, ...lines.filter((m) => m.row === l.row && (m.dy || 0) === (l.dy || 0) && (m.x || 0) > (l.x || 0)).map((m) => m.x)) - (l.x || 4);
+  for (const l of lines.sort((a, b) => a.row - b.row)) {
     // Same layout as mfLcd(): 19 px rows, 6×8 px font scaled by size, clipped to the width.
     g.font = `bold ${8 * l.size}px Consolas, monospace`;
     g.fillStyle = LCD_CSS[l.color] || "#fff";
     g.fillText(
-      l.text.slice(0, Math.floor((canvas.width - 8) / (6 * l.size))),
-      4,
-      3 + l.row * 19,
+      l.text.slice(0, Math.floor(roomOf(l) / (6 * l.size))),
+      l.x || 4,
+      3 + l.row * 19 + (l.dy || 0),
     );
   }
 }
@@ -227,6 +246,18 @@ function drawOneScreen(canvas) {
 // Display node's row is 9 px high on the OLED; an I2C display box gives its own y.
 function drawSmallScreen(canvas, kind) {
   const g = canvas.getContext("2d");
+  if (kind.startsWith("tft")) {
+    // A colour display part (lib/tftfw.js): 6×8 px letters × size, each line in its colour.
+    g.fillStyle = "#000";
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.textBaseline = "top";
+    for (const l of linesFor(canvas)) {
+      g.font = `bold ${8 * l.size}px Consolas, monospace`;
+      g.fillStyle = LCD_CSS[l.color] || l.color || "#fff";
+      g.fillText(String(l.text), l.x || 0, l.y);
+    }
+    return;
+  }
   const lcd = kind.startsWith("lcd");
   g.fillStyle = lcd ? "#9bc23c" : "#000";
   g.fillRect(0, 0, canvas.width, canvas.height);
@@ -235,9 +266,9 @@ function drawSmallScreen(canvas, kind) {
   const cols = lcd ? (kind === "lcd2004" ? 20 : 16) : 21;
   for (const l of linesFor(canvas)) {
     const size = lcd ? 1 : Number(l.size) || 1;
-    const y = lcd ? 2 + (l.screen ? l.y : Number(l.row)) * 10 : l.screen ? l.y : Number(l.row) * 9 + 1;
+    const y = lcd ? 2 + (l.screen ? l.y : Number(l.row)) * 10 : l.screen ? l.y : Number(l.row) * 9 + 1 + (l.dy || 0);
     g.font = `${8 * size}px Consolas, monospace`;
-    g.fillText(String(l.text).slice(0, Math.floor(cols / size)), lcd ? 2 : 1, y);
+    g.fillText(String(l.text).slice(0, Math.floor((cols - (l.x || 0) / (lcd && l.screen ? 1 : 6)) / size)), (lcd ? 2 : 1) + (l.x || 0) * (lcd && l.screen ? 6 : 1), y);
   }
 }
 function updateSimLcd(event) {
@@ -245,15 +276,25 @@ function updateSimLcd(event) {
   if (event.clear && event.target) {
     for (const [k, l] of simLcd) if (l.target === event.target) simLcd.delete(k);
   } else if (event.clear) simLcd.clear();
-  else
-    simLcd.set(event.row, {
+  else if (event.whole) {
+    // Everything on a display wired to the board, as it is now.
+    for (const [k, l] of simLcd) if (l.target === event.target) simLcd.delete(k);
+    for (const l of event.whole) simLcd.set(l.row, l);
+  } else if (event.log) lcdLogInto(simLcd, event.drawn, event.log, event.row, event.below, event.x, event.to || Infinity); // lcdtext.js
+  else {
+    // (as lib/runtime.js: what stood to the right on this row is written over)
+    if (event.target) for (const [k, l] of simLcd) if (l.target === event.target && l.y === event.y) simLcd.delete(k);
+    if (!event.screen) for (const [k, l] of simLcd) if (!l.screen && l.row === event.row && (l.x || 0) >= (event.x || 0) && (l.x || 0) < (event.to || Infinity)) simLcd.delete(k);
+    simLcd.set(event.x ? `${event.row}:${event.x}` : event.row, {
       row: event.row,
+      ...(event.x ? { x: event.x } : {}),
       size: event.size,
       color: event.color,
       text: event.text,
       ...(event.screen ? { screen: event.screen, y: event.y } : {}),
       ...(event.target ? { target: event.target } : {}),
     });
+  }
   drawLcd();
 }
 const flowHasDisplay = () => flow.nodes.some((n) => n.type === "display") || flowHasI2cScreen();
@@ -1062,7 +1103,7 @@ function chipStatusIn(status) {
   const newBoard = status.id !== chipLast?.id || status.prog !== chipLast?.prog;
   chipLast = { ...status, at: Date.now() };
   // A COM number typed for this port belongs to this board from now on.
-  if (newBoard && browserSerial.port?.comTyped && status.id && typeof setComNote === "function") setComNote(status.id, browserSerial.port.comName);
+  if (browserSerial.port?.comTyped && status.id && typeof setComNote === "function" && comNotes()[status.id] !== browserSerial.port.comName) setComNote(status.id, browserSerial.port.comName);
   if (newBoard && typeof testWin !== "undefined") for (const p of testWin.panes) p.showConnect?.(); // its name
   if (restarted && typeof emuBoardRestarted === "function") emuBoardRestarted();
   chipMissed = 0;
@@ -1438,6 +1479,7 @@ const PUBLIC_BROKER = "test.mosquitto.org";
 $("upload").onclick = attempt(async () => {
   // A phone-control flow is uploaded only after 📱 PWA has set it up (phonecontrol.js).
   if (typeof pwaReadyCheck === "function" && !(await pwaReadyCheck())) return;
+  if (!(await readyToBuild("Upload"))) return; // beforebuild.js
   if (typeof openTestWindow === "function" && webSerialSupported) return openTestWindow({ upload: true });
   return uploadArea(false);
 });
@@ -1589,8 +1631,6 @@ async function uploadArea(compact = false) {
     fold.open = !host && !PANE; // the Test board asks above its boards (mqttcheck.js)
     area.append(fold);
   } else if (chooser) area.append(chooser.box);
-  // Realtek and Pico boards update over USB only (no remote update firmware).
-  const usbOnly = ["ameba", "rp2040"].includes(boards.find((b) => b.id === s.board)?.family);
   const methods = [
     [
       "web",
@@ -1614,8 +1654,7 @@ async function uploadArea(compact = false) {
     ],
   ].filter(
     ([m]) =>
-      (m === "usb" || !usbOnly || (m === "web" && awayFromServer() && boards.find((b) => b.id === s.board)?.family === "rp2040")) &&
-      (m !== "web" || webFlashSupported()),
+      m !== "web" || webFlashSupported(),
   );
   // Another computer whose browser reaches its USB: the server PC's cable (its COM
   // number) is not in the list, so it is not taken for this computer's; Program details
@@ -1633,9 +1672,7 @@ async function uploadArea(compact = false) {
       el(
         "p",
         "result-head fail",
-        usbOnly && webFlashSupported()
-          ? "⚠ This board type uploads only from the PC that runs Microflow: plug it into that PC. The port below is that PC's, not this computer's."
-          : `⚠ This page cannot use this computer's USB ports: ${window.isSecureContext ? "open it in Chrome or Edge on a computer" : "open it by its https:// address (https://micrologiclink.com) in Chrome or Edge"}. The port below is that of the PC running Microflow, not this computer's.`,
+        `⚠ This page cannot use this computer's USB ports: ${window.isSecureContext ? "open it in Chrome or Edge on a computer" : "open it by its https:// address (https://micrologiclink.com) in Chrome or Edge"}. The port below is that of the PC running Microflow, not this computer's.`,
       ),
     );
   const choice = el("div", "method-list");
@@ -1812,7 +1849,7 @@ async function uploadArea(compact = false) {
         "p",
         "port-reminder",
         error.stage === "upload"
-          ? `If ${port} is busy, it is usually Microflow's own earlier connection, still held by the USB driver: unplug the board, plug it back in, and upload again. If it stays busy, close any other program using it (Arduino IDE Serial Monitor, PuTTY, another Microflow window).`
+          ? `If the board does not answer, there are two cures: unplug its USB cable and plug it in again, or reset it (hold BOOT, press RESET once, let go of BOOT). Then upload again. If ${port} is busy, it is usually Microflow's own earlier connection, still held by the USB driver: unplug the board, plug it back in, and upload again. If it stays busy, close any other program using it (Arduino IDE Serial Monitor, PuTTY, another Microflow window).`
           : error.stage === "compile"
             ? `The firmware did not build, so nothing was sent to ${port}: the board keeps its program. The reason is in the last lines above${/Access is denied|being used by another process/i.test(error.detail || error.message) ? " (a file in the build folder is locked or read-only: close other programs using Microflow's builds folder, or delete that board's folder under builds, then upload again)" : ""}.`
             : "The upload stopped before flashing. If the message says the port is in use, unplug the board, plug it back in, and upload again.",
@@ -1833,6 +1870,7 @@ async function uploadArea(compact = false) {
   approve.onclick = attemptIn(compact && resultBox, async () => {
     if (compact && $("upload").disabled) throw Error("Another upload is running: wait for it to finish.");
     if (typeof pwaUploadGuard === "function") pwaUploadGuard(); // phonecontrol.js
+    if (compact && resultBox && typeof PANE !== "undefined" && PANE && !looseAsked(resultBox, () => approve.click())) return; // beforebuild.js
     showConsole("upload"); // the console follows the upload
     // Current settings, not the ones from when the dialog opened: the fix buttons
     // (e.g. Use test.mosquitto.org) change them while the dialog is open.

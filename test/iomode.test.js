@@ -86,8 +86,14 @@ test("the panel shows what the flow uses: messages with protocol and topic, pins
   assert.deepEqual(m.receives.map((c) => [c.protocol, c.to]), [["I2C", "address 8"]]);
   assert.deepEqual(m.inputs.map((c) => [c.kind, c.pin, c.active]), [["button", 14, 0], ["slider", 1, undefined], ["value", null, undefined]]);
   assert.deepEqual(m.outputs.map((c) => [c.kind, c.pin]), [["lamp", 2], ["value", 47]]);
-  const none = ioModel({ nodes: [{ id: "d", type: "debug", config: {} }], edges: [] });
+  const none = ioModel({ nodes: [{ id: "x", type: "status", config: {} }], edges: [] });
   assert.ok(Object.values(none).every((l) => !l.length));
+});
+
+test("an Inject is typed by hand, and Debug shows what came out", () => {
+  const m = ioModel(require("./fixtures/two-rows.json").flow);
+  assert.deepEqual(m.inputs.map((c) => [c.label, c.kind, c.value]), [["Temperature", "type", "22"], ["Door open or closed", "type", "open"]]);
+  assert.deepEqual(m.outputs.map((c) => [c.label, c.kind]), [["Alarm", "value"], ["Door", "value"]]);
 });
 
 test("lamps: off words, and the colours an RGB LED takes", () => {
@@ -137,6 +143,17 @@ test("the board's own RGB LED lights in Serial I/O mode too, and in a test on re
   assert.deepEqual(moves(14).moves, [true, true]);
 });
 
+test("the board's own plain LED lights in Serial I/O mode too; a relay on that pin does not move", () => {
+  const src = (type) => {
+    const f = { name: "t", nodes: [{ id: "i", type: "inject", config: { payload: "1", interval: 0 } }, { id: "o", type: "pin-out", config: { kind: type, signal: "on", pin: 2, part: "p" } }], edges: [{ from: "i", to: "o" }], parts: [{ id: "p", type, name: "x", pins: { pin: 2 }, config: {} }] };
+    return build(validate(f), { ...settings("freenove-s3cam-n16r8"), serialIo: true }).source;
+  };
+  const body = (s) => /void node1\(String value\) \{[\s\S]*?\n\}/.exec(s)[0];
+  assert.match(body(src("led")), /digitalWrite\(2,/);
+  assert.doesNotMatch(body(src("led")), /if \(!mfIo\)/);
+  assert.match(body(src("relay")), /if \(!mfIo\)/);
+});
+
 test("With Simulate: always in Serial I/O mode, on any board, without a jumper; never in a Release build", () => {
   const make = (board, x = {}) => build(validate({ ...flow(), nodes: flow().nodes.filter((n) => ["b", "led", "tx"].includes(n.id)).map((n) => (n.id === "b" ? { ...n, config: { pin: board === "esp8266" ? 5 : 14, pull: "pullup" } } : n)), edges: [{ from: "b", to: "led" }] }), { ...settings(board), ...x }).source;
   for (const board of ["freenove-s3cam", "esp32", "esp8266", "esp32s3"]) {
@@ -167,8 +184,8 @@ test("the board runs another program than the screen shows: nothing is sent or t
   const code = js.slice(js.indexOf("function ioMismatch"), js.indexOf("async function ioPin"));
   const page = (chip, screen, anyway) => {
     const sent = [];
-    const f = new Function("ioState", "progWanted", "autoProgram", "chipLast", "PANE", "ioPanel", "ioSim", "emuSend", code + "return ioCommand;");
-    return { sent, command: f(() => "io", screen, autoProgram, chip, "A", { anyway }, () => false, async (t) => sent.push(t)) };
+    const f = new Function("ioState", "progWanted", "autoProgram", "chipLast", "PANE", "ioPanel", "ioSim", "emuSend", "window", "emuLinked", code + "return ioCommand;");
+    return { sent, command: f(() => "io", screen, autoProgram, chip, "A", { anyway }, () => false, async (t) => sent.push(t), { parent: {} }, () => true) };
   };
   const on77 = { prog: "77", flow: "ESP-NOW chat", ex: "77A" };
   const other = page(on77, { hash: "78", name: "Bluetooth chat", ex: "78A" });
@@ -182,4 +199,71 @@ test("the board runs another program than the screen shows: nothing is sent or t
   const chosen = page(on77, older, "77" + "77b");
   await chosen.command("ping");
   assert.deepEqual(chosen.sent, ["ping"]);
+});
+
+test("a Radio in can be tried without a sender: its field starts with a message that gets through", () => {
+  const m = ioModel(require("./fixtures/two-rows.json").flow);
+  assert.deepEqual(m.receives.map((r) => [r.label, r.value]), [["Door sensor", "open"]]);
+  const { ioExample } = require("../public/iopanel");
+  const to = (type, config) => ioExample({ nodes: [{ id: "a", type: "mqtt-in" }, { id: "b", type, config }], edges: [{ from: "a", to: "b" }] }, "a");
+  assert.equal(to("threshold", { value: 30 }), "30");
+  assert.equal(to("compare", { op: "gt", value: "5" }), "6");
+  assert.equal(to("compare", { op: "lt", value: "5" }), "4");
+  assert.equal(to("debug", {}), "1");
+  assert.equal(to("pin-out", { kind: "led", signal: "on" }), "on");
+  assert.equal(to("pin-out", { kind: "rgbled", signal: "color" }), "green");
+});
+
+test("an output that does not move on the board says why", () => {
+  const { ioNotDriven } = require("../public/iopanel");
+  const led = { pin: 2, plain: true }, rgb = { pin: 48, own: true }, relay = { pin: 5 }, text = { pin: null };
+  const same = { state: "same" }, older = { state: "older" };
+  assert.match(ioNotDriven(relay, "io", same, true), /Only on this screen.*GPIO 5/);
+  assert.match(ioNotDriven(led, "io", same, false), /Only on this screen.*GPIO 2/); // an older server's program
+  assert.equal(ioNotDriven(led, "io", same, true), "");
+  assert.equal(ioNotDriven(rgb, "io", same, false), "");
+  for (const r of [led, rgb, relay]) {
+    assert.match(ioNotDriven(r, "io", older, true), /not on the board yet/);
+    assert.equal(ioNotDriven(r, "real", same, true), "");
+    for (const s of ["sim", "", "wait"]) assert.equal(ioNotDriven(r, s, null, true), "");
+  }
+  assert.equal(ioNotDriven(text, "io", older, true), "");
+});
+
+test("a knob read with 8 bits gives 0 to 255 in the simulation too", () => {
+  const { ioReading } = require("../public/iopanel");
+  assert.deepEqual([0, 2048, 4095].map((x) => ioReading(x, 8, "esp32")), [0, 128, 255]);
+  assert.deepEqual([4095, 1023].map((x, k) => ioReading(x, null, ["esp32", "esp8266"][k])), [4095, 1023]);
+  assert.equal(ioReading(1023, 8, "esp8266"), 255);
+});
+
+test("which topics a listening box takes, with + and #", () => {
+  const { ioTopicTakes } = require("../public/iopanel");
+  for (const [f, t, yes] of [["a/b", "a/b", true], ["a/b", "a/c", false], ["a/+", "a/c", true], ["a/+", "a/c/d", false], ["a/#", "a/c/d", true], ["#", "a", true], ["a/b/c", "a/b", false]]) assert.equal(ioTopicTakes(f, t), yes, f + " " + t);
+});
+
+test("Test board without a board, or with a silent one: what is typed starts the simulation", async () => {
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "../public/iopanel.js"), "utf8").replace(/\r\n/g, "\n");
+  const code = js.slice(js.indexOf("async function ioReady"), js.indexOf("async function ioCommand"));
+  const run = async (linked, chipLast, answers, sim = false) => {
+    const why = [];
+    const f = new Function("PANE", "ioSim", "window", "emuLinked", "chipLast", "handshake", code + "return ioReady;");
+    await f("A", () => sim, { parent: { simulateNow: async (w) => why.push(w) } }, () => linked, chipLast, async () => answers)();
+    return why;
+  };
+  assert.deepEqual(await run(false, null, null), ["No board is connected"]);
+  assert.deepEqual(await run(true, null, null), ["The board on USB does not answer"]);
+  assert.deepEqual(await run(true, null, { id: "x" }), []); // it answered: the board gets it
+  assert.deepEqual(await run(true, { id: "x" }, null), []);
+  assert.deepEqual(await run(false, null, null, true), []); // simulated already
+});
+test("a pin the board does not have is said by name, with the pins that do", () => {
+  const { misfitRows } = require("../public/iopanel");
+  const { checkPin } = require("../lib/boards");
+  const why = (pin, use) => misfitRows(checkPin("ttgo-t-display", pin, use, "Knob").errors)[0];
+  assert.deepEqual([why(1, "adc").what, why(1, "adc").why], ["Knob", "GPIO 1 on this board has no analog input."]);
+  assert.match(why(1, "adc").use, /GPIO 32, 33, .*39$/);
+  assert.match(why(7, "out").why, /has no GPIO 7/);
+  assert.match(why(36, "out").why, /only be an input/);
+  assert.deepEqual(misfitRows(["Another problem."]), [{ what: "", why: "Another problem.", use: "" }]);
 });

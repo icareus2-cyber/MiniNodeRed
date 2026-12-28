@@ -38,7 +38,7 @@ const takesKind = (box) => {
   const first = extrasOf(box)[0];
   if (!first) return extraKind(box);
   const x = extraEntry(first);
-  return !x || x.own || ["packAll", "template", "throttle", "scale"].includes(x.id) ? null : ["threshold", "hysteresis"].includes(x.id) ? "number" : "digital";
+  return !x || x.own || ["packAll", "template", "throttle", "scale"].includes(x.id) ? null : ["threshold", "hysteresis", "when"].includes(x.id) ? "number" : "digital";
 };
 const signalOf = (box) => (isPinNode(box) ? pinNodeSignal(box, periBoard()) : null);
 
@@ -80,14 +80,64 @@ function fitWire(a, b, notes) {
       if (extrasOf(b).length === 0 || extraEntry(extrasOf(b)[0])?.id === "invert") add(b, "scale", { inMin: 0, inMax: 1, outMin: 0, outMax: top });
       notes.push(`on = ${top}, off = 0`);
     } else if (signalOf(a)?.part.type === "potentiometer" && !extrasOf(a).length) {
+      // 0 to 255 (brightness) is just what the chip gives at 8 bits: a setting of the knob,
+      // no box. Not when something else reads the knob too: that wants the fine steps.
+      if (top === 255 && unused && [undefined, "", "native"].includes(a.config.bits)) {
+        a.config.bits = "8";
+        notes.push(`${nodeTitle(a)} is read as 0 to 255 (its Resolution: 8 bits), just what ${nodeTitle(b)} takes`);
+        return "";
+      }
       const max = 2 ** (Number(a.config.bits) || (periBoard()?.family === "esp8266" ? 10 : 12)) - 1;
       add(b, "scale", { inMin: 0, inMax: max, outMin: 0, outMax: top });
       notes.push(`the whole turn of ${nodeTitle(a)} is 0 to ${top}`);
     }
   }
-  if (takesKind(b) === "number" && ["threshold", "hysteresis"].includes(extraEntry(extrasOf(b)[0] || { type: "" })?.id) && givesKind(a) !== "number")
+  if (takesKind(b) === "number" && ["threshold", "hysteresis", "when"].includes(extraEntry(extrasOf(b)[0] || { type: "" })?.id) && givesKind(a) !== "number")
     return `${nodeTitle(b)} looks at a level now. Take that limit out here and add it at the sensor: then ${nodeTitle(a)} can control ${nodeTitle(b)} too.`;
   return "";
+}
+// Before a wire to the camera's trigger: a button to GND gives 0 while pressed, and a
+// sensor's number needs a limit. Both are put behind the input.
+function fitTrigger(a, notes) {
+  const unused = !flow.edges.some((e) => e.from === extraEnd(a).id);
+  const add = (id) => addExtra(a, EXTRAS.find((x) => x.id === id), true);
+  if (extraTurned(a) && !extrasOf(a).length) {
+    if (!unused) return `${nodeTitle(a)} gives 0 while pressed. Select it and add “Turn it round” first.`;
+    add("invert");
+    notes.push("pressed = a picture (“Turn it round” was added)");
+  } else if (givesKind(a) === "number") {
+    if (!unused) return `${nodeTitle(a)} gives a number. Select it and add “Limit” first.`;
+    add("threshold");
+    notes.push("a limit was added: set from which value it takes a picture");
+  }
+  return "";
+}
+// In the camera's Properties: what makes it take a picture.
+function triggerBlock(cam, again) {
+  const area = el("div", "extras sources");
+  area.append(el("div", "group-label", "WHAT TAKES THE PICTURE"));
+  const every = Number(cam.config.every) || 0;
+  const wired = flow.edges.some((e) => e.to === cam.id);
+  area.append(el("p", "muted", wired ? "What is ticked or wired here." : every ? `Nothing ticked: it takes one by itself every ${every} ms.` : "Nothing yet: tick something, or set a time in “With nothing on its trigger”."));
+  for (const c of packChoices(cam).filter((n) => n !== cam)) {
+    const wire = () => flow.edges.find((e) => e.from === extraEnd(c).id && e.to === cam.id);
+    const label = el("label", "pack-tick");
+    const tick = Object.assign(el("input"), { type: "checkbox", checked: !!wire() });
+    tick.onchange = () => {
+      if (tick.checked) connectNodes(c, cam);
+      else {
+        remember(`disconnect ${nodeTitle(c)} from ${nodeTitle(cam)}`);
+        const gone = wire();
+        flow.edges = flow.edges.filter((e) => e !== gone);
+        changed();
+      }
+      render();
+      again();
+    };
+    label.append(tick, document.createTextNode(` ${nodeTitle(c)}`));
+    area.append(label);
+  }
+  return area;
 }
 // The count an “all of them” box needs follows its wires.
 function syncJoins() {
@@ -99,6 +149,7 @@ function syncJoins() {
 }
 // ── In Properties of an output ──
 function sourcesBlock(box, again, title = "") {
+  if (box.type === "camera") return periBoard()?.linux ? null : triggerBlock(box, again);
   if (boxDir(box) !== "out" || periBoard()?.linux) return null;
   const area = el("div", "extras sources");
   const text = !signalOf(box) || extraKind(box) === "text";

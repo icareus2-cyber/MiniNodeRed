@@ -1,13 +1,12 @@
 // Products: start from a complete circuit (examples/products/*.json): a board with its
 // parts already wired, e.g. an ESP8266 NodeMCU with a relay module, and a starter flow.
-// - PRODUCTS tab (left palette): a click opens the product's starter flow as a new flow.
-// - Device panel: Product replaces Board. A product sets its board and adds its parts
-//   to the board on screen (those it lacks); a bare board is a product without parts.
-//   The board itself is behind "Change board" (the same choice, for other variants).
+// They stand under EXAMPLES → CPU program, below the examples: a click opens the product's
+// starter flow as a new flow. (They had a tab of their own before, and stood with the
+// boards in the Device panel, which now lists boards only.)
 // The flow remembers its product (flow.product; in a multi-chip project chip.product),
 // as long as its board is the product's board.
 let products = null; // from /api/products, loaded once
-let productsAllChips = false; // PRODUCTS tab: every card, not only the chosen chip's
+let productsAllChips = false; // every card, not only the chosen chip's
 
 const loadProducts = async () => (products ||= await api("products"));
 const productBoard = (p) => p.board;
@@ -21,7 +20,7 @@ const boardLabel = (id) => boards.find((b) => b.id === id)?.label || id;
 const productAdmin = () =>
   !!(accountMe?.user?.admin || (accountMe && !accountMe.user && accountMe.open && !accountMe.guest));
 
-// ── PRODUCTS tab ────────────────────────────────────────────────
+// ── Under EXAMPLES ────────────────────────────────────────────────
 async function renderProducts() {
   const box = $("productList");
   const list = await loadProducts();
@@ -34,8 +33,8 @@ async function renderProducts() {
     add.onclick = attempt(() => editProduct(null));
     box.append(add);
   }
-  box.append(el("div", "group-label", "PRODUCTS"));
-  if (!list.length) box.append(el("p", "muted", "No products yet."));
+  box.append(el("div", "group-label", "COMPLETE CIRCUITS · WITH THEIR WIRING"));
+  if (!list.length) box.append(el("p", "muted", "None yet."));
   // Only the cards for the chip chosen in the Device panel (ESP8266, ESP32-S3 …),
   // unless "All chips" is ticked.
   const chipOf = (id) => {
@@ -100,7 +99,7 @@ async function renderProducts() {
 async function productsChanged() {
   products = null;
   await loadProducts();
-  if (!$("productsPane").hidden) await renderProducts();
+  if (!$("examplesPane").hidden) await renderProducts();
   syncProduct();
 }
 
@@ -191,7 +190,7 @@ function editProduct(p) {
         changed();
       }
       await productsChanged();
-      toast(fresh ? `Saved “${saved.title}” as a product: everyone can start from it in PRODUCTS.` : `Saved “${saved.title}”.`);
+      toast(fresh ? `Saved “${saved.title}” as a product: everyone can start from it under EXAMPLES.` : `Saved “${saved.title}”.`);
     })();
   };
   modal(fresh ? "Save this flow as a product" : `Edit product · ${p.title}`, form);
@@ -214,31 +213,22 @@ async function openProduct(p) {
   if (p.number) await api("flows", { ...saved, example: "products/" + p.name }); // its number shows (examples.js)
   await loadFlow(saved.id, "example");
   toast(
-    `Opened ${p.number ? `#${p.number} ` : ""}“${p.title}”. Wire it as shown under Wiring (PRODUCTS tab), then upload it over USB.${boardNote ? ` ${boardNote}` : ""}`,
+    `Opened ${p.number ? `#${p.number} ` : ""}“${p.title}”. Wire it as shown under Wiring (EXAMPLES, at the bottom), then upload it over USB.${boardNote ? ` ${boardNote}` : ""}`,
   );
 }
 
-// ── Device panel: Product in place of Board ─────────────────────
-// Options: the products (p:<name>), then every bare board (b:<board id>).
+// ── Device panel: the board ─────────────────────
+// Options: every board (b:<board id>).
 let productChoiceKey = "";
 function fillProductChoice() {
   const box = $("product");
   // Rebuilt when a product is saved, renamed or deleted (not on every board change).
-  const key = JSON.stringify([products?.map((p) => [p.name, p.title, p.number]), boards.length]);
+  const key = String(boards.length);
   if (key === productChoiceKey) return;
   productChoiceKey = key;
-  const group = (label, items) => {
-    const g = el("optgroup");
-    g.label = label;
-    g.append(...items);
-    return g;
-  };
   const option = (value, text) => Object.assign(el("option", "", text), { value });
   box.replaceChildren(
-    ...(products?.length
-      ? [group("Products · a board with its parts", products.map((p) => option(`p:${p.name}`, `${p.number ? `#${p.number} ` : ""}${p.title}`)))]
-      : []),
-    group("Boards", boards.map((b) => option(`b:${b.id}`, b.label))),
+    ...boards.map((b) => option(`b:${b.id}`, b.label)),
   );
 }
 
@@ -252,10 +242,9 @@ function syncProduct() {
   const found = products?.find((x) => x.name === holder.product);
   const p = found && productBoard(found) === board ? found : null;
   if (holder.product && products && !p) delete holder.product;
-  $("product").value = p ? `p:${p.name}` : `b:${board}`;
+  $("product").value = `b:${board}`;
   $("boardSummary").textContent = boardLabel(board);
-  $("boardChoice").hidden = !p; // a bare board is chosen in Product itself
-  if (!p) $("boardChoice").open = false;
+  $("boardChoice").hidden = true; // (the list above has every board)
 }
 
 // Switches the board through the Board list's own handler (it asks to save first,
@@ -268,35 +257,19 @@ async function switchBoard(id) {
 }
 
 $("product").onchange = attempt(async () => {
-  const [kind, name] = [$("product").value.slice(0, 1), $("product").value.slice(2)];
   const holder = productHolder();
-  if (kind === "b") {
-    if (await switchBoard(name)) {
-      if (holder.product) changed();
-      delete holder.product;
-    }
-    return syncProduct();
+  if (await switchBoard($("product").value.slice(2))) {
+    if (holder.product) changed();
+    delete holder.product;
   }
-  const p = (await loadProducts()).find((x) => x.name === name);
-  if (!p || !(await switchBoard(productBoard(p)))) return syncProduct();
-  // The parts the board on screen lacks (same type on the same pin counts as there).
-  const has = (want) =>
-    chipParts().some((x) => x.type === want.type && JSON.stringify(x.pins) === JSON.stringify(want.pins));
-  const missing = p.parts.filter((x) => !has(x));
-  // The parts are one undo step (examples.js). The product, like the board, is the
-  // Device panel's: Undo takes the parts back and leaves both.
-  if (missing.length) addDesign({ title: p.title, parts: missing });
-  else toast(`“${p.title}”: the board already has its parts.`);
-  productHolder().product = p.name;
-  changed();
   syncProduct();
 });
 
 // The board can change elsewhere too (a flow opened, a chip switched, Change board).
 $("board").addEventListener("change", syncProduct);
-// The PRODUCTS tab follows the board: its chip's cards only.
+// The list follows the board: its chip's cards only.
 $("board").addEventListener("change", () => {
-  if (!$("productsPane").hidden) renderProducts().catch(() => {});
+  if (!$("examplesPane").hidden) renderProducts().catch(() => {});
 });
 loadProducts()
   .then(syncProduct)

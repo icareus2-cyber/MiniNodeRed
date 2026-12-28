@@ -1315,10 +1315,20 @@ async function testWinUploads(fresh = false) {
       let area;
       try {
         area = await uploadArea(true);
+        pane.misfit = false;
       } catch (e) {
-        area = el("p", "result-head fail", "✗ " + e.message);
+        // A pin or part that this board does not have (iopanel.js), or something else.
+        const board = $("board").value;
+        const errors = (await api("analyze", { flow: chipFlow(), board }).catch(() => null))?.errors || [];
+        if (!errors.length && e.status === 400) errors.push(e.detail || e.message);
+        pane.misfit = errors.length > 0;
+        // For the line above the pane: which pin, by name.
+        const first = misfitRows(errors)[0];
+        pane.misfitSays = first?.what ? `${first.what}: ${/(?:GPIO|pin) \d+/.exec(first.why)?.[0] || "its pin"} cannot be used on this board` : "see below what is missing";
+        area = errors.length ? misfitCard(errors, shortBoard(board)) : el("p", "result-head fail", "✗ " + e.message);
       }
       if (run !== twBuilding) return; // a newer run owns the panes now
+      pane.box.classList.toggle("has-misfit", pane.misfit);
       if (last) (area.querySelector?.(".upload-result") || area).append?.(last);
       pane.upload.replaceChildren(area);
       pane.showComLabel(); // the upload method, and with it the port

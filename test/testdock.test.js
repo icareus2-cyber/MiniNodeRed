@@ -48,5 +48,7 @@ test("Simulate and Real board each keep their own layout; one board has its prog
   assert.equal(above("real", {}, false, 2), false);
   assert.equal(above("sim", {}, false, 2), true);
   assert.equal(above("real", { "mf.program.beside.real1": "1" }, true), true);
-  assert.equal(above("sim", { "mf.program.real1": "1", "mf.program.sim1": "0" }, false), false);
+  assert.equal(above("sim", { "mf.program.real2": "1", "mf.program.sim2": "0" }, false, 2), false);
+  // One board alone on the page: always both when it opens, whatever was hidden before.
+  assert.equal(above("real", { "mf.program.real1": "0" }, false), true);
 });

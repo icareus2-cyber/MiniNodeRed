@@ -1,54 +1,86 @@
 {
-  "description": "Lesson 3 · Timing without delay(): a Pulse train sends 1, waits, sends 0, waits, and repeats, so the board keeps running in between. The top row blinks forever; the bottom row flashes 5 times and stops. Study: Pulse train (ON/OFF time, count) and the square wave on the Oscilloscope.",
+  "description": "Lesson 3 · Blink: Lesson 2 with one box more. While the button is held the lamp blinks, half a second on and half a second off. The box in the middle counts the time without delay(), so the board goes on with everything else meanwhile. In Test board press Hold beside Button. Study: time in a program.",
   "flow": {
     "name": "Lesson 3 · Blink",
     "nodes": [
-      {"id":"blink","type":"pulse-train","label":"Blink 500/500 ms","x":45,"y":40,"config":{"high":500,"low":500,"count":0,"delay":0}},
-      {"id":"led","type":"pin-out","label":"LED (GPIO 2)","x":240,"y":40,"name":"OUT2","config":{"kind":"led","signal":"on","pin":2,"mode":"level"}},
-      {"id":"blinkLog","type":"debug","label":"Blink","x":240,"y":125,"config":{}},
-      {"id":"blinkScope","type":"test-scope","label":"Blink signal","x":435,"y":40,"config":{"window":5}},
-      {"id":"flash","type":"pulse-train","label":"5 short flashes","x":45,"y":300,"config":{"high":100,"low":400,"count":5,"delay":1000}},
-      {"id":"led2","type":"pin-out","label":"LED 2 (GPIO 4)","x":240,"y":300,"name":"OUT4","config":{"kind":"led","signal":"on","pin":4,"mode":"level"}},
-      {"id":"flashScope","type":"test-scope","label":"Flash signal","x":435,"y":300,"config":{"window":5}}
+      {
+        "id": "button",
+        "type": "pin-in",
+        "label": "Button",
+        "x": 45,
+        "y": 40,
+        "name": "BTN14",
+        "config": {
+          "kind": "button",
+          "signal": "level",
+          "pin": 14,
+          "part": "part1"
+        }
+      },
+      {
+        "id": "blink",
+        "type": "arduino",
+        "extra": "light",
+        "label": "LED · Blink while on",
+        "x": 240,
+        "y": 40,
+        "config": {
+          "vars": "// Added to LED\n// Blink while on. While the input is on it sends 1 and 0 in turn, every half second. Off: 0.\nbool lit = false;",
+          "message": "bool now = value.toFloat();\nif (now && !timerOn(\"blink\")) {\n  lit = true;\n  send(1);\n  startTimer(\"blink\", 500); // ms\n}\nif (!now) {\n  stopTimer(\"blink\");\n  lit = false;\n  send(0);\n}",
+          "loop": "if (timerDone(\"blink\")) {\n  lit = !lit;\n  send(lit);\n  startTimer(\"blink\", 500); // ms\n}"
+        }
+      },
+      {
+        "id": "light",
+        "type": "pin-out",
+        "label": "LED",
+        "x": 435,
+        "y": 40,
+        "name": "OUT2",
+        "config": {
+          "kind": "led",
+          "signal": "on",
+          "pin": 2,
+          "mode": "level",
+          "part": "part2"
+        }
+      }
     ],
     "edges": [
-      {"from":"blink","to":"led"},
-      {"from":"blink","to":"blinkLog"},
-      {"from":"blink","to":"blinkScope"},
-      {"from":"flash","to":"led2"},
-      {"from":"flash","to":"flashScope"}
+      {
+        "from": "button",
+        "to": "blink"
+      },
+      {
+        "from": "blink",
+        "to": "light"
+      }
     ],
     "parts": [
-      {"id":"part1","type":"led","name":"LED (GPIO 2)","pins":{"pin":2},"config":{"active":"high"}},
-      {"id":"part2","type":"led","name":"LED 2 (GPIO 4)","pins":{"pin":4},"config":{"active":"high"}}
+      {
+        "id": "part1",
+        "type": "button",
+        "name": "Button",
+        "pins": {
+          "pin": 14
+        },
+        "config": {
+          "pull": "pulldown",
+          "debounce": 50
+        }
+      },
+      {
+        "id": "part2",
+        "type": "led",
+        "name": "LED",
+        "pins": {
+          "pin": 2
+        },
+        "config": {
+          "active": "high"
+        }
+      }
     ]
   },
-  "tests": [
-    {
-      "name": "1 LED goes on and off about every 500 ms",
-      "steps": [
-        {
-          "op": "expect",
-          "topic": "microflow/{{device}}/debug/blinkLog",
-          "match": "equals",
-          "value": "1",
-          "timeout": 1500
-        },
-        {
-          "op": "expect",
-          "topic": "microflow/{{device}}/debug/blinkLog",
-          "match": "equals",
-          "value": "0",
-          "timeout": 1200
-        },
-        {
-          "op": "expect",
-          "topic": "microflow/{{device}}/debug/blinkLog",
-          "match": "equals",
-          "value": "1",
-          "timeout": 1200
-        }
-      ]
-    }
-  ]
+  "tests": []
 }

@@ -18,8 +18,6 @@ test("the pins tried leave out serial, flash, PSRAM and input-only pins", () => 
   for (const p of [19, 20, 33, 35, 37, 43, 44]) assert.ok(!s3.includes(p), `S3 GPIO${p}`);
   assert.ok(s3.includes(8) && s3.includes(9));
   assert.ok(!scan.scanPins(boards.esp8266).includes(16), "ESP8266 GPIO16 has no open drain");
-  const pico = Object.values(boards).find((b) => b.family === "rp2040");
-  assert.equal(scan.scanPins(pico), null);
 });
 
 test("the second pass powers the built-in OLED; SPI screens are left alone", () => {

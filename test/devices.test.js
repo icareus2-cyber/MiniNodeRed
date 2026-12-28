@@ -149,9 +149,9 @@ test("board checks: pins per device, camera board, shared I2C bus", () => {
     /GPIO 4 is not an analog input/,
   );
   assert.equal(errors(sensorFlow({ device: "volt", pin: 34 })), "");
-  // The camera needs the ESP32-CAM board.
+  // The camera needs a camera board.
   assert.match(errors(sensorFlow({ device: "camera" })), /has no camera/);
-  assert.equal(errors(sensorFlow({ device: "camera" }), "esp32cam"), "");
+  assert.equal(errors(sensorFlow({ device: "camera" }), "freenove-s3cam"), "");
   // Two gyroscopes: one bus, two addresses; Radio I2C peripheral cannot share it.
   const two = (a, b) =>
     flowOf(
@@ -469,7 +469,7 @@ test("firmware: sensors", { skip: !gxx && "g++ not found" }, () => {
 });
 
 test(
-  "firmware: camera builds for the ESP32-CAM board",
+  "firmware: camera builds for a camera board",
   { skip: !gxx && "g++ not found" },
   () => {
     const got = firmware(
@@ -484,23 +484,13 @@ test(
           "  memset(mfCamFrame, 100, sizeof(mfCamFrame)); mfFakeNow += 1000; S::loop();\n  memset(mfCamFrame, 200, sizeof(mfCamFrame) / 2); mfFakeNow += 1000; S::loop();",
         ],
       ],
-      "esp32cam",
+      "freenove-s3cam",
     );
     assert.deepEqual(got[0], ["42"]);
     assert.deepEqual(got[1], [
       '{"brightness":100,"motion":0.0}',
       '{"brightness":150,"motion":50.0}',
     ]);
-    const { source } = build(sensorFlow({ device: "camera" }), {
-      board: "esp32cam",
-      ssid: "n",
-      host: "h",
-      profile: "release",
-      ota: false,
-    });
-    assert.match(source, /c\.pin_d0 = 5;/);
-    assert.match(source, /c\.pin_sccb_sda = 26;/);
-    assert.match(source, /c\.pin_pwdn = 32;/);
     // Freenove ESP32-S3 WROOM CAM: ESP32-S3-EYE camera pins, octal PSRAM.
     const s3 = build(sensorFlow({ device: "camera" }), {
       board: "freenove-s3cam",

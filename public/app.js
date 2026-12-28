@@ -618,6 +618,7 @@ function attempt(fn) {
 function changed() {
   dirty = true;
   if (typeof syncJoins === "function") syncJoins(); // sources.js
+  if (typeof syncCameraPages === "function") syncCameraPages(flow.nodes, catalog["web-page"]?.fields.find((f) => f.key === "html")?.default); // camerapage.js
   $("saveState").textContent =
     typeof helpActive === "function" && helpActive()
       ? "Help example · not saved"
@@ -805,7 +806,7 @@ function render() {
       if (tOut) types.append(part("out", tOut, !!n.vtype, both));
       e.append(types);
     }
-    e.append(el("div", "node-value", nodeValues.get(n.id) ?? ""));
+    e.append(el("div", "node-value" + (/^✋/.test(nodeValues.get(n.id)) ? " stopped" : ""), nodeValues.get(n.id) ?? ""));
     // A custom node has an input / output only when its group has them.
     const def = n.type === "custom" ? n.config.def : null;
     const sides = def
@@ -837,6 +838,8 @@ function render() {
             ? " pending"
             : ""),
       );
+      const trigger = side === "in" && n.type === "camera";
+      if (trigger) p.classList.add("trigger");
       if (outName) {
         p.style.top = portTop(k) + "px";
         p.dataset.port = String(k + 1);
@@ -849,6 +852,8 @@ function render() {
           ? ` (pulse at count ${n.config["preset" + (k + 1)]})`
           : "") +
         (portType ? ` (${TYPE_LABEL[portType]})` : "");
+      if (trigger) p.title = "Trigger (may stay empty): takes a picture when this goes on";
+      else if (n.type === "camera") p.title = "The picture just taken: wire it to Web out, Screen, Debug …";
       p.onpointerdown = (event) => dragWire(event, n, side, k); // wiredrag.js
       p.onclick = (event) => {
         event.stopPropagation();
@@ -866,6 +871,9 @@ function render() {
       };
       e.append(p);
     }
+    const plus = typeof nextButton === "function" && nextButton(n); // nextstep.js
+    if (plus) e.append(plus);
+    if (hasScreenSetup(n)) e.append(screenSetupButton(n, true)); // screensetup.js
     // Camera: 🖼 opens its latest picture in a floating window.
     if (n.type === "camera") {
       const b = el("button", "camera-view", "🖼");
@@ -880,15 +888,27 @@ function render() {
       };
       e.append(b);
     }
-    if (n.type === "inject") {
+    const testing = typeof PANE !== "undefined" && PANE;
+    const arrives = testing && /^(mqtt|ble)-in$/.test(n.type);
+    if (n.type === "inject" || arrives) {
       const b = el("button", "inject-trigger", "▶");
-      b.title = "Inject payload into running test";
+      b.title = arrives ? "As if this message arrived: no broker or other board needed" : "Inject payload into running test";
+      // In 🧪 Test board: a click on the box goes to where its value is typed, and ▶ sends
+      // what was typed there last (iopanel.js). MQTT in and its like have it there too: ▶
+      // stands for the message that nobody sends yet.
+      const typed = () => (testing && ioPanel.sent.get(n.id)) ?? (arrives ? ioExample(flow, n.id) : n.config.payload) ?? "1";
+      if (testing)
+        e.addEventListener("click", (event) => {
+          if (!event.target.closest("button")) document.querySelector(`.io-panel [data-inject="${n.id}"]`)?.select();
+        });
       // Emulating, or nothing running on the PC but a board linked: the board's own
       // Inject fires (over USB or the LAN), as on the real circuit (emulate.js).
       b.onclick = attempt(() =>
-        emuActive
-          ? emuSend(`send ${n.id} ${n.config.payload ?? "1"}`)
-          : triggerNode(n.id),
+        testing
+          ? ioCommand(`send ${n.id} ${typed()}`)
+          : emuActive
+            ? emuSend(`send ${n.id} ${n.config.payload ?? "1"}`)
+            : triggerNode(n.id),
       );
       e.append(b);
     }
@@ -986,6 +1006,12 @@ async function stillTaken(id, payload) {
   }
   if (!info?.image) return;
   const n = flow.nodes.find((m) => m.id === id);
+  // Pictures one after another by itself: not a file for each. The first, and while its
+  // 🖼 window is open one every 2 s.
+  if (n && cameraAlone(n) && stills.get(id)?.name) {
+    const open = stillWindows.get(id);
+    if (!open || open.closed || Date.now() - stills.get(id).at < 2000) return;
+  }
   try {
     const saved = await api("camera/save", {
       url: info.image,
@@ -1725,7 +1751,7 @@ const PALETTE_PRESETS = {
       label: "Motion camera",
       icon: "📷",
       needs: "camera",
-      help: "The image sensor of an AI-Thinker ESP32-CAM or Freenove ESP32-S3 WROOM CAM: pictures at a set interval. Settings in Properties.",
+      help: "The image sensor of an Freenove ESP32-S3 WROOM CAM: pictures at a set interval. Settings in Properties.",
       config: { device: "camera" },
     },
   ],
@@ -1746,7 +1772,10 @@ function countPalette() {
 }
 // Settings of a new node that differ from the field's default (which flows saved
 // without the setting rely on): a new Inject fires only when triggered.
-const PALETTE_NEW = { inject: { interval: 0 } };
+// A new Camera shows what moves: small pictures, compressed by the camera, by itself.
+const PALETTE_NEW = { inject: { interval: 0 }, camera: { size: "VGA", color: "jpeg", every: 250 }, arduino: { trigger: "change" } };
+// Does this Camera take pictures by itself (nothing on its trigger)?
+const cameraAlone = (n) => Number(n.config?.every) > 0 && !flow.edges.some((e) => e.to === n.id);
 // Inputs from outside the chip over the USB serial port: offered on the PARTS tab
 // (INPUTS) and drawn in Peripheral devices (peripherals.js), like a GPIO input. The
 // node in the CPU program is the part itself.
@@ -1907,7 +1936,7 @@ const NEEDS = {
   wifi: "WiFi",
   espnow: "ESP-NOW (ESP32 boards)",
   webserver: "a web server (ESP32 or ESP8266 boards)",
-  camera: "a camera (AI-Thinker ESP32-CAM or Freenove ESP32-S3 WROOM CAM)",
+  camera: "a camera (Freenove ESP32-S3 WROOM CAM)",
   localbroker: "an ESP32 board (it runs the local MQTT broker)",
   stillcam: "the Freenove ESP32-S3 WROOM CAM board",
   hotspot: "a Wi-Fi hotspot (ESP32 or ESP8266 boards)",
@@ -2323,6 +2352,7 @@ function fillNodeProps(area, popup = false) {
   area.append(kind, nodeSaysBox(n)); // nodesays.js: what it does, in plain words
   // A timer, counter, C/C++ … after an input or before an output (extras.js).
   if (!n.extra && fromBoard(n)) for (const more of [sourcesBlock(n, () => showNode()), extrasBlock(n, () => showNode())]) if (more) area.append(more);
+  if (hasScreenSetup(n)) area.append(screenSetupButton(n), lineWays(n)); // screensetup.js
   field({ key: "label", label: "Label", type: "text" }, n);
   // Variable name: checked and applied when you leave the box or press Enter.
   const nameLabel = el(
@@ -2434,7 +2464,14 @@ function fillNodeProps(area, popup = false) {
   }
   // Input pin / Output pin: the pin and its signal, from this chip's parts.
   if (typeof isPinNode === "function" && isPinNode(n)) area.append(...pinNodeChooser(n));
-  for (const f of def.fields) if (shown(f) && !f.advanced) field(f, n.config);
+  // How often a knob or a sensor sends: near the top, in seconds (peripherals.js).
+  const polled = typeof isPolled === "function" && isPolled(n);
+  if (polled) {
+    const first = area.querySelector(".group-label");
+    if (first) first.before(everyRow([n]));
+    else area.append(everyRow([n]));
+  }
+  for (const f of def.fields) if (shown(f) && !f.advanced && !(polled && ["interval", "bits", "send"].includes(f.key))) field(f, n.config);
   // Advanced settings: folded away until needed; open when any is in use.
   const advanced = def.fields.filter((f) => f.advanced && shown(f));
   if (advanced.length) {
@@ -2982,7 +3019,10 @@ function log(event) {
   // Compile / upload progress: the bar at the top, and the upload window's bar.
   if (event.kind === "progress") {
     if (stopJob?.usb && event.action === "upload" && event.stage === "upload" && stopJob.phase === "before") stopJob.set("write"); // stopupload.js
-    buildBar(event);
+    // One bar for one job: an upload in 🧪 Test shows there, not in the editor behind it too.
+    const own = $("compile").disabled || $("upload").disabled;
+    const behind = (typeof PANE !== "undefined" && PANE) || /\bdock-(test|both)\b/.test(document.body.className);
+    if (own || !behind || ($("buildBar") && !$("buildBar").hidden)) buildBar(event);
     otaView?.update(event.pct);
     // A browser upload goes on after its compile: its next step shows at once (webflash.js).
     if (event.done && event.ok && event.action === "compile" && typeof uploadCompiled === "function") uploadCompiled();
@@ -3312,12 +3352,15 @@ function codeTemplate(n, pass = true) {
     ...outs.map((m) => `//   ${pad(m.name)}  → ${what(m)}`),
     "// Pins are set up by their parts (Peripheral devices): no pinMode() needed.",
   ].join("\n");
+  // A pin's value: only a new one counts. A button on screen, a message or text that comes
+  // in again is a new event, although it is the same: those run each time.
+  const trigger = ins.every((m) => m.type === "pin-in" && m.config.signal !== "rx") ? "change" : "message";
   const message = [
-    "// Runs each time an input sends a value; `from` names that input.",
+    `// Runs ${trigger === "change" ? "when an input has a new value" : "each time an input sends a value"}; \`from\` names that input.`,
     ...(pass || !outs.length ? [] : ["// Nothing yet: ⚙ Gen code writes it, or write it yourself. For example:"]),
     ...outs.map((o, k) => `${pass ? "" : "// "}${o.name} = ${ins.length ? ins[k % ins.length].name : "value"};`),
   ].join("\n");
-  return { vars, setup: "", message, loop: "", error: "" };
+  return { vars, setup: "", message, loop: "", error: "", trigger };
 }
 // Is the code still the default or a template (so a new template may replace it)?
 function codeUntouched(n) {
@@ -3357,9 +3400,10 @@ function wiresRemoved(before) {
 // ── The C/C++ pop-up: the node's code as one program page ──
 // At the top, the wired inputs and outputs, declared from the wires (made again
 // each time, not stored); then the node's own variables, loop() and, when they have
-// code, setup(), onMessage() and onError() (its sections; typing one adds it). Typing splits the page back
+// code, setup(), onChange() (or onMessage()) and onError() (its sections; typing one adds it). Typing splits the page back
 // into the sections; a C syntax check below shows only when something is wrong.
-const CODE_FUNCS = { setup: "setup", loop: "loop", onMessage: "message", onError: "error" };
+// onMessage() and onChange() are one section; which of the two is n.config.trigger.
+const CODE_FUNCS = { setup: "setup", loop: "loop", onMessage: "message", onChange: "message", onError: "error" };
 function codeWires(n) {
   const unique = (list) => [...new Map(list.map((m) => [m.id, m])).values()];
   const ins = unique(upstreamOf(n));
@@ -3379,20 +3423,33 @@ function codeWires(n) {
 // A screen output also gets the screen's own calls (clear, colour, text), drawn
 // straight on the screen object the firmware makes for it: { usage, run(text) }
 // or null. usage: reference lines; run: lines that draw `text`, for loop().
-//   Display node (built-in LCD/OLED, lib/displayfw.js): mfLcdClear(), mfLcd().
+//   Display node (built-in LCD/OLED, lib/displayfw.js): the words in its text (lcdtext.js).
 //   Output pin on an I2C display part (lib/devices.js): mfOled<addr> (Adafruit
 //   SSD1306) or mfLcd<addr> (LiquidCrystal I2C), one per I2C address.
+const codeWords = (name) => [
+  `//   ${name} = "one\\ntwo";              /* \\n = Enter: the next line */`,
+  `//   ${name} = "{row 1}{left 40}hello"; /* row 0 = top; pixels from the left (a character LCD: letters) */`,
+  `//   ${name} = "{yellow}{large}hello";  /* white green yellow cyan orange red magenta blue; small medium large */`,
+  `//   ${name} = "{clear}hello";          /* empties the whole screen first */`,
+  `//   ${name} = String("Temp ") + x;     /* with a variable: String( ) around the first text */`,
+];
 function codeScreen(m) {
-  if (m.type === "display")
+  if (m.type === "display") return { run: (t) => [`${m.name} = String("{clear}{yellow}") + ${t};`] };
+  const part = m.type === "pin-out" ? pinNodeSignal(m)?.part : null;
+  if (part?.type === "tftdisplay") {
+    const s = `mfTft${part.pins.dc}`;
     return {
       usage: [
-        "//   mfLcdClear();                        /* clears the whole screen */",
-        '//   mfLcd(0, 2, ST77XX_RED, "hello");    /* row 0-6, size 1-3, colour, text */',
-        "/*   colours: ST77XX_WHITE GREEN YELLOW CYAN ORANGE RED MAGENTA (OLED: white only) */",
+        `//   ${s}.fillScreen(0);                 /* clears the whole screen */`,
+        `//   ${s}.setTextColor(0xF800);          /* 0xFFFF white, 0xF800 red, 0x07E0 green, 0x001F blue */`,
+        `//   ${s}.setTextSize(2);                /* 1-5 */`,
+        `//   ${s}.setCursor(0, 40);              /* x, y in pixels */`,
+        `//   ${s}.print("hello");`,
+        `//   ${s}.fillRect(0, 80, 60, 20, 0x07E0); /* x, y, width, height, colour */`,
       ],
-      run: (t) => ["mfLcdClear();", `mfLcd(0, 2, ST77XX_YELLOW, String(${t}));`],
+      run: (t) => [`${s}.fillScreen(0);`, `${s}.setTextColor(0xFFFF);`, `${s}.setTextSize(2);`, `${s}.setCursor(0, 0);`, `${s}.print(${t});`],
     };
-  const part = m.type === "pin-out" ? pinNodeSignal(m)?.part : null;
+  }
   if (part?.type !== "i2cdisplay") return null;
   const c = part.config || {};
   const oled = String(c.screen || "oled64").startsWith("oled");
@@ -3480,8 +3537,7 @@ function codeDevice(m) {
       // No list of its own: the shutter and the settings are one sensor block in setup().
       usage: [
         ...codeCameraSetup(c),
-        `/*   it is an end point: the picture stays in memory (no wire after it); to send it */`,
-        `/*   on, raise a shared variable here and let another C/C++ node send it to a USB to PC node */`,
+        `/*   the picture stays in memory; where it is goes to what is wired after the Camera */`,
         "/*   still pictures; for motion use an Image sensor instead (one camera: not both) */",
       ],
     };
@@ -3502,7 +3558,7 @@ function codeDevice(m) {
     const [v, what] = CODE_SERVO[signal] || CODE_SERVO.angle;
     return { cls: "Servo", sample: v, usage: [say(v, what)] };
   }
-  if (kind === "i2cdisplay") {
+  if (kind === "i2cdisplay" || kind === "tftdisplay") {
     const screen = codeScreen(m);
     return {
       cls: "Screen",
@@ -3511,7 +3567,7 @@ function codeDevice(m) {
         say('"hello"', "writes hello on its own line"),
         say("42.5", "numbers are written as text"),
         ...(screen
-          ? ["/*   to clear, set the colour or draw anywhere, in loop(): */", ...screen.usage]
+          ? ["/*   where and how, inside the text (more in ⚙ Screen setup): */", ...codeWords(m.name), ...(screen.usage ? ["/*   or draw anywhere with the display's own functions, in loop(): */", ...screen.usage] : [])]
           : []),
       ],
     };
@@ -3669,7 +3725,7 @@ function codeDeclarations(n) {
   ];
 }
 // Outputs that take a whole JSON message (the others take one value).
-const CODE_JSON_OUT = new Set(["debug", "mqtt-out", "web-out", "web-page", "link-out", "arduino", "usb-out", "pwa"]);
+const CODE_JSON_OUT = new Set(["debug", "terminal-out", "mqtt-out", "web-out", "web-page", "link-out", "arduino", "usb-out", "pwa"]);
 const codeTakesJson = (m) =>
   CODE_JSON_OUT.has(m.type) || (m.type === "pin-out" && pinNodeSignal(m)?.part.type === "uart");
 // The JSON variable a fresh page defines (jsonOut when a wired node is called json).
@@ -3754,7 +3810,7 @@ function codePageText(n) {
   const setup = get("setup").trim();
   if (setup && setup !== CODE_TEMPLATE_SETUP) parts.push(block("setup", get("setup")));
   parts.push(block("loop", get("loop")));
-  if (get("message").trim()) parts.push(block("onMessage", get("message")));
+  if (get("message").trim()) parts.push(block(get("trigger") === "change" ? "onChange" : "onMessage", get("message")));
   if (get("error").trim()) parts.push(block("onError", get("error")));
   return parts.join("\n");
 }
@@ -3797,7 +3853,7 @@ function parseCodePage(text, n) {
     const ch = m[i];
     if ("({[".includes(ch)) {
       if (ch === "{" && !stack.length) {
-        const head = /(?:\bvoid\s+)?\b(setup|loop|onMessage|onError)\s*\(\s*\)\s*$/.exec(m.slice(from, i));
+        const head = /(?:\bvoid\s+)?\b(setup|loop|onMessage|onChange|onError)\s*\(\s*\)\s*$/.exec(m.slice(from, i));
         stack.push({ ch, i, func: head && { name: head[1], start: from + head.index, open: i } });
       } else stack.push({ ch, i });
     } else if (pairs[ch]) {
@@ -3815,6 +3871,10 @@ function parseCodePage(text, n) {
   }
   const sections = { vars: "", setup: "", loop: "", message: "", error: "" };
   const seen = new Set();
+  if (["onMessage", "onChange"].every((name) => funcs.some((f) => f.name === name)))
+    return { error: "onMessage() and onChange(): use one of the two (onChange runs only for a new value)" };
+  if (funcs.some((f) => f.name === "onChange")) sections.trigger = "change";
+  else if (funcs.some((f) => f.name === "onMessage")) sections.trigger = "message";
   let rest = "";
   let at = 0;
   for (const f of funcs) {
@@ -3883,7 +3943,7 @@ function checkCodePage(text, n) {
       if (!ok) problems.push(`line ${no}: "${num[0]}" is not a C number (write ${num[1]})`);
     }
     // setup() / loop() need their return type.
-    const bare = /^(setup|loop|onMessage|onError)\s*\(\s*\)/.exec(line);
+    const bare = /^(setup|loop|onMessage|onChange|onError)\s*\(\s*\)/.exec(line);
     if (bare) problems.push(`line ${no}: write void ${bare[1]}() (a function needs its return type)`);
     // Outputs are written with =, they have no functions.
     for (const use of line.matchAll(/\b([A-Za-z_]\w*)\s*(\.|->)\s*([A-Za-z_]\w*)/g))
@@ -3901,7 +3961,11 @@ function checkCodePage(text, n) {
     if (statementEnd && !header && !continues && !insideList[k])
       problems.push(`line ${no}: missing ; at the end`);
   });
-  if (/\bdelay\s*\(/.test(m))
+  // Loops that hang the program (loopcheck.js).
+  const esp32 = boards.find((b) => b.id === $("board").value)?.family === "esp32";
+  for (const p of loopProblems(m, { waits: esp32 && /\bdelay\s*\(/.test(m), inputs: codeWires(n).ins.map((x) => x.name), shared: [...m.matchAll(/^\s*shared\s+[^;=]*?\b(\w+)\s*(?:\[[^\]]*\]\s*)?(?:=[^;]*)?;/gm)].map((x) => x[1]) }))
+    problems.push(`line ${m.slice(0, p.at).split("\n").length}: ${p.text}`);
+  if (/\bdelay\s*\(/.test(m) && boards.find((b) => b.id === $("board").value)?.family !== "esp32") // (there only this node waits, lib/delayfw.js)
     problems.push("delay() stops the whole board while it waits; use every(1000) or startTimer() in loop() instead");
   return problems;
 }
@@ -4161,14 +4225,7 @@ function showBoard() {
   // Board name, chip and drawing on the card (boardview.js).
   if (typeof showBoardCard === "function") showBoardCard();
   else $("chipName").textContent = b.family.toUpperCase();
-  // Realtek (BW16) and Raspberry Pi Pico boards have no remote update: USB only.
-  const usbOnly = b.family === "ameba" || b.family === "rp2040";
-  $("ota").disabled = usbOnly;
   otaChoiceState();
-  $("ota").parentElement.title =
-    usbOnly
-      ? `${b.label} updates over USB only (no remote update).`
-      : "";
   boardChanged();
   updatePalette();
   baudControls();
@@ -4320,6 +4377,7 @@ async function loadFlow(id, kind = "") {
   if (left) boardNote = boardNote ? `${boardNote} ${left}` : left;
   if (boardNote) toast(boardNote);
   updateTestsButton();
+  if (!PANE && kind !== "example") exampleNewer().catch(() => {}); // examples.js
   return true;
 }
 // After a flow is opened (saved flow, example, import) the Device panel and Properties
@@ -4537,7 +4595,43 @@ function confirmDeleteFlows(targets, after = () => $("modal").close()) {
   area.append(actions);
   modal(targets.length === 1 ? "Delete flow" : "Delete flows", area);
 }
-function deleteSelectedNode() {
+// MQTT in and MQTT out … come as a set, with a tick on the CPU (or as one part: the
+// Terminal). Deleting one of them takes the set out, and the tick: asked first. One of
+// several of the same kind goes alone. → the boxes that go too, or null: leave all as it is.
+function restOfSets(list) {
+  const rest = new Set();
+  for (const u of new Set(list.map(chipUseOf).filter(Boolean))) {
+    const mine = useNodes(u);
+    const last = list.some((n) => mine.includes(n) && !mine.some((m) => m.type === n.type && !list.includes(m)));
+    const others = mine.filter((m) => !list.includes(m));
+    if (!last || !others.length) continue;
+    // Its own name, and what it is when that does not say so: “Door sensor” (MQTT in).
+    const names = [...new Set(mine.map((m) => {
+      const kind = u.boxes.find(([, , type]) => type === m.type)[1].replace(/ \(.*/, "");
+      return nodeTitle(m) === kind ? kind : `“${nodeTitle(m)}” (${kind})`;
+    }))];
+    if (!confirm(`${names.slice(0, -1).join(", ")} and ${names.at(-1)} belong together.\n\nDelete ${names.length > 2 ? "all of them" : "both"}${u.part ? "" : `, and untick ${u.label} on the CPU`}?`)) return null;
+    for (const m of others) rest.add(m);
+  }
+  return rest;
+}
+// After boxes were deleted: a tick or a part on the board that has none left goes as well.
+function boardFollows(ids, before) {
+  const lost = before.filter((n) => ids.has(n.id));
+  for (const u of new Set(lost.map(chipUseOf).filter(Boolean)))
+    if (flow.uses?.includes(u.id) && !useNodes(u).length) flow.uses = flow.uses.filter((x) => x !== u.id);
+  if (flow.uses && !flow.uses.length) delete flow.uses;
+  const partsOf = (list) => new Set(list.filter(isPinNode).map((n) => pinNodeSignal(n, periBoard())?.part?.id).filter(Boolean));
+  const left = partsOf(flow.nodes);
+  const gone = [...partsOf(lost)].filter((id) => !left.has(id));
+  if (gone.length) flow.parts = flow.parts.filter((p) => !gone.includes(p.id));
+  if (flow.parts && !flow.parts.length) delete flow.parts;
+  if (gone.includes(selectedPart)) selectedPart = null;
+}
+// only: just these (Cut: they come back elsewhere), not what is left without a value.
+function deleteSelectedNode(only) {
+  const rest = selectedLink || only === true ? new Set() : restOfSets(selectedNodes());
+  if (!rest) return;
   if (selectedLink) remember("delete a connection");
   else if (selectedNodes().length)
     remember(
@@ -4558,18 +4652,32 @@ function deleteSelectedNode() {
   }
   const ids = new Set(selectedNodes().map((m) => m.id));
   if (!ids.size) return;
+  for (const m of rest) ids.add(m.id);
+  // One step out of the middle: what was before it goes on to what was behind it.
+  const middle = only !== true && ids.size === 1 && flow.nodes.find((m) => ids.has(m.id));
+  if (middle && !isPinNode(middle) && !nodeIsPart(middle) && !chipUseOf(middle) && flow.edges.filter((e) => e.to === middle.id).length === 1 && flow.edges.some((e) => e.from === middle.id)) {
+    removeExtra(middle, true); // extras.js
+    selected = null;
+    showNode();
+    return toast(`${nodeTitle(middle)} taken out; the wire goes on without it. Undo brings it back.`);
+  }
   for (const m of flow.nodes) if (m.extra && ids.has(m.extra)) ids.add(m.id); // what was added to it (extras.js)
+  const asked = ids.size;
+  if (only !== true) alsoGone(flow.nodes, flow.edges, ids, staysAlone); // nextstep.js
+  const more = ids.size - asked;
+  const before = flow.nodes;
   flow.nodes = flow.nodes.filter((node) => !ids.has(node.id));
   flow.edges = flow.edges.filter(
     (edge) => !ids.has(edge.from) && !ids.has(edge.to),
   );
   wiresRemoved(wires);
   if (ids.has(pending)) pending = null;
+  if (only !== true) boardFollows(ids, before);
   selected = null;
   changed();
   render();
   showNode();
-  toast(ids.size > 1 ? `${ids.size} nodes deleted` : "Selected node deleted");
+  toast(more ? `Deleted${goneWords(more)}. Undo brings all back.` : ids.size > 1 ? `${ids.size} nodes deleted` : "Selected node deleted");
 }
 $("deleteSelected").onclick = deleteSelectedNode;
 document.addEventListener("keydown", (event) => {
@@ -4710,7 +4818,7 @@ document.addEventListener("cut", (event) => {
   const data = copyNodes();
   event.clipboardData.setData("text/plain", JSON.stringify(data));
   event.preventDefault();
-  deleteSelectedNode();
+  deleteSelectedNode(true);
 });
 document.addEventListener("paste", (event) => {
   if (!canvasKeys(event)) return;
@@ -4826,6 +4934,14 @@ document.addEventListener("keydown", (event) => {
     const clip = storedClipboard();
     const menu = el("div", "ai-menu canvas-menu");
     menu.setAttribute("role", "menu");
+    // What next? first (nextstep.js); copy, paste and the like then fold away under it.
+    const next = n && selectedNodes().length === 1 && nextSteps(n, () => menu.remove());
+    const rest = next ? el("details", "menu-rest") : menu;
+    if (next) {
+      rest.append(el("summary", "", "Copy, delete …"));
+      rest.ontoggle = () => keepMenuIn(menu);
+      menu.append(next, rest);
+    }
     const item = (text, keys, enabled, run) => {
       const b = el("button", "");
       b.append(el("span", "", text), el("kbd", "", keys));
@@ -4835,10 +4951,10 @@ document.addEventListener("keydown", (event) => {
         menu.remove();
         run();
       };
-      menu.append(b);
+      rest.append(b);
     };
     const what = count > 1 ? `${count} nodes` : "node";
-    menu.append(
+    rest.append(
       el(
         "div",
         "ai-menu-title",
@@ -4850,7 +4966,7 @@ document.addEventListener("keydown", (event) => {
     item(`Copy ${what}`, "Ctrl+C", count, copyNodes);
     item(`Cut ${what}`, "Ctrl+X", count, () => {
       copyNodes();
-      deleteSelectedNode();
+      deleteSelectedNode(true);
     });
     item(`Duplicate ${what}`, "Ctrl+D", count, () => pasteNodes(copyNodes()));
     item(
@@ -4868,7 +4984,7 @@ document.addEventListener("keydown", (event) => {
         selected,
       ),
     );
-    menu.append(
+    rest.append(
       el(
         "div",
         "ai-menu-hint",
@@ -4879,7 +4995,7 @@ document.addEventListener("keydown", (event) => {
     const r = menu.getBoundingClientRect();
     menu.style.left = Math.min(event.clientX, innerWidth - r.width - 8) + "px";
     menu.style.top = Math.min(event.clientY, innerHeight - r.height - 8) + "px";
-    menu.querySelector("button:not(:disabled)")?.focus();
+    if (!next) menu.querySelector("button:not(:disabled)")?.focus();
   });
 })();
 // Saved-flow library. Click a row (or its checkbox) to select it, Shift-click to
@@ -5257,8 +5373,20 @@ const fmtTime = (s) =>
     ? `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`
     : `${s} s`;
 let buildBarHide = null;
+// The bar of the open upload window, when it shows one: then that is the only bar.
+const windowBar = () => {
+  const m = $("modal");
+  return m?.open ? [...m.querySelectorAll(".ota-progress")].find((x) => x.offsetParent) || null : null;
+};
 function buildBar(p) {
   let bar = $("buildBar");
+  const inWindow = windowBar();
+  if (inWindow) {
+    inWindow.style.setProperty("--pct", p.pct + "%");
+    inWindow.dataset.text = `${p.label} · ${p.wait ? "" : `${p.pct} % · `}${fmtTime(p.elapsed)}${p.left ? ` · about ${fmtTime(p.left)} left` : ""}`;
+    if (bar) bar.hidden = true;
+    return;
+  }
   if (!bar) {
     bar = el("div", "build-bar");
     bar.id = "buildBar";
@@ -5299,6 +5427,7 @@ function buildBar(p) {
   }
 }
 $("compile").onclick = attempt(async () => {
+  if (!(await readyToBuild("Compile"))) return; // beforebuild.js
   showConsole("upload");
   $("compile").disabled = true;
   $("compile").textContent = "Compiling…";
@@ -5335,9 +5464,7 @@ $("compile").onclick = attempt(async () => {
         el(
           "p",
           "muted",
-          r.firmware.format === "uf2"
-            ? "Raspberry Pi Pico: hold BOOTSEL while plugging in the USB cable (a drive named RPI-RP2 or RP2350 opens), then copy this .uf2 file onto that drive. Or use Upload → USB on this computer."
-            : "Flash it at address 0x0 with Espressif's web flasher (espressif.github.io/esptool-js, Chrome or Edge) or esptool, or use Upload → USB on this computer.",
+          "Flash it at address 0x0 with Espressif's web flasher (espressif.github.io/esptool-js, Chrome or Edge) or esptool, or use Upload → USB on this computer.",
         ),
       );
     }
@@ -5789,6 +5916,7 @@ async function init() {
     appSettings.language = saved.language;
   if (!flow.id && !flow.language) flow.language = appSettings.language;
   reservedNames = new Set(meta.reserved || []);
+  ioPanel.ownLed = !!meta.ownLed; // iopanel.js
   $("board").replaceChildren(
     ...boards.map((b) => {
       const o = el("option", "", b.label);

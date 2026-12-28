@@ -1,86 +1,69 @@
 {
-  "description": "Lesson 2 · Digital outputs: flip the Light switch and hold the Bell button, then watch the GPIO circles, the Oscilloscope and the console. A GPIO output writes HIGH for anything except 0/false. Study: Switch, Push button, GPIO output, Oscilloscope.",
+  "description": "Lesson 2 · Button and lamp: two boxes, an input and an output. While the button is pressed it sends 1 and the lamp is on; let go, it sends 0 and the lamp is off. In Test board use Press or Hold beside Button. On a real board the button goes between its pin and 3.3 V. Study: an input and an output on the board.",
   "flow": {
-    "name": "Lesson 2 · Switch and LED",
+    "name": "Lesson 2 · Button and lamp",
     "nodes": [
-      {"id":"light","type":"test-switch","label":"Light switch","x":45,"y":40,"config":{}},
-      {"id":"led","type":"pin-out","label":"LED (GPIO 2)","x":240,"y":40,"name":"OUT2","config":{"kind":"led","signal":"on","pin":2,"mode":"level"}},
-      {"id":"lightLog","type":"debug","label":"Light","x":240,"y":125,"config":{}},
-      {"id":"lightScope","type":"test-scope","label":"Light signal","x":435,"y":40,"config":{"window":10}},
-      {"id":"bell","type":"test-button","label":"Bell button","x":45,"y":300,"config":{}},
-      {"id":"buzzer","type":"pin-out","label":"Buzzer (GPIO 4)","x":240,"y":300,"name":"OUT4","config":{"kind":"led","signal":"on","pin":4,"mode":"level"}},
-      {"id":"bellLog","type":"debug","label":"Bell","x":240,"y":385,"config":{}}
+      {
+        "id": "button",
+        "type": "pin-in",
+        "label": "Button",
+        "x": 45,
+        "y": 40,
+        "name": "BTN14",
+        "config": {
+          "kind": "button",
+          "signal": "level",
+          "pin": 14,
+          "part": "part1"
+        }
+      },
+      {
+        "id": "light",
+        "type": "pin-out",
+        "label": "LED",
+        "x": 240,
+        "y": 40,
+        "name": "OUT2",
+        "config": {
+          "kind": "led",
+          "signal": "on",
+          "pin": 2,
+          "mode": "level",
+          "part": "part2"
+        }
+      }
     ],
     "edges": [
-      {"from":"light","to":"led"},
-      {"from":"light","to":"lightLog"},
-      {"from":"light","to":"lightScope"},
-      {"from":"bell","to":"buzzer"},
-      {"from":"bell","to":"bellLog"}
+      {
+        "from": "button",
+        "to": "light"
+      }
     ],
     "parts": [
-      {"id":"part1","type":"led","name":"LED (GPIO 2)","pins":{"pin":2},"config":{"active":"high"}},
-      {"id":"part2","type":"led","name":"Buzzer (GPIO 4)","pins":{"pin":4},"config":{"active":"high"}}
+      {
+        "id": "part1",
+        "type": "button",
+        "name": "Button",
+        "pins": {
+          "pin": 14
+        },
+        "config": {
+          "pull": "pulldown",
+          "debounce": 50
+        }
+      },
+      {
+        "id": "part2",
+        "type": "led",
+        "name": "LED",
+        "pins": {
+          "pin": 2
+        },
+        "config": {
+          "active": "high"
+        }
+      }
     ]
   },
-  "tests": [
-    {
-      "name": "1 Switch on, then off",
-      "steps": [
-        {
-          "op": "publish",
-          "topic": "microflow/{{device}}/inject/light",
-          "payload": "1"
-        },
-        {
-          "op": "expect",
-          "topic": "microflow/{{device}}/debug/lightLog",
-          "match": "equals",
-          "value": "1",
-          "timeout": 3000
-        },
-        {
-          "op": "publish",
-          "topic": "microflow/{{device}}/inject/light",
-          "payload": "0"
-        },
-        {
-          "op": "expect",
-          "topic": "microflow/{{device}}/debug/lightLog",
-          "match": "equals",
-          "value": "0",
-          "timeout": 3000
-        }
-      ]
-    },
-    {
-      "name": "2 Button press and release",
-      "steps": [
-        {
-          "op": "publish",
-          "topic": "microflow/{{device}}/inject/bell",
-          "payload": "1"
-        },
-        {
-          "op": "expect",
-          "topic": "microflow/{{device}}/debug/bellLog",
-          "match": "equals",
-          "value": "1",
-          "timeout": 3000
-        },
-        {
-          "op": "publish",
-          "topic": "microflow/{{device}}/inject/bell",
-          "payload": "0"
-        },
-        {
-          "op": "expect",
-          "topic": "microflow/{{device}}/debug/bellLog",
-          "match": "equals",
-          "value": "0",
-          "timeout": 3000
-        }
-      ]
-    }
-  ]
+  "tests": []
 }

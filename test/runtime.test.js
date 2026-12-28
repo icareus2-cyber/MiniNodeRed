@@ -824,6 +824,13 @@ for (const file of fs
     async () => {
       const example = require("../examples/" + file);
       const { build } = require("../lib/flow");
+      // Two boards: each side is a project of its own and builds for its own board; its
+      // tests, which would need both at once, are in nextstep.test.js and twochip.test.js.
+      if (example.flow.chips?.length > 1) {
+        for (const side of require("../public/onechip").splitChips(example.flow)) assert.ok(build(structuredClone(side), { board: side.board, ssid: "net", host: "broker" }).source.length > 0);
+        assert.deepEqual(example.tests, []);
+        return;
+      }
       const screen = example.flow.nodes.some((n) => n.type === "display");
       const fw = build(structuredClone(example.flow), {
         board: screen ? "ttgo-t-display" : "esp32",

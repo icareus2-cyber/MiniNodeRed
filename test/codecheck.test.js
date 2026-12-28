@@ -19,11 +19,11 @@ const api = async (url, body) => {
 };
 const load = (call = api) =>
   new Function(
-    "api", "codeWires", "codeOutputUsage", "codeInputUsage", "document", "nodePopup", "codePageText",
+    "loopProblems", "boards", "$", "api", "codeWires", "codeOutputUsage", "codeInputUsage", "document", "nodePopup", "codePageText",
     `const CODE_FUNCS = { setup: "setup", loop: "loop", onMessage: "message" };
     ${page}; ${read("codecheck.js")}; return { codeProblems, compilerErrors, keepCodeDraft, codeDraft };`,
   )(
-    call, () => ({ ins: [], outs: [] }), () => [], () => [],
+    require("../public/loopcheck").loopProblems, [{ id: "b", family: "esp8266" }], () => ({ value: "b" }), call, () => ({ ins: [], outs: [] }), () => [], () => [],
     { addEventListener() {}, querySelector: () => null }, null,
     (n) => `${n.config.vars}${String.fromCharCode(10)}${program(n.config.loop)}`,
   );

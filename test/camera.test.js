@@ -13,7 +13,7 @@ const { types, catalog } = require("../lib/nodes");
 const png = require("../lib/png");
 const camerafw = require("../lib/camerafw");
 
-// Push button → Camera (an end point), and a Radio out beside it ("q <json>").
+// Push button → Camera (its trigger), and a Radio out beside it ("q <json>").
 const flowOf = (config = {}) => ({
   name: "t",
   nodes: [
@@ -26,14 +26,59 @@ const flowOf = (config = {}) => ({
     { from: "go", to: "o" },
   ],
 });
-test("the Camera is an end point: older wires out of it are dropped", () => {
-  assert.equal(catalog().camera.sink, true);
-  const old = flowOf();
-  old.edges.push({ from: "cam", to: "o" });
+test("a trigger in, the picture's address out", () => {
+  assert.equal(catalog().camera.sink, false);
+  const f = flowOf();
+  f.edges.push({ from: "cam", to: "o" });
   assert.deepEqual(
-    validate(old).edges.map((e) => `${e.from}>${e.to}`),
-    ["go>cam", "go>o"],
+    validate(f).edges.map((e) => `${e.from}>${e.to}`),
+    ["go>cam", "go>o", "cam>o"],
   );
+  assert.match(build(f, settings).source, /void node1\(String value\) \{[\s\S]*?if \(!rise\) return;[\s\S]*?\n  node2\(value\);\n\}/);
+});
+test("with nothing on its trigger it takes pictures by itself, if a time is set", async () => {
+  const f = (every, wired) => {
+    const x = flowOf({ size: "QVGA", color: "jpeg", every });
+    x.edges = wired ? [{ from: "go", to: "cam" }, { from: "cam", to: "o" }] : [{ from: "cam", to: "o" }];
+    return x;
+  };
+  const auto = /mfStillNext = millis\(\) \+ 250UL/;
+  assert.match(build(f(250), settings).source, auto);
+  assert.doesNotMatch(build(f(250, true), settings).source, auto);
+  assert.doesNotMatch(build(f(0), settings).source, /mfStillNext/);
+  const says = (x) => analyze(x, "freenove-s3cam").warnings.join();
+  assert.doesNotMatch(says(f(250)), /Camera|Cam has no|slow/);
+  assert.match(says(f(0)), /Cam has no incoming connection/);
+  const big = f(250);
+  big.nodes[1].config.size = "auto";
+  assert.match(says(big), /moving pictures will be slow/);
+  // The simulator does the same.
+  const { FlowRuntime } = require("../lib/runtime");
+  const got = [];
+  const r = new FlowRuntime((kind) => kind === "camera" && got.push(kind));
+  const x = f(100);
+  x.nodes[2] = { id: "o", type: "debug", config: {} };
+  r.start({ flow: validate(x), deviceId: "t", offline: true });
+  await new Promise((ok) => setTimeout(ok, 450));
+  r.stop();
+  assert.ok(got.length >= 2 && got.length <= 5, String(got.length));
+});
+test("an untouched Web page shows the camera, and a changed one stays", () => {
+  const { cameraPage, syncCameraPages } = require("../public/camerapage");
+  const first = catalog()["web-page"].fields.find((x) => x.key === "html").default;
+  const page = (html) => ({ id: "p", type: "web-page", config: { path: "/", html } });
+  const cam = { id: "n7", type: "camera", config: {} };
+  const p = page(first);
+  assert.ok(syncCameraPages([p, cam], first));
+  assert.equal(p.config.html, cameraPage("n7"));
+  assert.match(p.config.html, /camera\/n7\.jpg/);
+  assert.ok(!syncCameraPages([p, cam], first));
+  syncCameraPages([p, { ...cam, id: "n9" }], first);
+  assert.match(p.config.html, /camera\/n9\.jpg/);
+  syncCameraPages([p], first);
+  assert.equal(p.config.html, first);
+  const mine = page(first + "<!-- mine -->");
+  assert.ok(!syncCameraPages([mine, cam], first));
 });
 const settings = {
   board: "freenove-s3cam",
@@ -59,13 +104,13 @@ test("catalog and board checks: camera boards only, one camera, on / off trigger
       "mirror",
       "flip",
       "live",
+      "every",
     ],
   );
   assert.match(
     analyze(flowOf(), "esp32").errors.join(),
     /works on the Freenove ESP32-S3 WROOM CAM and the Waveshare ESP32-S3-ETH/,
   );
-  assert.match(analyze(flowOf(), "esp32cam").errors.join(), /Freenove/);
   assert.deepEqual(analyze(flowOf(), "freenove-s3cam").errors, []);
   const two = flowOf();
   two.nodes.push({ id: "cam2", type: "camera", config: {} });
@@ -241,7 +286,6 @@ int main(int, char** argv) {
       `code 200 type image/png length ${colourFile.length} sent ${colourFile.length} taken 2`,
     );
     assert.equal(lines[2], "settings 0 8 0"); // RGB565, VGA, PSRAM
-    // The Camera is an end point (nothing goes on to Radio out): its own shot counters.
     assert.equal(lines[3], "shots 1 1");
     // Pixel by pixel: RGB565 → 8 bits per colour, low bits repeated (as esp32-camera).
     const colour = png.decode(colourFile);

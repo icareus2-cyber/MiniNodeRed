@@ -1,6 +1,6 @@
 # Microflow (MiniNodeRed)
 
-Visual flow editor that generates Arduino firmware for ESP32 / ESP8266 / Pico / Realtek
+Visual flow editor that generates Arduino firmware for ESP32 / ESP8266
 boards, and runs flows on Linux boards (Luckfox) and in a PC simulator.
 
 - Tests: `npm test` (unit). Compile tests: set `ARDUINO_CLI` to Arduino CLI's path and
@@ -22,6 +22,25 @@ out. Something that a second example needs too belongs in that library, with its
 
 Read `docs/direction-notes.md` (Cantonese) before planning new features: what Microflow is for, what the user has
 decided, what is only suggested or not verified, and lessons from real boards. Keep it up to date.
+
+## A change is for the whole system
+
+Microflow is a development system, not one program. Before adding, changing or removing something, look at every
+board, part, node and mode (simulator, Debug, Release, 🧪 Upload & Test) it could concern, and do them together. Never
+make it work only for the example or board the user happens to be testing. The board and the simulator must give the
+same result.
+
+## Displays
+
+`docs/displays.md`: the words a text may hold (`{row 1}`, `{yellow}`, `\n` …), lines that move up, and which files do it.
+The same for the board's own screen, I2C OLEDs, character LCDs and colour TFTs: change all of them, the simulator
+(`public/lcdtext.js`) and that page together.
+
+## C/C++ box
+
+`onChange()` runs when an input has a new value, `onMessage()` for every value; a box uses one of the two (saved as
+`trigger` with the same code section). Pin inputs start with `onChange()`. Events (inject, MQTT) need `onMessage()`:
+the same value again is a new event.
 
 ## Sibling project: Remote Installer
 
@@ -45,6 +64,9 @@ working, and update its copy of the flow when the example changes.
 (two boards together) and tries every command, message, pin and timer; exit code 1 when something fails. After
 changing a flow, an example or a node: run it, repair, run it again. `--all` runs every example; `--ports COM3,COM7`
 runs the same tests on boards that already have the program. See `docs/dev-mode.md`.
+
+After changing how boxes come, go or are wired (`public/peripherals.js`, `chipuses.js`, `nextstep.js`, `extras.js`,
+delete, undo), run `tools/walktest.py`: it repeats a user's steps in random order in a browser and checks the result.
 
 ## Debugging on real hardware (ESP32-S3 with PSRAM)
 

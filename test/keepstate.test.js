@@ -38,14 +38,11 @@ test("keep on ESP32: Preferences (NVS)", () => {
   assert.doesNotMatch(src, /EEPROM\.begin/);
 });
 
-test("without keep: as before (off at boot), keptOn() is false; other boards warn", () => {
+test("without keep: as before (off at boot), keptOn() is false", () => {
   const src = source("esp8266", false);
   assert.match(src, /digitalWrite\(5, HIGH\); pinMode\(5, OUTPUT\); digitalWrite\(5, HIGH\);/);
   assert.doesNotMatch(src, /#include <EEPROM|mfKeep/);
   assert.match(src, /bool keptOn\(const char\* name\) \{ \(void\)name; return false; \}/, "the product's C/C++ still builds");
-  const pico = source("pico", true);
-  assert.doesNotMatch(pico, /mfKeep/);
-  assert.match(analyze(flowWith("pico", true), "pico").warnings.join(" "), /R1, R2: "At restart: as it was" works on ESP32 and ESP8266/);
   assert.deepEqual(analyze(flowWith("esp8266", true), "esp8266").warnings.filter((w) => /At restart/.test(w)), []);
 });
 
@@ -59,7 +56,7 @@ const pairFlow = (board) => {
 };
 const pairSource = (board) => build(pairFlow(board), { board, ssid: "x", password: "y", deviceId: "relay-test", host: "", port: 1883, mqtt: false }).source;
 
-test("pairing: kept in flash (ESP8266 EEPROM after the outputs, ESP32 NVS), RAM elsewhere", () => {
+test("pairing: kept in flash (ESP8266 EEPROM after the outputs, ESP32 NVS)", () => {
   const src = pairSource("esp8266");
   assert.match(src, /#include <EEPROM\.h>/);
   assert.match(src, /EEPROM\.read\(128\) != 'M' \|\| EEPROM\.read\(129\) != 'P'/);
@@ -68,8 +65,4 @@ test("pairing: kept in flash (ESP8266 EEPROM after the outputs, ESP32 NVS), RAM 
   assert.match(src, /if \(!isalnum\(\(unsigned char\)t\[j\]\)\) return false;/, "codes are letters and digits only");
   assert.equal(src.match(/EEPROM\.begin\(/g).length, 1, "one EEPROM buffer");
   assert.match(pairSource("esp32"), /mfPairPrefs\.begin\("mfpair", false\);/);
-  const pico = pairSource("pico");
-  assert.match(pico, /bool phonePair\(/);
-  assert.doesNotMatch(pico, /EEPROM|Preferences/);
-  assert.match(analyze(pairFlow("pico"), "pico").warnings.join(" "), /Phone pairing: .* only until it restarts/);
 });

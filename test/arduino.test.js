@@ -27,7 +27,7 @@ test("catalog offers the C/C++ node with code fields only", () => {
   assert.equal(c.label, "C/C++");
   assert.deepEqual(
     c.fields.map((f) => f.key),
-    ["vars", "setup", "message", "loop", "error"],
+    ["vars", "setup", "message", "trigger", "loop", "error"],
   );
   assert.equal(c.group, "CODE");
   assert.deepEqual(
@@ -56,6 +56,7 @@ test("defaults fill missing fields, code may be emptied, old pins are dropped", 
     "loop",
     "message",
     "setup",
+    "trigger",
     "vars",
   ]);
   const [w] = validate({
@@ -164,12 +165,12 @@ test("code gets advice about delay() and endless loops", () => {
       [sw, arduino("a", { message: "delay(100); while (true) {}" }, "Blinky")],
       [["sw", "a"]],
     ),
-    "esp32",
+    "esp8266",
   );
   assert.deepEqual(r.errors, []);
   const w = r.warnings.join("\n");
   assert.match(w, /delay\(\) pauses the whole board/);
-  assert.match(w, /endless loop/);
+  assert.match(w, /line 1: this loop never ends/);
   // No send(): an end point, so an unconnected output is fine.
   assert.doesNotMatch(w, /output is not connected/);
 });
@@ -364,7 +365,7 @@ test("inputs of a C/C++ node are variables named after the connected nodes", () 
 });
 test("the AND gate example is valid for ESP8266 and ESP32", () => {
   const example = require("../examples/arduino-and-gate.json");
-  for (const board of ["esp8266", "d1mini", "esp32", "esp32s3"])
+  for (const board of ["esp8266", "esp32", "esp32s3"])
     assert.deepEqual(analyze(structuredClone(example.flow), board).errors, []);
 });
 // Opt-in: compiles the generated Arduino node C++ (with the JSON helpers) using the

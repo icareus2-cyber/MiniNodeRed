@@ -52,9 +52,10 @@ const SAYS = {
     return moves[sig.key] || "";
   },
   inject: (c) => `Sends “${c.payload}”${Number(c.interval) ? ` ${saysEvery(c.interval)}, and` : ""} when you click it.`,
+  "terminal-out": () => "Shows each value it gets as a line in the terminal on the PC, over USB.",
   terminal: (c) => `Type “${c.command} hello” in the terminal: it sends hello.`,
   "mqtt-in": (c) => ({ espnow: "Sends on what another ESP board sends by ESP-NOW", i2c: "Sends on what the other chip sends over I2C", local: `Sends on every message for “${c.topic}” of this board's own broker` })[c.protocol] ?? `Sends on every message that arrives for “${c.topic}”`,
-  "mqtt-out": (c) => ({ espnow: "Sends each value it gets to the other ESP boards by ESP-NOW", i2c: "Sends each value it gets to the other chip over I2C", local: `Sends each value it gets as “${c.topic}” to the devices on this board's own broker` })[c.protocol] ?? `Sends each value it gets to the broker as “${c.topic}”${c.retain === "yes" ? ", and the broker keeps the last one" : ""}`,
+  "mqtt-out": (c, x) => ({ espnow: "Sends each value it gets to the other ESP boards by ESP-NOW", i2c: "Sends each value it gets to the other chip over I2C", local: `Sends each value it gets as “${c.topic}” to the devices on this board's own broker` })[c.protocol] ?? `Sends each value it gets to the broker as “${c.topic}”${x?.camera ? (c.camera === "address" ? " (from the camera: only the picture's address)" : ` (from the camera: the picture itself, at most one every ${(Number(c.cameraEvery) || 2000) / 1000} s)`) : ""}${c.retain === "yes" ? ", and the broker keeps the last one" : ""}`,
   "ble-in": () => "Sends on what the other board sends by Bluetooth.",
   "ble-out": () => "Sends each value it gets to the other board by Bluetooth.",
   "ble-phone": () => "Sends on each line the phone sends by Bluetooth. What it gets goes to the phone.",
@@ -105,7 +106,7 @@ const SAYS = {
   pwa: () => "Sends on each key pressed on the phone's page. What it gets is shown on the phone.",
   "voice-in": () => "Listens. When it hears one of the commands below, it sends that command.",
   speak: () => "Says the text it gets aloud.",
-  camera: () => "Takes a picture each time its input goes from 0 to 1.",
+  camera: (c) => `Takes a picture each time its trigger (left dot) goes from 0 to 1${Number(c.every) > 0 ? `; with nothing wired there, by itself every ${c.every} ms` : ""}. Where the picture is goes out on the right.`,
   debug: () => "Shows every value it gets, here and in the console. It changes nothing.",
   status: () => "Shows a line on its screen for each box that has “Show on the Status display” ticked.",
   "test-switch": () => "Click it: it sends 1, and 0 at the next click.",
@@ -127,13 +128,16 @@ if (typeof module !== "undefined") module.exports = { SAYS, saysOf };
 // it was changed.
 const codeTemplateHelp = (n) => {
   const top = String(n.config.vars || "").split("\n", 2);
+  const when = /^bool yes = .* (>=|<=|>|<) level;$/m.exec(n.config.message || ""); // nextstep.js
+  const level = /float level = ([-\d.]+);/.exec(n.config.vars || "");
+  if (when && level) return `Sends 1 when the number is ${{ ">": "more than", ">=": "at least", "<": "less than", "<=": "at most" }[when[1]]} ${Number(level[1])}, otherwise 0.`;
   return CODE_TEMPLATES.find((t) => top.includes(`// ${t.label}. ${t.help}`))?.help || "";
 };
 // For a node of the flow on screen.
 function nodeSays(n) {
   const from = upstreamOf(n).map((m) => m.name);
   const at = isPinNode(n) ? pinNodeSignal(n, periBoard()) : null;
-  return saysOf(n, { from: [...new Set(from)], part: at?.part, sig: at?.sig, template: n.type === "arduino" && codeTemplateHelp(n), code: n.type === "arduino" && codeUntouched(n) && (/^\s*[^\s/]/m.test(n.config.message || "") || "empty") });
+  return saysOf(n, { from: [...new Set(from)], camera: upstreamOf(n).some((m) => m.type === "camera"), part: at?.part, sig: at?.sig, template: n.type === "arduino" && codeTemplateHelp(n), code: n.type === "arduino" && codeUntouched(n) && (/^\s*[^\s/]/m.test(n.config.message || "") || "empty") });
 }
 // The box at the top of its Properties; render() brings it up to date after an edit.
 function nodeSaysBox(n) {

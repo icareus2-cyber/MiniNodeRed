@@ -30,17 +30,13 @@ test("an SPI card: its own SPI controller on ESP32 and S3, the shared one on C3"
   assert.doesNotMatch(build(flowWith([SPI]), { ...opts("esp32"), profile: "release" }).source, /cmd == "sd"/);
 });
 
-test("a board's own slot: SD_MMC 1-bit (S3 sets its pins, the ESP32's are fixed)", () => {
+test("a board's own slot: SD_MMC 1-bit (S3 sets its pins)", () => {
   const fn = build(flowWith([MMC(39, 38, 40)]), opts("freenove-s3cam")).source;
   assert.match(fn, /#include <SD_MMC\.h>/);
   assert.match(fn, /SD_MMC\.setPins\(39, 38, 40\);\n\s*mfFile::mfSdOk = SD_MMC\.begin\("\/sdcard", true\);/);
-  const cam = build(flowWith([MMC(14, 15, 2)]), opts("esp32cam")).source;
-  assert.doesNotMatch(cam, /setPins/);
-  assert.throws(() => build(flowWith([MMC(13, 15, 2)]), opts("esp32cam")), /SD_MMC uses fixed pins: CLK 14, CMD 15, D0 2/);
   assert.throws(() => build(flowWith([MMC(4, 5, 6)]), opts("esp32c3")), /ESP32-C3 has no SD_MMC controller/);
   // The slots the boards tell the IDE, so a new SD card part starts on them.
   const pb = (id) => publicBoards().find((b) => b.id === id).sd;
-  assert.deepEqual(pb("esp32cam"), { bus: "sdmmc", clk: 14, cmd: 15, d0: 2 });
   assert.deepEqual(pb("freenove-s3cam-n16r8"), { bus: "sdmmc", clk: 39, cmd: 38, d0: 40 });
   assert.deepEqual(pb("esp32s3-eth"), { bus: "spi", cs: 4, sck: 7, miso: 5, mosi: 6 });
   assert.equal(pb("esp32"), null);

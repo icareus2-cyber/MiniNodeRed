@@ -219,7 +219,14 @@ document.addEventListener(
   (e) => e.key === "Escape" && aiCloseMenu(),
 );
 window.addEventListener("blur", aiCloseMenu);
-document.addEventListener("scroll", aiCloseMenu, true);
+document.addEventListener(
+  "scroll",
+  (e) => {
+    // Not while sentences are filled in (nextstep.js): the canvas moves to the new box.
+    if (!document.querySelector(".ai-menu .next-steps") && !e.target.closest?.(".ai-menu")) aiCloseMenu();
+  },
+  true,
+);
 // ── Ask AI tab (right-hand panel) ───────────────────────────────
 function aiRecent() {
   try {

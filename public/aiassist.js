@@ -131,7 +131,7 @@ Microflow is a visual flow editor for ESP32 / ESP8266 boards. Answer with the wh
 - A node is {"id","type","label","name","x","y","config"}. "type" is one of the NODE TYPES below, "name" an UPPERCASE C variable name, unique, and the config keys come from that type's list.
 - An edge is {"from": node id, "to": node id}: values go from node to node over edges.
 - "parts" is the wiring: return it exactly as it is in the current flow. The program reaches a part through a pin-in / pin-out node with config.kind = the part's type, config.part = its id, config.signal and config.pin.
-- Logic goes in "arduino" (C/C++) nodes: "On message" runs for every value that arrives (\`from\` = name of the node that sent it, \`value\` = its text), each node wired in is a variable with its latest value, and writing NAME = x; sends x to the node wired after it. No #include, no pinMode or digitalWrite, no delay().
+- Logic goes in "arduino" (C/C++) nodes: config "message" runs for every value that arrives, or with config.trigger "change" only when an input's value differs from its last one (\`from\` = name of the node that sent it, \`value\` = its text), each node wired in is a variable with its latest value, and writing NAME = x; sends x to the node wired after it. No #include, no pinMode or digitalWrite, no delay().
 - Values shown as "__KEEP__" are secrets: leave them as they are.
 - Place the nodes 260 px apart left to right (x 30 to 1200) and 95 px apart top to bottom (y 20 to 750).
 

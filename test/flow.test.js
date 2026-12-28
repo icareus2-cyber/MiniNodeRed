@@ -198,10 +198,6 @@ test("board pin rules catch flash, input-only and ADC2 mistakes", () => {
   );
   assert.equal(analyze(source("analog-in", 17), "esp8266").errors.length, 0);
   assert.match(
-    analyze(source("analog-in", 17), "esp01").errors[0],
-    /no usable analog/,
-  );
-  assert.match(
     analyze(one("digital-write", 0), "esp8266").warnings[0],
     /strapping/,
   );
@@ -277,7 +273,7 @@ test("firmware wires telemetry, MQTT injects and safe credentials", () => {
   );
   assert.match(
     generate(flow, {
-      board: "d1mini",
+      board: "esp8266",
       ssid: "n",
       username: "u",
       mqttPassword: "p",
@@ -383,17 +379,15 @@ test("failed serial uploads are detected even when the tool exits 0", () => {
     /Upload failed: Invalid head of packet/,
   );
 });
-test("the ESP32-CAM's upload-mode failure explains its MB base and USB-serial adapter", () => {
-  const { uploadFailure, boards, publicBoards } = require("../lib/boards");
+test("a board's own steps into upload mode are said when an upload fails", () => {
+  const { uploadFailure, boards } = require("../lib/boards");
   const out = "A fatal error occurred: Failed to connect to ESP32: No serial data received.";
-  const cam = uploadFailure(out, "COM7", "esp32", boards.esp32cam);
+  const cam = uploadFailure(out, "COM7", "esp32", { ...boards.esp32, uploadHelp: "Hold IO0." });
   assert.match(cam, /COM7 did not enter upload mode/);
-  assert.match(cam, /ESP32-CAM-MB base.*hold the base's IO0 button, press and release RST/);
-  assert.match(cam, /USB-serial adapter.*connect IO0 to GND.*remove the wire and press RST/);
+  assert.match(cam, /Hold IO0\. The board/);
   assert.match(cam, /not changed\.$/);
   // Other boards keep the plain advice.
   assert.match(uploadFailure(out, "COM7", "esp32", boards.esp32), /Hold its FLASH\/BOOT button/);
-  assert.ok(publicBoards().find((b) => b.id === "esp32cam").uploadHelp);
 });
 test("a missing upload port is not reported as busy", () => {
   const { uploadFailure } = require("../lib/boards");
@@ -548,8 +542,6 @@ test("palette support: node needs match board features", () => {
   assert.equal(c.display.needs, "display");
   assert.equal(c.inject.needs, null);
   assert.deepEqual(has("esp8266"), ["wifi", "webserver", "hotspot"]);
-  // Realtek BW16: WiFi + MQTT, no ESP-only features (web server, ESP-NOW, BLE nodes…).
-  assert.deepEqual(has("bw16"), ["wifi"]);
   assert.equal(c["web-in"].needs, "webserver");
   assert.deepEqual(has("esp32"), [
     "wifi",

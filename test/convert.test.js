@@ -40,6 +40,13 @@ const oldFlow = () => ({
   ].map(([from, to]) => ({ from, to })),
 });
 
+// The firmware without the look for I2C parts at start-up, which goes by the parts.
+const plain = (flow) => {
+  const { globals, setup, status, i2cParts } = require("../lib/i2ccheckfw");
+  const found = i2cParts(flow);
+  return [globals(found, true), setup(found, false), setup(found, true), status(found)].filter(Boolean).reduce((s, x) => s.split(x).join(""), code(flow, "esp32"));
+};
+
 test("every hardware node becomes a part + pin node, and the firmware stays the same", () => {
   const before = validate(oldFlow());
   const r = parts.convert(before);
@@ -56,7 +63,7 @@ test("every hardware node becomes a part + pin node, and the firmware stays the 
   // Same ids, names, places and wires.
   assert.deepEqual(after.nodes.map((n) => [n.id, n.name, n.x]), before.nodes.map((n) => [n.id, n.name, n.x]));
   assert.deepEqual(after.edges, before.edges);
-  for (const board of ["esp32", "esp32-38"]) assert.equal(code(after, board), code(before, board));
+  assert.equal(plain(after), code(before, "esp32"));
   // The flow given is left alone.
   assert.equal(before.nodes[0].type, "gpio-watch");
 });
@@ -100,7 +107,7 @@ test("old GPIO nodes become GPIO parts and keep their default 50 ms debounce", (
   const after = validate(parts.convert(before).flow);
   assert.deepEqual(after.parts.map((p) => p.type), ["gpio-in", "gpio-out"]);
   assert.equal(after.parts[0].config.debounce, 50);
-  assert.equal(code(after, "esp32"), code(before, "esp32"));
+  assert.equal(plain(after), code(before, "esp32"));
 });
 
 test("two hardware nodes on one pin: the second waits for its wiring (red), nothing is lost", () => {

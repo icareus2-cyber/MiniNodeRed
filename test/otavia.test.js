@@ -45,8 +45,6 @@ test("via WiFi: ArduinoOTA only, with MQTT off the board still joins WiFi for it
   assert.equal(bare.features.online, true);
   assert.equal(bare.features.net, false);
   assert.match(bare.source, /WiFi\.begin\(MF_SSID, MF_PASS\);/);
-  // Not on boards that update over USB only.
-  assert.equal(build(validate(structuredClone(bare.flow ?? { name: "b", nodes: [], edges: [] })), { board: "bw16", ssid: "n", password: "p", ota: true, otaVia: "lan", mqtt: false }).features.ota, false);
 });
 
 test("the choice changes the build ID", () => {

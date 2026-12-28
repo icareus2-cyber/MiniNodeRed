@@ -198,7 +198,4 @@ test("boards with a built-in OLED use it, powered and reset first", () => {
   const v2 = generate({ ...base, board: "heltec-wifi-kit-32" }).source;
   assert.ok(v2.includes("Wire.begin(4, 15);"));
   assert.ok(v2.includes("digitalWrite(21, LOW); // screen power on"));
-  const lolin = generate({ ...base, board: "lolin32-oled" }).source;
-  assert.ok(lolin.includes("Wire.begin(5, 4);"));
-  assert.ok(!lolin.includes("screen power on"));
 });

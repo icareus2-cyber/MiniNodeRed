@@ -166,3 +166,19 @@ test("the browser upload refuses a build for more flash than the module has", as
   assert.ok(src.indexOf("const wrongFlash = flashProblem(flashMB, board);") < src.indexOf("await loader.writeFlash("));
   assert.match(src, /if \(wrongFlash\) throw Object\.assign\(Error\(wrongFlash\), \{ final: true/);
 });
+
+test("a board that does not answer: a hand is asked for, and the same program goes on", async () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../public/webflash.js"), "utf8").replace(/\r\n/g, "\n");
+  const code = /async function webFlashAwake[\s\S]*?\n\}\n/.exec(src)[0];
+  const tries = [];
+  const run = (fail) => new Function("webFlash", `${code}; return webFlashAwake;`)(async (port) => {
+    tries.push(port);
+    const e = fail.shift();
+    if (e) throw Object.assign(Error("x"), e);
+    return { chip: "ESP32", baudrate: 1 };
+  });
+  assert.deepEqual(await run([{ silent: true }, { silent: true }])("old", {}, {}, async () => "new"), { chip: "ESP32", baudrate: 1, port: "new" });
+  assert.deepEqual(tries, ["old", "new", "new"]);
+  await assert.rejects(run([{ final: true }])("old", {}, {}, async () => assert.fail("another board is not asked about")));
+  await assert.rejects(run([{ silent: true }])("old", {}, {}, null)); // 🧪 Test all
+});

@@ -39,6 +39,8 @@ test("advanced fields are marked and folded in the catalog", () => {
       [type].fields.filter((f) => f.advanced)
       .map((f) => f.key);
   assert.deepEqual(advanced("mqtt-out"), [
+    "camera",
+    "cameraEvery",
     "broker",
     "clientId",
     "username",

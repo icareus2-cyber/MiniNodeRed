@@ -63,7 +63,7 @@ test("a product is checked: a title, one board, its parts, a flow that fits", ()
   assert.throws(() => checkProduct({ title: "No board", flow: { ...flow, board: undefined } }), /board/);
   assert.throws(() => checkProduct({ title: "No parts", flow: { ...flow, parts: [] } }), /parts/);
   assert.throws(() => checkProduct({ title: "Two chips", flow: { ...flow, chips: [{ id: "a" }, { id: "b" }] } }), /one board/);
-  assert.throws(() => checkProduct({ title: "Wrong board", flow: { ...flow, board: "esp01" } }), /does not fit/);
+  assert.throws(() => checkProduct({ title: "Wrong board", flow: { ...flow, board: "freenove-s3cam" } }), /does not fit/);
   assert.throws(() => checkProduct({ title: "Long", flow, wiring: Array(31).fill("x") }), /30 wiring/);
   assert.equal(nameFor("ESP32 · Relay (4×)!"), "esp32-relay-4");
   assert.equal(nameFor("…"), "product");

@@ -406,13 +406,13 @@ for (const [board, protocol, extra, profile] of [
     },
   );
 // Input / Output devices: every sensor and motor on one board (the camera on the
-// ESP32-CAM). DS18B20 and DHT need the OneWire, DallasTemperature and DHT sensor
+// Freenove ESP32-S3 WROOM CAM). DS18B20 and DHT need the OneWire, DallasTemperature and DHT sensor
 // libraries, which the IDE installs on the first compile; installed here too.
 const deviceFlow = (board) => {
   const esp8266 = board === "esp8266";
   const adc = esp8266 ? 17 : 34;
   const sensors =
-    board === "esp32cam"
+    board === "freenove-s3cam"
       ? [{ device: "camera", camOut: "both" }]
       : [
           { device: "temp", sensor: "ds18b20", pin: esp8266 ? 2 : 4 },
@@ -435,8 +435,8 @@ const deviceFlow = (board) => {
           },
         ];
   const motors =
-    board === "esp32cam"
-      ? [{ device: "servo", pin: 13, speed: 60 }]
+    board === "freenove-s3cam"
+      ? [{ device: "servo", pin: 14, speed: 60 }]
       : [
           { device: "servo", pin: esp8266 ? 14 : 13, speed: 60 },
           {
@@ -487,7 +487,7 @@ for (const [board, profile] of [
   ["esp32", "debug"],
   ["esp32", "release"],
   ["esp8266", "release"],
-  ["esp32cam", "release"],
+  ["freenove-s3cam", "release"],
 ])
   test(
     `Input / Output device firmware compiles for ${board} (${profile})`,

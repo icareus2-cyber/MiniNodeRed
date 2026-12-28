@@ -1,72 +1,192 @@
 {
-  "description": "Lesson 10 · Boards talking without a router: Radio out and Radio in with protocol ESP-NOW. Upload the same flow to two ESP32 boards: flipping the switch or pressing the button on one lights the LED on both, with no WiFi router or broker. In ▶ Simulate the board hears its own messages. Study: Radio in/out, the Protocol setting, ESP-NOW topics.",
+  "description": "Lesson 8 · Two boards light each other's lamp, straight from chip to chip by radio (ESP-NOW): no WiFi router, no broker. For two Freenove ESP32-S3 WROOM CAM boards, each with a USB cable; nothing to wire. The same four boxes on both: what you send in on one board goes out by ESP-NOW, and what comes in lights the RGB LED. In Test board press green or off (or type another colour) at one board and look at the other. A sends to the topic B listens to, and the other way round. Two boards: A and B in the list, a project each (opening one adds the other). #77 is the larger one: a chat. Study: Radio out and in with protocol ESP-NOW, topics.",
   "flow": {
-    "name": "Lesson 10 · ESP-NOW link",
+    "name": "Lesson 8 · ESP-NOW link",
+    "mqtt": false,
+    "chips": [
+      {
+        "id": "c1",
+        "name": "Board A",
+        "board": "freenove-s3cam",
+        "deviceId": "lesson8-a",
+        "serialPort": ""
+      },
+      {
+        "id": "c2",
+        "name": "Board B",
+        "board": "freenove-s3cam",
+        "deviceId": "lesson8-b",
+        "serialPort": ""
+      }
+    ],
+    "tabs": [
+      {
+        "id": "t1",
+        "name": "Board A",
+        "chip": "c1"
+      },
+      {
+        "id": "t2",
+        "name": "Board B",
+        "chip": "c2"
+      }
+    ],
     "nodes": [
-      {"id":"light","type":"test-switch","label":"Light switch","x":45,"y":40,"config":{}},
-      {"id":"send","type":"mqtt-out","label":"Send light","x":240,"y":40,"config":{"protocol":"espnow","topic":"home/light","channel":1}},
-      {"id":"hear","type":"mqtt-in","label":"Hear light","x":45,"y":220,"config":{"protocol":"espnow","topic":"home/#","channel":1}},
-      {"id":"led","type":"pin-out","label":"LED (GPIO 2)","x":240,"y":220,"name":"OUT2","config":{"kind":"led","signal":"on","pin":2,"mode":"level"}},
-      {"id":"lightLog","type":"debug","label":"Heard","x":240,"y":305,"config":{}},
-      {"id":"bell","type":"test-button","label":"Bell button","x":45,"y":420,"config":{}},
-      {"id":"sendBell","type":"mqtt-out","label":"Send bell","x":240,"y":420,"config":{"protocol":"espnow","topic":"home/bell","channel":1}}
+      {
+        "id": "lighta",
+        "type": "inject",
+        "label": "Light on the other board",
+        "tab": "t1",
+        "x": 45,
+        "y": 40,
+        "config": {
+          "payload": "green",
+          "interval": 0
+        }
+      },
+      {
+        "id": "senda",
+        "type": "mqtt-out",
+        "label": "Send",
+        "tab": "t1",
+        "x": 240,
+        "y": 40,
+        "config": {
+          "protocol": "espnow",
+          "topic": "lesson8/b",
+          "channel": 1
+        }
+      },
+      {
+        "id": "receivea",
+        "type": "mqtt-in",
+        "label": "Receive",
+        "tab": "t1",
+        "x": 45,
+        "y": 190,
+        "config": {
+          "protocol": "espnow",
+          "topic": "lesson8/a",
+          "channel": 1
+        }
+      },
+      {
+        "id": "leda",
+        "type": "pin-out",
+        "label": "RGB LED",
+        "tab": "t1",
+        "x": 240,
+        "y": 190,
+        "name": "RGB48",
+        "config": {
+          "kind": "rgbled",
+          "signal": "color",
+          "pin": 48,
+          "part": "rgbpa"
+        }
+      },
+      {
+        "id": "lightb",
+        "type": "inject",
+        "label": "Light on the other board",
+        "tab": "t2",
+        "x": 45,
+        "y": 40,
+        "config": {
+          "payload": "green",
+          "interval": 0
+        }
+      },
+      {
+        "id": "sendb",
+        "type": "mqtt-out",
+        "label": "Send",
+        "tab": "t2",
+        "x": 240,
+        "y": 40,
+        "config": {
+          "protocol": "espnow",
+          "topic": "lesson8/a",
+          "channel": 1
+        }
+      },
+      {
+        "id": "receiveb",
+        "type": "mqtt-in",
+        "label": "Receive",
+        "tab": "t2",
+        "x": 45,
+        "y": 190,
+        "config": {
+          "protocol": "espnow",
+          "topic": "lesson8/b",
+          "channel": 1
+        }
+      },
+      {
+        "id": "ledb",
+        "type": "pin-out",
+        "label": "RGB LED",
+        "tab": "t2",
+        "x": 240,
+        "y": 190,
+        "name": "RGB48B",
+        "config": {
+          "kind": "rgbled",
+          "signal": "color",
+          "pin": 48,
+          "part": "rgbpb"
+        }
+      }
     ],
     "edges": [
-      {"from":"light","to":"send"},
-      {"from":"hear","to":"led"},
-      {"from":"hear","to":"lightLog"},
-      {"from":"bell","to":"sendBell"}
+      {
+        "from": "lighta",
+        "to": "senda"
+      },
+      {
+        "from": "receivea",
+        "to": "leda"
+      },
+      {
+        "from": "lightb",
+        "to": "sendb"
+      },
+      {
+        "from": "receiveb",
+        "to": "ledb"
+      }
     ],
     "parts": [
-      {"id":"part1","type":"led","name":"LED (GPIO 2)","pins":{"pin":2},"config":{"active":"high"}}
+      {
+        "id": "rgbpa",
+        "type": "rgbled",
+        "name": "RGB LED",
+        "chip": "c1",
+        "pins": {
+          "pin": 48
+        },
+        "config": {
+          "count": 1,
+          "order": "GRB",
+          "brightness": 30
+        }
+      },
+      {
+        "id": "rgbpb",
+        "type": "rgbled",
+        "name": "RGB LED",
+        "chip": "c2",
+        "pins": {
+          "pin": 48
+        },
+        "config": {
+          "count": 1,
+          "order": "GRB",
+          "brightness": 30
+        }
+      }
     ]
   },
-  "tests": [
-    {
-      "name": "1 The switch's ESP-NOW message comes back to Radio in",
-      "steps": [
-        {
-          "op": "publish",
-          "topic": "microflow/{{device}}/inject/light",
-          "payload": "1"
-        },
-        {
-          "op": "expect",
-          "topic": "microflow/{{device}}/debug/lightLog",
-          "match": "equals",
-          "value": "1",
-          "timeout": 3000
-        },
-        {
-          "op": "publish",
-          "topic": "microflow/{{device}}/inject/light",
-          "payload": "0"
-        },
-        {
-          "op": "expect",
-          "topic": "microflow/{{device}}/debug/lightLog",
-          "match": "equals",
-          "value": "0",
-          "timeout": 3000
-        }
-      ]
-    },
-    {
-      "name": "2 home/# also hears the bell",
-      "steps": [
-        {
-          "op": "publish",
-          "topic": "microflow/{{device}}/inject/bell",
-          "payload": "1"
-        },
-        {
-          "op": "expect",
-          "topic": "microflow/{{device}}/debug/lightLog",
-          "match": "equals",
-          "value": "1",
-          "timeout": 3000
-        }
-      ]
-    }
-  ]
+  "tests": []
 }

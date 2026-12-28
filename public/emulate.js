@@ -336,7 +336,7 @@ function showEmuPins() {
       const max =
         boards.find((b) => b.id === $("board").value)?.family === "esp8266"
           ? 1023
-          : 4095; // ESP32 and Realtek boards read 12 bits
+          : 4095; // ESP32 boards read 12 bits
       const slider = el("input");
       Object.assign(slider, {
         type: "range",
@@ -382,7 +382,7 @@ function emuTrace(id, value) {
   if (typeof servoValue === "function") servoValue(id, v); // the servo arm follows
   const shown = box?.querySelector?.(".node-value");
   if (shown) shown.textContent = nodeValues.get(id);
-  const off = /^\s*(off|false|no|[-+]?(0+\.?0*|\.0+)(e[-+]?\d+)?)\s*$/i.test(v); // as lib/statusfw.js isOff()
+  const off = /^\s*(?:\{[a-z]+\}\s*)*(off|false|no|[-+]?(0+\.?0*|\.0+)(e[-+]?\d+)?)\s*$/i.test(v); // as lib/statusfw.js isOff()
   const c = n.config;
   if (n.type === "digital-write") emuLevels.set(c.pin, off ? 0 : 1);
   else if (n.type === "gpio-watch" || n.type === "digital-read")
@@ -400,7 +400,7 @@ function emuTrace(id, value) {
   else if (n.type === "test-screen" && typeof screenEvent === "function") screenEvent(id, v);
   // A Debug node on the real board: its message in the Debug console, as in the
   // simulator (it came over USB serial, or the LAN, in the node reports).
-  if (n.type === "debug" && typeof log === "function")
+  if ((n.type === "debug" || n.type === "terminal-out") && typeof log === "function")
     log({ kind: "debug", node: id, message: `${n.label || "Debug"} (board)`, payload: v, time: new Date().toISOString() });
   if (emuActive) updatePinLeds();
 }

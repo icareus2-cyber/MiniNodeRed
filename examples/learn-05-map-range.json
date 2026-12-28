@@ -1,77 +1,53 @@
 {
-  "description": "Lesson 5 · Scaling: Map range converts one range into another, e.g. the ESP32 ADC (0–4095) into 0–100 %. Press ▶ on 'Test value' (2048 → 50 %) or move the ADC slider in VIRTUAL PINS while simulating. For ESP8266 set the Analog sample pin to 17 (A0) and Input max to 1023. Study: Analog sample, Map range, Template.",
+  "description": "Lesson 4 · Knob and brightness: two boxes. Turn the knob and the lamp gets brighter or darker. The lamp takes 0 (dark) to 255 (full), and the chip can read the knob just so: its Resolution is 8 bits, which gives 0 to 255 (12 bits would give 0 to 4095). In Test board drag the slider beside Knob. On a real board: a potentiometer with its middle leg on the pin. Study: a number from the board, resolution, brightness.",
   "flow": {
-    "name": "Lesson 5 · Map range",
+    "name": "Lesson 4 · Knob and brightness",
     "nodes": [
-      {"id":"pot","type":"pin-in","label":"Knob (ADC 34)","x":45,"y":40,"name":"ADC34","config":{"kind":"potentiometer","signal":"value","pin":34,"interval":1000,"bits":"native"}},
-      {"id":"test","type":"inject","label":"Test value","x":45,"y":170,"config":{"payload":"2048","interval":0}},
-      {"id":"percent","type":"scale","label":"0–4095 → 0–100 %","x":240,"y":100,"config":{"inMin":0,"inMax":4095,"outMin":0,"outMax":100,"decimals":0,"clamp":"yes"}},
-      {"id":"levelText","type":"template","label":"Level text","x":435,"y":100,"config":{"template":"Level {{payload}} %"}},
-      {"id":"levelLog","type":"debug","label":"Level","x":630,"y":100,"config":{}},
-      {"id":"levelScope","type":"test-scope","label":"Level %","x":435,"y":200,"config":{"window":30}}
+      {
+        "id": "knob",
+        "type": "inject",
+        "label": "Knob",
+        "x": 45,
+        "y": 40,
+        "config": {
+          "payload": "128",
+          "interval": 0
+        }
+      },
+      {
+        "id": "lamp",
+        "type": "pin-out",
+        "label": "LED",
+        "x": 240,
+        "y": 40,
+        "name": "PWM2",
+        "config": {
+          "kind": "led",
+          "signal": "brightness",
+          "pin": 2,
+          "part": "part2"
+        }
+      }
     ],
     "edges": [
-      {"from":"pot","to":"percent"},
-      {"from":"test","to":"percent"},
-      {"from":"percent","to":"levelText"},
-      {"from":"levelText","to":"levelLog"},
-      {"from":"percent","to":"levelScope"}
+      {
+        "from": "knob",
+        "to": "lamp"
+      }
     ],
     "parts": [
-      {"id":"part1","type":"potentiometer","name":"Knob (ADC 34)","pins":{"pin":34},"config":{}}
+      {
+        "id": "part2",
+        "type": "led",
+        "name": "LED",
+        "pins": {
+          "pin": 2
+        },
+        "config": {
+          "active": "high"
+        }
+      }
     ]
   },
-  "tests": [
-    {
-      "name": "1 Half scale is 50 %",
-      "steps": [
-        {
-          "op": "publish",
-          "topic": "microflow/{{device}}/inject/test",
-          "payload": "2048"
-        },
-        {
-          "op": "expect",
-          "topic": "microflow/{{device}}/debug/levelLog",
-          "match": "equals",
-          "value": "Level 50 %",
-          "timeout": 3000
-        }
-      ]
-    },
-    {
-      "name": "2 Full scale is 100 %",
-      "steps": [
-        {
-          "op": "publish",
-          "topic": "microflow/{{device}}/inject/test",
-          "payload": "4095"
-        },
-        {
-          "op": "expect",
-          "topic": "microflow/{{device}}/debug/levelLog",
-          "match": "equals",
-          "value": "Level 100 %",
-          "timeout": 3000
-        }
-      ]
-    },
-    {
-      "name": "3 Out-of-range input is clamped",
-      "steps": [
-        {
-          "op": "publish",
-          "topic": "microflow/{{device}}/inject/test",
-          "payload": "5000"
-        },
-        {
-          "op": "expect",
-          "topic": "microflow/{{device}}/debug/levelLog",
-          "match": "equals",
-          "value": "Level 100 %",
-          "timeout": 3000
-        }
-      ]
-    }
-  ]
+  "tests": []
 }

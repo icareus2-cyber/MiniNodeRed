@@ -36,6 +36,22 @@ function comDoubt(com, last, known) {
   if (!last && known.length && !known.includes(com)) return `${com} was never used here (noted before: ${known.join(", ")}). Is ${com} right?`;
   return "";
 }
+// The numbers typed here, the newest first: kept at once, also when that upload fails
+// (the notes of testwindow.js wait until the board answers).
+const COM_TYPED = "mf.comTyped";
+function comTypedList() {
+  try {
+    const list = JSON.parse(localStorage.getItem(COM_TYPED));
+    return Array.isArray(list) ? list.filter((c) => /^COM\d+$/.test(c)) : [];
+  } catch {
+    return [];
+  }
+}
+function comTypedKeep(list) {
+  try {
+    localStorage.setItem(COM_TYPED, JSON.stringify(list.slice(0, 8)));
+  } catch {}
+}
 const portsPluggedIn = async () => (await navigator.serial.getPorts()).filter((p) => p.connected !== false);
 
 let uploadPortGiven = null; // 🧪 Test all (testall.js): the board is known, nobody is asked
@@ -105,7 +121,7 @@ async function askUploadPort(chipId, job = null) {
       const row = el("div", "up-row");
       row.append(input, go);
       const others = window.parent.comOfOther?.(PANE) || [];
-      const known = [...new Set(Object.values(comNotes()))].sort((a, b) => a.slice(3) - b.slice(3));
+      const known = [...new Set([...Object.values(comNotes()), ...comTypedList()])].sort((a, b) => a.slice(3) - b.slice(3));
       let last = port.comName || comNotes()[$("deviceId").value.trim()] || "";
       // The numbers used before: one click, nothing to type wrong.
       const quick = el("div", "up-row up-known");
@@ -122,6 +138,7 @@ async function askUploadPort(chipId, job = null) {
       forget.type = "button";
       forget.onclick = () => {
         for (const id of Object.keys(comNotes())) if (!others.includes(comNotes()[id])) setComNote(id, "");
+        comTypedKeep([]);
         known.length = 0;
         last = port.comName = input.value = "";
         typed.hidden = quick.hidden = true;
@@ -153,6 +170,7 @@ async function askUploadPort(chipId, job = null) {
         }
         port.comName = com;
         port.comTyped = !!com;
+        comTypedKeep([com, ...comTypedList().filter((c) => c !== com)]);
         resolve(port);
       };
       steps.replaceChildren(form);
@@ -229,6 +247,65 @@ async function askUploadPort(chipId, job = null) {
   } finally {
     clearInterval(timer);
     if (check) for (const e of ["connect", "disconnect"]) navigator.serial.removeEventListener?.(e, check);
+    box.close();
+    box.remove();
+  }
+}
+// The board on this port does not answer (webflash.js webFlashAwake): its two cures, side by
+// side. The cable is seen by itself; after a reset, ↻ Try again. Gives the port to go on with.
+async function askAwake(port, error, job = null) {
+  const view = twView();
+  const box = view.document.createElement("dialog");
+  box.className = "upload-port";
+  const status = el("p", "up-status", "Waiting for you to unplug it…");
+  status.setAttribute("role", "status");
+  const again = el("button", "primary", "↻ Try again");
+  const cancel = el("button", "", "Cancel the upload");
+  const cable = el("div", "up-way");
+  cable.append(el("strong", "", "1. Unplug and plug in"), el("p", "", "Pull the board's USB cable out, then put it in again. The upload goes on by itself."), status);
+  const reset = el("div", "up-way");
+  const help = boards.find((b) => b.id === $("board").value)?.uploadHelp;
+  reset.append(el("strong", "", "2. Or reset the board"), el("p", "", help || "Hold BOOT (FLASH, PRG), press RESET (EN, RST) once, let go of BOOT. Then press Try again."), again);
+  const steps = el("div", "up-steps");
+  steps.append(cable, reset);
+  const foot = el("div", "up-foot");
+  foot.append(cancel);
+  box.append(
+    el("h3", "", `${port.comName ? `The board on ${port.comName}` : "The board"} does not answer`),
+    el("p", "up-what", error.half ? "The upload broke off: the board has no complete program now. The program is ready here; do one of these two." : "Nothing was written yet. The program is ready here; do one of these two."),
+    steps,
+    el("p", "muted", error.busy ? "Still the same? Another program may hold the port: close Arduino IDE, PuTTY or another Microflow tab." : "Still the same? Try another USB cable: some only charge."),
+    foot,
+  );
+  view.document.body.append(box);
+  let timer = null;
+  const done = new Promise((resolve, reject) => {
+    const cancelled = () => reject(uploadStopped(error.half ? UPLOAD_HALF : UPLOAD_KEPT));
+    cancel.onclick = cancelled;
+    box.oncancel = (e) => (e.preventDefault(), cancelled());
+    again.onclick = () => resolve(port);
+    portsPluggedIn().then((ports) => {
+      const look = replugWatch(ports);
+      timer = setInterval(async () => {
+        const r = look(await portsPluggedIn(), Date.now());
+        if (r.state === "gone") {
+          status.className = "up-status gone";
+          status.textContent = "Unplugged. Now plug it in again…";
+        } else if (r.state === "found") {
+          clearInterval(timer);
+          if (r.port !== port && !r.port.comName) Object.assign(r.port, { comName: port.comName, comTyped: port.comTyped });
+          status.className = "up-status found";
+          status.textContent = "✓ It is back. The upload goes on…";
+          setTimeout(() => resolve(r.port), 1200); // Windows sets the port up
+        }
+      }, 300);
+    });
+  });
+  try {
+    box.showModal();
+    return await (job ? job.race(done) : done);
+  } finally {
+    clearInterval(timer);
     box.close();
     box.remove();
   }

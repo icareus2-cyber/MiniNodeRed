@@ -18,24 +18,6 @@ const CHIP_WIFI = {
     5: "connection lost",
     6: "connecting…",
   },
-  // Realtek BW16 (RTL8720DN): Arduino WiFi status codes, 2.4 and 5 GHz.
-  ameba: {
-    0: "idle",
-    1: "SSID not found (is it in range?)",
-    3: "connected",
-    4: "connection failed (often a wrong password)",
-    5: "connection lost",
-    6: "disconnected",
-  },
-  // Raspberry Pi Pico W / Pico 2 W (CYW43439): Arduino WiFi status codes, 2.4 GHz.
-  rp2040: {
-    0: "idle",
-    1: "SSID not found (is it 2.4 GHz and in range?)",
-    3: "connected",
-    4: "connection failed (often a wrong password)",
-    5: "connection lost",
-    6: "disconnected",
-  },
 };
 const CHIP_MQTT = {
   "-4": "broker did not answer in time",

@@ -31,7 +31,7 @@ test("a chip that restarts on its own USB, or two boards at once, are not taken"
 test("every browser upload asks for its board; the script is loaded", () => {
   const flash = read("webflash.js");
   const up = flash.slice(flash.indexOf("async function uploadInBrowser"));
-  assert.match(up, /const port = await askUploadPort\(chipId, job\)/);
+  assert.match(up, /let port = await askUploadPort\(chipId, job\)/);
   assert.ok(up.indexOf("askUploadPort(") < up.indexOf('api("compile"'));
   assert.match(read("index.html"), /<script src="uploadport\.js"><\/script>/);
   assert.match(read("uploadport.js"), /await releaseAllPorts\(\);/);

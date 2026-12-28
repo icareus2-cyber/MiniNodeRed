@@ -3,7 +3,7 @@
 // was before (undoBase), and that earlier state is kept as one undo step. Typing in one
 // field, or several edits of it in a row, is one step. remember(what), called before an
 // edit, makes a step with a name of its own; the edit that follows joins it.
-const UNDO_KEYS = ["nodes", "edges", "tabs", "parts", "places", "phone", "words", "uses"];
+const UNDO_KEYS = ["nodes", "edges", "tabs", "parts", "places", "phone", "words", "uses", "watchdog"];
 const UNDO_STEPS = 100;
 const UNDO_CHARS = 30e6; // of all steps together (a large project's steps are large)
 const UNDO_PAUSE = 2000; // ms: edits of the same field closer together are one step
@@ -56,6 +56,7 @@ function undoDiff(a, b) {
     return { key: "", what: more > 0 ? "add a connection" : more < 0 ? "delete a connection" : "change a connection" };
   }
   if (!same(a.words, b.words)) return { key: "words", what: "change the text" };
+  if (!same(a.watchdog, b.watchdog)) return { key: "", what: "change the watchdog" };
   if (!same(a.uses, b.uses)) return { key: "", what: "change what the chip uses" };
   if (!same(a.phone, b.phone)) return { key: "", what: b.phone ? "add the phone" : "remove the phone" };
   if (!same(a.places, b.places)) return { key: "", what: "move a part" };
@@ -90,7 +91,19 @@ function undoPush(step) {
   while (undoStack.length > UNDO_STEPS || (chars > UNDO_CHARS && undoStack.length > 1)) chars -= undoStack.shift().flow.length;
   undoButton();
 }
+// Within asOneStep(): what is done there belongs to the step under way.
+let undoHeld = false;
+function asOneStep(run) {
+  const was = undoHeld;
+  undoHeld = true;
+  try {
+    return run();
+  } finally {
+    undoHeld = was;
+  }
+}
 function remember(what) {
+  if (undoHeld) return;
   undoSettle(); // an edit just before this one is a step of its own
   undoPush({ what, tab: currentTab, flow: undoText(flow) });
   undoBase = { owner: flow, tab: currentTab, flow: undoStack.at(-1).flow };

@@ -21,6 +21,7 @@ function layout() {
   for (const side of SIDES) sectionOf(side).hidden = !pair[side];
   const one = shown().length < 2;
   document.querySelector("main").classList.toggle("one", one);
+  document.querySelector("main").classList.toggle("halves", programAbove());
   for (const side of SIDES) by("title" + side).textContent = one ? "Board" : `Board ${side}`;
   by("second").setAttribute("aria-pressed", String(!one));
   by("second").disabled = !shown().length;
@@ -82,7 +83,7 @@ function openSide(side, id) {
   const frame = document.createElement("iframe");
   frame.title = `Board ${side}`;
   frame.allow = "serial; clipboard-write; autoplay";
-  frame.src = `/?pane=${side}&flow=${encodeURIComponent(pair[side])}`;
+  frame.src = `/?pane=${side}&flow=${encodeURIComponent(pair[side])}${programAbove() ? "&show=1" : ""}`;
   section.append(frame);
   frames[side] = new Promise((resolve, reject) => {
     frame.onload = () => {
@@ -113,7 +114,12 @@ function besideEditor() {
     return false;
   }
 }
+// One board with the page to itself always opens with its program beside the test: alone, the
+// test is a wide window with little in it. ⌘ Show program hides it until the page opens anew.
+let oneProgram = true;
+const oneAlone = () => shown().length < 2 && !besideEditor();
 function programAbove() {
+  if (oneAlone()) return oneProgram;
   const beside = besideEditor();
   let kept = null;
   try {
@@ -175,6 +181,13 @@ async function sideRunning(s, sides) {
   }
   return "";
 }
+// Is a board of type `has` (as it says itself) the one this side's project is made for?
+// Versions with another memory module are the same board; not known: it may be.
+function boardFits(side, want, has) {
+  const list = paneOf(side)?.paneBoards?.() || [];
+  const kin = (id) => list.find((b) => b.id === id)?.variantOf || id;
+  return !want || !has || kin(want) === kin(has);
+}
 // (Each side has its own port objects: only that one is connected can be told.)
 const paneHas = () => shown().some((s) => paneOf(s)?.paneInfo?.()?.link);
 let waiting = null;
@@ -200,7 +213,9 @@ async function findBoards(ports = null) {
     const answers = heard.filter((x) => !x.s.silent).map((x) => ({ ...x.s, at: x.at }));
     const quiet = heard.filter((x) => x.s.silent);
     const told = answers.filter((s) => s.prog);
-    const nameless = answers.length - told.length;
+    // A board that is the MQTT broker (lib/brokerfw.js) is no board to test or upload to.
+    const brokers = answers.filter((s) => /^broker-/.test(s.id || ""));
+    const nameless = answers.length - told.length - brokers.length;
     const connected = new Set(shown().filter((s) => paneOf(s)?.paneInfo?.()?.link));
     const taken = new Set(connected);
     const place = [],
@@ -208,6 +223,7 @@ async function findBoards(ports = null) {
     let full = false;
     const spare = []; // boards that the one project on screen does not use: left alone, their side stays empty
     const others = []; // kept: boards with another program than their side
+    const strange = []; // boards of another type than the project's: left alone
     if (kept) {
       const free = () => shown().filter((x) => !taken.has(x));
       const rest = [];
@@ -216,9 +232,16 @@ async function findBoards(ports = null) {
         if (side) taken.add(side), place.push({ side, status: s, id: pair[side] });
         else rest.push(s);
       }
+      const made = {};
+      for (const x of free()) made[x] = (await api("flows/" + encodeURIComponent(pair[x])).catch(() => null))?.board;
       for (const s of rest) {
         const want = SIDES[exampleOf(s.ex)?.side ?? 0];
-        const side = free().includes(want) ? want : free()[0];
+        const fit = free().filter((x) => boardFits(x, made[x], s.board));
+        const side = fit.includes(want) ? want : fit[0];
+        if (!side && free().length) {
+          strange.push(s);
+          continue;
+        }
         if (!side) {
           if (shown().length < 2) spare.push(s);
           else full = true;
@@ -250,8 +273,7 @@ async function findBoards(ports = null) {
     spareBoards = spare;
     await listFlows();
     if (place.length) {
-      // Sides without a board go (the second one comes back with ＋ Second board).
-      if (!kept && heard.length <= place.length) for (const side of shown()) if (!taken.has(side)) openSide(side, "");
+      // A side without a board stays: its board may be plugged in, or uploaded to, later.
       const changed = place.filter((p) => pair[p.side] !== p.id || !frames[p.side]);
       for (const p of changed) openSide(p.side, p.id);
       layout();
@@ -265,7 +287,7 @@ async function findBoards(ports = null) {
     }
     // Ports that opened, but whose board said nothing: connected to the sides that are free,
     // so that what the board prints shows there.
-    const mute = [...quiet, ...answers.filter((s) => !s.prog)];
+    const mute = [...quiet, ...answers.filter((s) => !s.prog && !brokers.includes(s))];
     for (const side of shown()) {
       if (!mute.length || paneOf(side)?.paneInfo?.()?.link) continue;
       await (await frames[side]).paneConnect({ any: true, at: mute.shift().at });
@@ -276,6 +298,9 @@ async function findBoards(ports = null) {
       [
         others.length > 0 && `⚠ ${others.join("; ")}, not the project shown here. Press ↥ Upload on ${others.length === 1 ? "that side" : "each side"} first; until then a test tries the old program.`,
         spare.length > 0 && `This project uses one board. The other board on USB (${spare.map(boxName).join(", ")}) is left alone; the box on the free side opens it.`,
+        brokers.length > 0 && `The MQTT broker board on USB (${brokers.map((s) => s.id).join(", ")}) is left alone.`,
+        strange.length > 0 && `Another type of board is on USB (${strange.map((s) => `${s.board}, runs ${boxName(s)}`).join("; ")}): not this project's, left alone.`,
+        brokers.length + strange.length > 0 && !paneHas() && "Plug in this project's board and press 🔌 Choose a board, or press ↥ Upload and choose its port.",
         full && "Two boards are open already: more cannot be shown.",
         ...unknown.map((name) => `A board runs “${name}”, which is not among your saved projects, so it cannot be opened here.`),
         old > 0 && `A board is there whose program does not say its name (uploaded with an older Microflow). ${shown().length ? "Upload the project below to it once more" : "Press ◀ Back to editing, open its project and upload it once more"}; then it is recognised.`,
@@ -347,7 +372,7 @@ setInterval(() => {
     title.classList.toggle("note", canNote);
     title.title = canNote ? "The browser does not tell the COM number. Click to note it: it is remembered for this board" : "";
     const tag = Object.assign(document.createElement("b"), { className: "tag", textContent: info.ex ? "#" + info.ex : "", hidden: !info.ex });
-    const text = pairMode === "sim" ? "simulated" : !info.link ? "🔌 NOT CONNECTED: press Choose a board" : info.state === "same" ? (info.link === "real" ? "✓ on the board, without Simulate" : "✓ on the board") : other ? (info.state === "older" ? "⚠ the board has another version" : `⚠ the board runs ${info.has.ex ? "#" + info.has.ex : `“${info.has.name}”`}`) : info.link === "wait" ? "waiting for the board…" : "connected";
+    const text = pairMode === "sim" ? "simulated" : info.misfit ? `⚠ ${info.misfit}` : !info.link ? "🔌 NOT CONNECTED: press Choose a board" : info.state === "same" ? (info.link === "real" ? "✓ on the board, without Simulate" : "✓ on the board") : other ? (info.state === "older" ? "⚠ the board has another version" : `⚠ the board runs ${info.has.ex ? "#" + info.has.ex : `“${info.has.name}”`}`) : info.link === "wait" ? "waiting for the board…" : "connected";
     const state = Object.assign(document.createElement("span"), { className: `state ${pairMode === "sim" ? "" : !info.link ? "warn" : info.state === "same" && info.link !== "real" ? "good" : "warn"}`, textContent: text });
     box.replaceChildren(tag, state);
     // Its USB port, and whether it reaches the other board.
@@ -373,6 +398,8 @@ setInterval(() => {
   }
   // Uploaded since: the warning about the old programs is done.
   if (/^⚠ Board . still runs/.test(by("note").textContent) && shown().every((x) => paneOf(x)?.paneInfo?.()?.state === "same")) note("");
+  // "Press ↥ Upload" is no advice for a program that does not fit its board.
+  if (/^(⚠ Board . still runs|A board is there whose)/.test(by("note").textContent) && shown().some((x) => paneOf(x)?.paneInfo?.()?.misfit)) note("");
   // The MQTT test is for programs that use MQTT.
   by("mqtt").hidden = pairMode !== "real" || !shown().some((s) => paneOf(s)?.paneUsesMqtt?.());
   document.title = `${numbers.length ? numbers.join(" ") + " · " : ""}Test board · Microflow`;
@@ -392,6 +419,10 @@ by("real").onclick = async () => {
 };
 by("again").onclick = start;
 by("flows").onclick = () => {
+  if (oneAlone()) {
+    oneProgram = !oneProgram;
+    return window.pageLayout();
+  }
   try {
     localStorage.setItem(aboveKey(besideEditor()), programAbove() ? "0" : "1");
   } catch {}
@@ -423,6 +454,7 @@ const editorPage = () => {
     return null;
   }
 };
+window.editorWindow = editorPage; // ⚙ on a display (screensetup.js)
 const placed = query.get("in") || "";
 // Another project was opened in the editor beside this page (testdock.js): the sides change
 // to it; this page itself stays.
@@ -460,9 +492,20 @@ if (typeof BroadcastChannel !== "undefined")
   new BroadcastChannel("microflow-dock").onmessage = async ({ data }) => {
     const sides = shown().filter((s) => pair[s] === data?.saved);
     if (!sides.length || by("autotest").disabled) return;
-    for (const side of sides) await paneOf(side)?.paneReload?.().catch((e) => note("⚠ " + e.message));
+    // Saved for another board: that side opens anew, and its board is looked for again.
+    const doc = await api("flows/" + encodeURIComponent(data.saved)).catch(() => null);
+    let moved = false;
+    for (const side of sides) {
+      const w = paneOf(side);
+      if (doc?.board && w?.paneBoard && w.paneBoard() !== doc.board && !w.paneUploading()) openSide(side, pair[side]), (moved = true);
+      else await w?.paneReload?.().catch((e) => note("⚠ " + e.message));
+    }
     await listFlows();
-    if (pairMode === "sim") await start();
+    if (pairMode === "sim") return start();
+    if (!moved) return;
+    kept = true;
+    await startSome();
+    await findBoards();
   };
 for (const side of SIDES) {
   by("edit" + side).onclick = () => edit(side);

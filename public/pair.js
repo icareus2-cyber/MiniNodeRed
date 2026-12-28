@@ -64,7 +64,10 @@ async function boardsUrl() {
   if (typeof helpActive === "function" && helpActive()) throw Error("Close the help example first (✕ Back to my flow).");
   const q = new URLSearchParams({ mode: webSerialSupported ? "real" : "sim" });
   if (flow.id || flow.nodes.length) {
-    if (dirty || !flow.id) await saveFlow();
+    // Another board chosen in the Device panel counts too: the test page opens the saved
+    // project, and went on with the board before.
+    screenShowsInputs(); // the board's own screen needs no wires by hand (chipuses.js)
+    if (dirty || !flow.id || flow.board !== $("board").value) await saveFlow();
     const p = await pairPartner();
     const right = p && flow.side === 1; // its B side
     q.set("a", right ? p.id : flow.id);
@@ -261,6 +264,8 @@ if (!PANE) {
   };
   // 🧪 Test all (testall.js): the place of this board's port in the browser's list, −1: none.
   window.paneBoards = () => boards;
+  window.paneBoard = () => $("board").value;
+  window.paneUploading = () => $("upload").disabled;
   window.panePortAt = async () => (browserSerial.port ? (await navigator.serial.getPorts()).indexOf(browserSerial.port) : -1);
   // Uploads this side's program to the board on that port, With Simulate, without a question.
   window.paneUpload = async (at, say) => {
@@ -337,6 +342,7 @@ if (!PANE) {
       ex: progWanted?.ex || "",
       board: shortBoard($("board").value),
       link,
+      misfit: (paneIs !== "sim" && testWin.panes[0]?.misfit && testWin.panes[0].misfitSays) || "", // a pin this board does not have
       state: p?.state || "",
       com: comOfBoard(), // testwindow.js
       comFound: !!browserSerial.port?.comFound,
