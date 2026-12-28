@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#193d32" />
+    <title>Upload from a phone · Microflow</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=51" />
+    <link rel="stylesheet" href="/mobile.css" />
+  </head>
+  <body>
+    <header>
+      <a href="/"><img src="/favicon.svg?v=51" alt="" /><b>Microflow</b></a>
+      <a id="login" href="/login.html?next=%2Fmobile.html" hidden>Log in</a><span id="who"></span>
+    </header>
+    <main>
+      <h1>Upload from your phone</h1>
+      <p id="cannot" class="bad" role="alert" hidden></p>
+      <section>
+        <h2><i>1</i> Your board</h2>
+        <select id="board" aria-label="Your board"></select>
+      </section>
+      <section>
+        <h2><i>2</i> The program</h2>
+        <select id="program" aria-label="The program"></select>
+        <input id="file" type="file" accept=".json,application/json" hidden />
+        <p id="about"></p>
+        <p id="problem" class="bad" role="alert" hidden></p>
+        <div id="net" hidden>
+          <label>WiFi name<input id="ssid" autocomplete="off" autocapitalize="none" /></label>
+          <label>WiFi password<input id="password" type="password" autocomplete="off" /></label>
+          <label id="brokerRow">MQTT broker<input id="host" value="test.mosquitto.org" autocapitalize="none" /></label>
+        </div>
+      </section>
+      <section>
+        <h2><i>3</i> Upload</h2>
+        <p>Connect the board to the phone: a USB-C to USB-C data cable, or an OTG adapter.</p>
+        <button id="go" type="button">Upload ▸</button>
+        <div id="bar" hidden><span></span></div>
+        <p id="step" role="status"></p>
+        <p id="result" role="alert" hidden></p>
+        <button id="other" type="button" class="plain" hidden>Try the other USB way</button>
+        <details id="more" hidden><summary>Details</summary><pre id="log"></pre></details>
+      </section>
+      <p class="small"><a href="/?guest" id="full">Open the full program</a> (made for a computer screen)</p>
+    </main>
+    <script src="/webflash.js"></script>
+    <script type="module" src="/mobile.js"></script>
+  </body>
+</html>

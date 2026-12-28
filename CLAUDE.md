@@ -45,6 +45,18 @@ PARTS and EXAMPLES are the column at the left. The green icon bar that stood bes
 **☰** at the top left has its tools (`public/moremenu.js`), **Open** has the saved flows. Do not
 bring that bar back, or remove or add panels, buttons and bars, unless the user asks.
 
+## Visitors without an account
+
+micrologiclink.com needs no login: `site/worker.js` shows the slide show (`site/assets/guide/`,
+screenshots: take them again when the screen changes) every time, and Start opens `/?guest` (logged in: `/?app`; never link to `/` from
+inside the program). News for visitors: `public/news.txt`. Everything a
+visitor does must work without an account, so try each change as a guest too (a server with one
+user, then `/?guest`). Their flows are in their browser (`public/guest.js`), and so is their
+simulator: `/simbundle.js` is `lib/simgroup.js` and what it requires, bundled by the server
+(`lib/simbundle.js`); a new Node module there needs a stand-in in its SHIM. Compiles take turns
+(`lib/compileline.js`). Upload from an Android phone is a page of its own, `public/mobile.html`
+with `public/webusb.js` (USB chips over WebUSB): keep it to choosing and uploading.
+
 ## Displays
 
 `docs/displays.md`: the words a text may hold (`{row 1}`, `{yellow}`, `\n` …), lines that move up, and which files do it.

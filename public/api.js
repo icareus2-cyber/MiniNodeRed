@@ -1,3 +1,13 @@
+// While others compile, yours waits its turn on the server: say how many are before it.
+function compileLineSays(job) {
+  return setInterval(async () => {
+    const { ahead } = await fetch("/api/compile/line?job=" + encodeURIComponent(job), { cache: "no-store" })
+      .then((r) => r.json())
+      .catch(() => ({}));
+    if (ahead > 0 && typeof toast === "function")
+      toast(`Waiting for the compiler: ${ahead} program${ahead > 1 ? "s" : ""} before yours. It starts by itself.`);
+  }, 2000);
+}
 async function api(url, body, method, fetcher = fetch) {
   const path = "/api/" + url;
   const verb = method || (body ? "POST" : "GET");
@@ -9,6 +19,7 @@ async function api(url, body, method, fetcher = fetch) {
     if (local !== undefined) return local;
   }
   let response;
+  const line = url === "compile" && body?.job && compileLineSays(body.job);
   try {
     response = await fetcher(path, {
       method: verb,
@@ -23,6 +34,8 @@ async function api(url, body, method, fetcher = fetch) {
     throw Error(
       `Cannot reach the server for ${verb} ${path}. Check that npm start is running and open http://127.0.0.1:3500.`,
     );
+  } finally {
+    clearInterval(line);
   }
   const type = response.headers.get("content-type") || "";
   if (!/(?:\/|\+)json\b/i.test(type)) {

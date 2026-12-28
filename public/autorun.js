@@ -37,6 +37,11 @@ async function autoActHere(step, model) {
   const i = model.inputs.find((x) => x.id === step.node);
   if (!i) throw Error(`“${step.node}” is not an input pin or a sensor`);
   if (i.kind === "value") return ioSim() ? ioCommand(`send ${i.id} ${step.value}`) : emuDevice(i.id, String(step.value));
+  // Held already (from trying it by hand): let go first, or pressing changes nothing.
+  if (step.do === "press") {
+    await ioPin(i.pin, 1 - i.active);
+    await autoSleep(120);
+  }
   return ioPin(i.pin, step.do === "press" ? i.active : step.do === "release" ? 1 - i.active : Number(step.value));
 }
 let autoPinsFound = null; // the last pin check the board sent (panels.js)
@@ -118,10 +123,15 @@ async function autoRunSim({ own = [], report, say = () => {} } = {}) {
         act: async (k, step) => {
           const i = ["press", "release", "set"].includes(step.do) && sides[k].model.inputs.find((x) => x.id === step.node);
           if (i === undefined) throw Error(`“${step.node}” is not an input pin or a sensor`);
+          // Held already (from trying it by hand): let go first, or pressing changes nothing.
+          if (step.do === "press") {
+            await api("runtime/pin", { pin: i.pin, value: 1 - i.active, chip: "AB"[k] });
+            await autoSleep(120);
+          }
           if (i && i.kind !== "value")
             return api("runtime/pin", { pin: i.pin, value: step.do === "press" ? i.active : step.do === "release" ? 1 - i.active : Number(step.value), chip: "AB"[k] });
           const text = step.do === "command" ? step.text : `send ${step.node} ${step.value}`;
-          const r = await fetch("/sim/terminal?chip=" + "AB"[k], { method: "POST", body: text });
+          const r = await simTerminal("AB"[k], text);
           const reply = await r.text();
           if (!r.ok || /^error/.test(reply)) throw Error(reply.replace(/^\{"error":"(.*)"\}$/, "$1"));
         },

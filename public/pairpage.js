@@ -479,7 +479,7 @@ const edit = async (side) => {
   try {
     sessionStorage.setItem("mf.intro", "1"); // straight to the editor (splash.js)
   } catch {}
-  location.href = "/" + (pair[side] ? "?flow=" + encodeURIComponent(pair[side]) : "");
+  location.href = "/?" + (pair[side] ? "flow=" + encodeURIComponent(pair[side]) : "app");
 };
 by("back").onclick = () => (placed === "2" && editorPage() ? editorPage().dockBack() : edit(shown()[0] || "A"));
 if (placed === "1") by("back").hidden = by("heading").hidden = true;

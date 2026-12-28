@@ -172,7 +172,7 @@ if (!PANE) {
       if (!text) return;
       input.value = "";
       line("cmd", "› " + text);
-      fetch("/sim/terminal?chip=" + PANE, { method: "POST", body: text })
+      simTerminal(PANE, text)
         .then(async (r) => {
           const reply = (await r.text()).replace(/^\{"error":"(.*)"\}$/, "$1");
           if (!r.ok || !reply.startsWith("→")) line(r.ok ? "reply" : "error", reply); // "→": the flow has it and shows what it does

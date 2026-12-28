@@ -7,5 +7,6 @@ __pycache__/
 *.pyc
 site/assets/*
 !site/assets/manual/
+!site/assets/guide/
 site/.wrangler/
 _to_delete/

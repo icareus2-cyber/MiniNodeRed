@@ -6,9 +6,15 @@
   if (!splash) return;
   // Once per tab, and never on the way to a project (◀ Back to editing, ✎ Edit, a link):
   // then the editor is wanted at once.
-  let seen = new URLSearchParams(location.search).has("flow");
+  const asked = [...new URLSearchParams(location.search).keys()];
+  let seen = asked.includes("flow");
   try {
     seen ||= sessionStorage.getItem("mf.intro") === "1";
+    // On the website, a saved address of the program (/?guest, /?app) opened in a new tab
+    // shows the introduction page with the news first (site/worker.js); its Start comes
+    // back here. A refresh stays, and so does a link with more in it (?flow=, ?brokerBoard=).
+    if (!seen && location.hostname === "micrologiclink.com" && asked.length && asked.every((k) => k === "guest" || k === "app"))
+      return location.replace("/");
     sessionStorage.setItem("mf.intro", "1");
   } catch {}
   if (seen) return splash.remove();

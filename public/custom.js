@@ -350,4 +350,5 @@ function customPalette() {
     box.append(b);
   }
 }
-loadCustomLib();
+// (After the other scripts: a guest's settings come from this browser, at once.)
+document.addEventListener("DOMContentLoaded", loadCustomLib);

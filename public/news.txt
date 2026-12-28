@@ -1,0 +1,8 @@
+# News on the first page of micrologiclink.com, above the Start button.
+# Write below and save: it shows at once, no upload needed.
+# The first line is the title. A web address becomes a link.
+# Lines that start with # do not show. Nothing written: no news box.
+#
+# Example (take the # away):
+# New: WeAct ESP32-S3 boards
+# Try it with the traffic light example. More: https://micrologiclink.com/manual/

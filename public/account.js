@@ -64,7 +64,7 @@ async function openAccount() {
       el(
         "p",
         "muted",
-        "Guests can design flows, compile them and download the firmware (.bin). Log in to save on the server and to upload, simulate, test and use the serial ports of this server.",
+        "Without an account you can design, simulate, compile, and upload to a board on this computer's USB (Chrome or Edge). An account adds saving on the server, uploads over WiFi, control panels and the server's own USB ports.",
       ),
     );
     const actions = el("div", "actions");

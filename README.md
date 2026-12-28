@@ -42,7 +42,7 @@ npm run user -- disable bob | enable bob
 npm run user -- list
 ```
 
-The first account is always an admin and receives the flows, deployments and settings made before accounts. Once an account exists, visitors log in (`/login.html`) or continue as a guest, who can design, compile and download firmware but use nothing else on the server. There is no sign-up: the admin adds users in **badge → Users…** (add, set password, make admin, disable, delete — deleting a user deletes their flows).
+The first account is always an admin and receives the flows, deployments and settings made before accounts. Once an account exists, visitors log in (`/login.html`) or start without an account (a guest), who can design, simulate (in their own browser, `lib/simbundle.js`), compile and upload over their own USB but use nothing else on the server. There is no sign-up: the admin adds users in **badge → Users…** (add, set password, make admin, disable, delete — deleting a user deletes their flows).
 
 - **Own flows.** Each user sees and saves only their own flows, tests, deployments and settings (Ask AI keys, broker settings).
 - **Shared examples.** An admin clicks **Share** in Saved flows to show a flow to everyone. Others can open it read-only; **Save** makes their own copy and leaves the example unchanged.

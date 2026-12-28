@@ -197,6 +197,10 @@ const runtime = new SimGroup(emit, {
 const { StopJob, stoppedError, spawnOptions, dropFresh, HALF } = require("./lib/stopjob");
 let job = null; // the running compile or upload, which ■ Stop ends (lib/stopjob.js)
 let busy = null; // "compile" | "upload" while Arduino CLI runs
+// The PC simulator as one script, for visitors without an account (lib/simbundle.js).
+app.get("/simbundle.js", (req, res) =>
+  res.type("js").set("Cache-Control", "no-cache").send(require("./lib/simbundle").bundle()),
+);
 app.get("/api/catalog", (req, res) =>
   res.json({
     nodes: catalog(),
@@ -1829,13 +1833,46 @@ const exclusive = (kind, fn) =>
       busy = null;
       if (job === mine) job = null;
       mine.end();
+      compileLine.next(); // who waited meanwhile
     }
   });
+// ✓ Compile waits for its turn (lib/compileline.js) instead of failing while another runs.
+const { CompileLine } = require("./lib/compileline");
+const compileLine = new CompileLine();
+compileLine.blocked = () => !!busy;
+const addressOf = (req) =>
+  req.headers["cf-connecting-ip"] ||
+  String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() ||
+  req.socket.remoteAddress;
+const inLine = (kind, fn) => {
+  const run = async (req) => {
+    const id = /^[\w-]{8,64}$/.test(req.body?.job || "") ? req.body.job : null;
+    const done = await compileLine.enter({
+      id,
+      who: req.guest ? addressOf(req) : null,
+      gone: (leave) => req.res.on("close", () => leave()), // the page was closed
+    });
+    busy = kind;
+    const mine = (job = new StopJob(kind, id));
+    try {
+      return await fn(req);
+    } finally {
+      busy = null;
+      if (job === mine) job = null;
+      mine.end();
+      done();
+    }
+  };
+  return route(run);
+};
+// How many are before this one, for the page that waits.
+app.get("/api/compile/line", (req, res) => res.json({ ahead: compileLine.ahead(String(req.query.job || "")) }));
 // ■ Stop: ends the compile or upload with this id (made by the page that started it).
 // Answers when it has ended, so the next one can start at once.
 app.post(
   "/api/build/stop",
   route(async (req) => {
+    if (compileLine.stop(req.body?.job, stoppedError())) return { ok: true, running: false };
     const mine = job;
     if (!mine?.id || mine.id !== req.body?.job) return { ok: false, running: false };
     mine.stop();
@@ -2026,28 +2063,6 @@ app.post(
     }
   }),
 );
-// Guests compile at most once per GUEST_COMPILE_MS from one address (a compile keeps
-// a CPU core busy for up to a minute).
-const GUEST_COMPILE_MS = 30000;
-const guestCompiles = new Map(); // address → time of the last compile
-function guestCompileAllowed(req) {
-  const who =
-    req.headers["cf-connecting-ip"] ||
-    String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() ||
-    req.socket.remoteAddress;
-  const now = Date.now();
-  for (const [k, t] of guestCompiles)
-    if (now - t > GUEST_COMPILE_MS) guestCompiles.delete(k);
-  const last = guestCompiles.get(who);
-  if (last)
-    throw Object.assign(
-      Error(
-        `Guests can compile once every ${GUEST_COMPILE_MS / 1000} s: try again in ${Math.ceil((GUEST_COMPILE_MS - (now - last)) / 1000)} s, or log in.`,
-      ),
-      { status: 429 },
-    );
-  guestCompiles.set(who, now);
-}
 // The firmware image to flash at address 0: ESP32 cores write a merged image
 // (bootloader + partitions + app); an ESP8266 .bin already starts at 0.
 function firmwareImage(fw, since) {
@@ -2067,9 +2082,18 @@ function firmwareImage(fw, since) {
 }
 app.post(
   "/api/compile",
-  exclusive("compile", async (req) => {
+  // (Wrong settings are told at once, before the line.)
+  (req, res, next) => {
+    try {
+      const flow = validate(req.body?.flow);
+      if (!req.body.check) checkBrokerHost(flow, { ...req.body.settings, ...(req.guest && { ota: false }) });
+      next();
+    } catch (e) {
+      next(e);
+    }
+  },
+  inLine("compile", async (req) => {
     let fw;
-    if (req.guest) guestCompileAllowed(req);
     const started = Date.now() - 1000;
     const progress = buildProgress("compile", req.body.settings || {});
     try {

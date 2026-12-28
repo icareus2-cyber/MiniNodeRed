@@ -5,7 +5,8 @@ const go = document.getElementById("go");
 // Only paths on this server (never another site).
 const next = (() => {
   const n = new URLSearchParams(location.search).get("next") || "/";
-  return n.startsWith("/") && !n.startsWith("//") ? n : "/";
+  // The program is at /?app: "/" is the website's introduction page (site/worker.js).
+  return n.startsWith("/") && !n.startsWith("//") && n !== "/" ? n : "/?app";
 })();
 // "Continue as a guest" opens the same page, as a guest.
 document.getElementById("guest").href = next + (next.includes("?") ? "&" : "?") + "guest";

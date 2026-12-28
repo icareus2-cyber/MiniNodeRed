@@ -36,6 +36,7 @@ function guestWrite(key, value) {
 
 // The API calls a guest's browser answers itself, or undefined (ask the server).
 async function guestApi(url, body, verb) {
+  if (url.startsWith("runtime/")) return guestSimApi(url, body, verb); // guestsim.js
   const flows = () => guestRead(GUEST_FLOWS, {});
   const one = /^flows\/([^/]+)$/.exec(url);
   if (url === "flows" && verb === "GET")

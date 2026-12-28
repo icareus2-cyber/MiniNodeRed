@@ -3104,6 +3104,8 @@ serverEvents.onmessage = (e) => {
 // Reconnected (the server restarted, or the PC slept): the "Serial disconnected" it
 // sent meanwhile was missed, so ask for the port's state again.
 let eventsOpened = false;
+// A guest's simulator is in the browser and says it here (guestsim.js).
+if (typeof guestSimHear === "function") guestSimHear((data) => serverEvents.onmessage({ data }));
 serverEvents.onopen = () => {
   if (eventsOpened && typeof syncSerialStatus === "function") syncSerialStatus();
   eventsOpened = true;
@@ -5976,6 +5978,9 @@ window.addEventListener("beforeunload", (e) => {
 window.addEventListener("resize", wires);
 async function init() {
   const meta = await api("catalog");
+  // A guest's flow comes from this browser, at once: the other scripts must be there first.
+  if (document.readyState === "loading")
+    await new Promise((r) => document.addEventListener("DOMContentLoaded", r, { once: true }));
   catalog = meta.nodes;
   partTypes = meta.parts || {};
   boards = meta.boards;
@@ -5993,7 +5998,14 @@ async function init() {
       return o;
     }),
   );
+  const firstVisit = !/"netOn"/.test(localStorage.getItem("microflow.settings") || "");
   restoreSettings();
+  // A visitor's first program is a board on USB: no network or broker to fill in. Ticking
+  // MQTT, Web page … on the chip switches it on (chipuses.js).
+  if (firstVisit && (await isGuest())) {
+    $("netOn").checked = false;
+    mqttOptionState();
+  }
   currentBoard = $("board").value;
   $("runtimeMode").addEventListener("change", webUrlsChanged);
   $("runtimeMode").addEventListener("change", runModeChanged);
@@ -6012,6 +6024,8 @@ async function init() {
   refreshDeviceIps();
   await restoreWifi();
   buildPalette();
+  // PARTS may have been drawn before the part types came (a guest's page is that quick).
+  if (typeof buildPartPalette === "function") buildPartPalette();
   showBoard();
   const params = new URLSearchParams(location.search);
   if (params.has("flow")) {

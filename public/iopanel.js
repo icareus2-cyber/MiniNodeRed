@@ -214,7 +214,7 @@ async function ioCommand(text) {
     return emuSend(text);
   }
   if (!text.startsWith("send ")) window.paneLine?.("cmd", "› " + text); // as typed in its terminal
-  const r = await fetch("/sim/terminal?chip=" + PANE, { method: "POST", body: text });
+  const r = await simTerminal(PANE, text);
   const reply = await r.text();
   if (!r.ok || /^error/.test(reply)) throw Error(reply.replace(/^\{"error":"(.*)"\}$/, "$1"));
 }

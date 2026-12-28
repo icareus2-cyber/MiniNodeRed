@@ -8,7 +8,16 @@ Something broke? Find the last step that still worked. Not committed yet: put ba
 of the step after it, from the folder in its last column. Committed: that commit's code.
 Say the number to Claude, for example "go back to 50.1" or "go back to 49".
 
-## Update 51 · 2026-12-28
+## Update 52 · 2026-12-28
+
+| Step | Time | What | The files before it |
+| --- | --- | --- | --- |
+| 52.4 | 13:51 | **Upload from an Android phone**: a page made for the phone, `micrologiclink.com/mobile.html` (Start goes there on an Android phone): choose the board and a program, press Upload. USB by Chrome itself: CH340, CP2102, CH343 / CH9102 and the USB of an ESP32-S3 / C3. An iPhone cannot (it says so). Tried with an imitated chip only, not yet with a real phone and board | `_to_delete/before-step36` |
+| 52.3 | 13:26 | The first page of micrologiclink.com shows **every time** someone comes, logged in or not, also from a saved address of the program. **Start** (now at the top) or the Enter key opens the program at once; a refresh inside the program stays there. News for the visitors: write it in `public/news.txt`, it shows above Start at once (page: after `deploy-site.bat`) | `_to_delete/before-step35` |
+| 52.2 | 12:08 | The slide show comes first for someone who is logged in too (once each time the browser is opened), and Start goes straight in, without the old opening screen (after `deploy-site.bat`) | `_to_delete/before-step33` |
+| 52.1 | 09:18 | **No login needed.** The first page of micrologiclink.com is a slide show of how to use it (10 pictures, 2 s each) with a **Start** button straight into the program. A visitor can now simulate (in their own browser), test and upload over USB. ✓ Compile waits in line while others compile. Fixed for visitors: parts missing at the left, an empty program in Upload & Test, a broker asked for a simple LED | `_to_delete/before-step32` |
+
+## Update 51 · 2026-12-28 · `89ecddd`
 
 | Step | Time | What | The files before it |
 | --- | --- | --- | --- |

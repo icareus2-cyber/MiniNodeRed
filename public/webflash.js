@@ -176,10 +176,10 @@ async function releasePort(transport, port, wait = (ms) => new Promise((r) => se
 }
 
 // Writes firmware ({ base64, address }) to the chip on port. onProgress(pct);
-// onStage(text): the step now (connecting, writing). psram: the camera's need
+// tool: another esptool-js (public/mobile.js). onStage(text): the step now (connecting, writing). psram: the camera's need
 // (psramProblem), checked against the chip before anything is written.
-async function webFlash(port, firmware, { board, onProgress, onLine, onStage, psram, job = null } = {}) {
-  const { ESPLoader, Transport } = await import(ESPTOOL_URL);
+async function webFlash(port, firmware, { board, onProgress, onLine, onStage, psram, job = null, tool = ESPTOOL_URL } = {}) {
+  const { ESPLoader, Transport } = await import(tool);
   const data = Uint8Array.from(atob(firmware.base64), (c) => c.charCodeAt(0));
   const want = flashChipName(board);
   let chipText = ""; // what esptool-js says about the chip (features, PSRAM)
