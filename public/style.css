@@ -6447,55 +6447,6 @@ body.wiring-sheet { display: block; height: auto; min-height: 0; overflow: auto;
 .line-ways button[aria-pressed="true"] { background: var(--green); color: #fff; font-weight: 700; }
 .io-inks { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .io-row .io-ink::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 5px; border: 1px solid #7a877f; border-radius: 50%; background: var(--swatch); vertical-align: -1px; }
-/* ＋ Add part (partspanel.js): the former left column, as a panel over the canvas */
-.shell > main > .palette,
-.palette {
-  position: fixed;
-  z-index: 50;
-  top: 106px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(860px, calc(100vw - 24px));
-  max-height: calc(100vh - 130px);
-  padding: 14px 18px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: 0 16px 50px rgb(0 0 0 / 28%);
-  display: none;
-}
-body.parts-open .palette {
-  display: flex;
-}
-.palette .tip,
-.palette-footer {
-  display: none;
-}
-.palette-head .palette-tabs {
-  margin-right: 40px;
-}
-.parts-close {
-  position: absolute;
-  top: 10px;
-  right: 12px;
-  z-index: 3;
-}
-.palette #partPalette,
-.palette #testPalette,
-.palette #palette {
-  columns: 220px;
-  column-gap: 18px;
-}
-.palette .palette-node {
-  break-inside: avoid;
-}
-.palette .group-label {
-  break-after: avoid;
-}
-@media (max-width: 1100px) {
-  .design-actions #addPart {
-    white-space: nowrap;
-  }
-}
 /* A narrower window: the tabs need the room (the board's badge is in the middle) */
 @media (max-width: 1500px) {
   .shell > header .divider,

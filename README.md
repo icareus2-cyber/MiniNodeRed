@@ -3,7 +3,7 @@ A local IDE for ESP8266 and ESP32 boards. It is not a Node-RED runtime: you desi
 
 JavaScript runs the IDE, the MQTT tools and an optional PC simulator. SQLite stores flows, revisions, test cases and results, devices, build history and the project's remote-update key. A typical flow uses about 25 % of a NodeMCU's flash and 36 % of its RAM.
 
-Version 2.1.0 · updated 22 December 2026 · © 2026 Maxtron USA, all rights reserved ([LICENSE](LICENSE)). What changed: [CHANGELOG.md](CHANGELOG.md). Since update 50.7 the left bars are gone: where this file says left rail, see **☰** (top left); PARTS is **＋ Add part**, Saved flows is **Open**, and the examples are put away.
+Version 2.1.0 · updated 22 December 2026 · © 2026 Maxtron USA, all rights reserved ([LICENSE](LICENSE)). What changed: [CHANGELOG.md](CHANGELOG.md). Since update 50.7 the green icon bar is gone: where this file says left rail, see **☰** (top left); Saved flows is **Open**.
 
 ## Build profiles
 

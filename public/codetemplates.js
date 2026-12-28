@@ -381,7 +381,7 @@ const CODE_TEMPLATES = [
     group: "FILES",
     label: "Log each value to a CSV file (time, value)",
     short: "SD: log to CSV",
-    help: "Adds one line per value to /log.csv on the SD card: seconds since start, a comma, the value. Needs an SD card part (＋ Add part → PORTS). Open the file on a PC in a spreadsheet.",
+    help: "Adds one line per value to /log.csv on the SD card: seconds since start, a comma, the value. Needs an SD card part (PARTS → PORTS). Open the file on a PC in a spreadsheet.",
     vars: 'const char* LOG_FILE = "/log.csv";',
     message:
       'String line = String(millis() / 1000.0, 1) + "," + value +"\\n";\nif (!fileAppend(LOG_FILE, line)) message("not written: is the SD card in?");',

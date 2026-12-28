@@ -8,7 +8,14 @@ Something broke? Find the last step that still worked. Not committed yet: put ba
 of the step after it, from the folder in its last column. Committed: that commit's code.
 Say the number to Claude, for example "go back to 50.1" or "go back to 49".
 
-## Update 50 · 2026-12-27
+## Update 51 · 2026-12-28
+
+| Step | Time | What | The files before it |
+| --- | --- | --- | --- |
+| 51.2 | 08:46 | The logo has the grid of an oscilloscope behind the wave: three thin lines across, three down (the website shows it after `deploy-site.bat`) | `_to_delete/before-step31` |
+| 51.1 | 08:41 | **PARTS** and **EXAMPLES** are back at the left, as before 50.7, and so is "Test all". The green icon bar stays away (its tools are under ☰) | `_to_delete/before-step30` |
+
+## Update 50 · 2026-12-27 · `156af6a`
 
 | Step | Time | What | The files before it |
 | --- | --- | --- | --- |

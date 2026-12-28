@@ -807,6 +807,7 @@ function addPinNode(part, sig) {
   clearOfOthers(n);
   showNodesInView([n]);
   showNode();
+  showPaletteTab("library");
 }
 // ── The program's boxes come by themselves from the board (left → right) ──
 // The board decides which boxes the program has: each part its Input pin / Output pin
@@ -987,7 +988,7 @@ function autoBoxes(added = [], wantHub = false) {
   for (const n of fresh) if (onlyShows(n)) rollMessages(n);
   render();
 }
-// ── The part library (＋ Add part) ──
+// ── The part library (PARTS tab, left) ──
 function buildPartPalette() {
   const box = $("partPalette");
   box.replaceChildren();
@@ -1333,7 +1334,7 @@ function renderPeripherals() {
     const hint = periEl(
       "p",
       "peri-hint",
-      "No peripheral devices yet. Press ＋ Add part: buttons, sensors, LEDs, motors, a camera, a phone. They go on free pins of the CPU.",
+      "No peripheral devices yet. Add parts from PARTS (left): buttons, sensors, LEDs, motors, a camera, a phone. They go on free pins of the CPU.",
     );
     hint.style.top = cpu.offsetTop + cpu.offsetHeight + 24 + "px";
     hint.style.left = Math.max(10, cpuX - 60) + "px";

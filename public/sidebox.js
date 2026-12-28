@@ -33,9 +33,7 @@ async function boxFill() {
   const w = await frames[shown()[0]]?.catch(() => null);
   if (!w || by("blank").hidden) return;
   const board = flowList.length && (await api("flows/" + encodeURIComponent(here)).catch(() => null))?.board;
-  // (The examples are put away: only your own programs. partspanel.js)
-  const withExamples = false;
-  if (withExamples && board && boxExamples?.board !== board) {
+  if (board && boxExamples?.board !== board) {
     const examples = await api("examples?board=" + encodeURIComponent(board)).catch(() => []);
     boxExamples = {
       board,

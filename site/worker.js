@@ -68,7 +68,7 @@ function maintenance(url) {
       "Under maintenance",
       `<meta http-equiv="refresh" content="30" />`,
       `<main class="card center">
-        <svg class="logo" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#1f6b52"/><path d="M46.5 362.0A35 35 0 0 0 80.1 336.9L127.9 175.1A35 35 0 0 1 195.1 175.1L242.9 336.9A35 35 0 0 0 310.1 336.9L357.9 175.1A35 35 0 0 1 391.5 150.0h6a68 68 0 0 1 0 136H325.1" fill="none" stroke="#fff" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="logo" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#1f6b52"/><path d="M128 0V512M0 128H512M256 0V512M0 256H512M384 0V512M0 384H512" stroke="#d4f5df" stroke-opacity="0.35" stroke-width="5"/><path d="M46.5 362.0A35 35 0 0 0 80.1 336.9L127.9 175.1A35 35 0 0 1 195.1 175.1L242.9 336.9A35 35 0 0 0 310.1 336.9L357.9 175.1A35 35 0 0 1 391.5 150.0h6a68 68 0 0 1 0 136H325.1" fill="none" stroke="#fff" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <h1>Under maintenance</h1>
         <p class="lead">Microflow is offline for a short while. This page checks again every 30 seconds and opens the app as soon as it is back.</p>
         <p class="status down"><span></span>Offline</p>
@@ -104,7 +104,7 @@ function intro(up) {
     "Microflow",
     "",
     `<header class="hero">
-      <svg class="logo" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#1f6b52"/><path d="M46.5 362.0A35 35 0 0 0 80.1 336.9L127.9 175.1A35 35 0 0 1 195.1 175.1L242.9 336.9A35 35 0 0 0 310.1 336.9L357.9 175.1A35 35 0 0 1 391.5 150.0h6a68 68 0 0 1 0 136H325.1" fill="none" stroke="#fff" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <svg class="logo" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#1f6b52"/><path d="M128 0V512M0 128H512M256 0V512M0 256H512M384 0V512M0 384H512" stroke="#d4f5df" stroke-opacity="0.35" stroke-width="5"/><path d="M46.5 362.0A35 35 0 0 0 80.1 336.9L127.9 175.1A35 35 0 0 1 195.1 175.1L242.9 336.9A35 35 0 0 0 310.1 336.9L357.9 175.1A35 35 0 0 1 391.5 150.0h6a68 68 0 0 1 0 136H325.1" fill="none" stroke="#fff" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <h1>Microflow</h1>
       <p class="lead">Design ESP8266 and ESP32 programs as a visual flow. Microflow turns them into native Arduino C++, uploads them, and helps you debug them live.</p>
       <p class="status ${up ? "up" : "down"}"><span></span>${up ? "Online" : "Under maintenance: back soon"}</p>
@@ -143,7 +143,7 @@ function page(title, head, body) {
 ${head}
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%231f6b52'/%3E%3Cpath d='M46.5 362.0A35 35 0 0 0 80.1 336.9L127.9 175.1A35 35 0 0 1 195.1 175.1L242.9 336.9A35 35 0 0 0 310.1 336.9L357.9 175.1A35 35 0 0 1 391.5 150.0h6a68 68 0 0 1 0 136H325.1' fill='none' stroke='%23fff' stroke-width='42' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%231f6b52'/%3E%3Cpath d='M128 0V512M0 128H512M256 0V512M0 256H512M384 0V512M0 384H512' stroke='%23d4f5df' stroke-opacity='0.35' stroke-width='5'/%3E%3Cpath d='M46.5 362.0A35 35 0 0 0 80.1 336.9L127.9 175.1A35 35 0 0 1 195.1 175.1L242.9 336.9A35 35 0 0 0 310.1 336.9L357.9 175.1A35 35 0 0 1 391.5 150.0h6a68 68 0 0 1 0 136H325.1' fill='none' stroke='%23fff' stroke-width='42' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
 <style>
 :root {
   --bg: #f4f7f2; --card: #ffffff; --ink: #172f27; --muted: #52665b;

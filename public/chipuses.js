@@ -6,7 +6,7 @@
 const CHIP_USES = [
   { id: "mqtt", label: "MQTT", needs: "wifi", says: "Messages through a broker, over WiFi: to boards, phones and PCs anywhere.", boxes: [["in", "MQTT in", "mqtt-in", "mqtt"], ["out", "MQTT out", "mqtt-out", "mqtt"]], device: true },
   { id: "espnow", label: "ESP-NOW", needs: "espnow", says: "Straight to other ESP32 boards nearby: no router, no broker. Give both boards the same topic and channel.", boxes: [["in", "ESP-NOW in", "mqtt-in", "espnow"], ["out", "ESP-NOW out", "mqtt-out", "espnow"]] },
-  { id: "ble", label: "Bluetooth", needs: "bluetooth", says: "To another board nearby, by Bluetooth. (For a phone: ＋ Add part → Phone by Bluetooth.)", boxes: [["in", "BLE in", "ble-in"], ["out", "BLE out", "ble-out"]] },
+  { id: "ble", label: "Bluetooth", needs: "bluetooth", says: "To another board nearby, by Bluetooth. (For a phone: PARTS → Phone by Bluetooth.)", boxes: [["in", "BLE in", "ble-in"], ["out", "BLE out", "ble-out"]] },
   { id: "web", label: "Web page", needs: "webserver", says: "The board shows a page of its own on your WiFi: open its address in any browser.", boxes: [["in", "Web in (from the page)", "web-in"], ["out", "Web out (to the page)", "web-out"], ["", "Web page (what it looks like)", "web-page"]] },
   { id: "local", label: "Own broker", needs: "localbroker", says: "This board is the MQTT broker itself: others on your WiFi connect to it, and no other broker is needed.", boxes: [["in", "Local MQTT in", "mqtt-in", "local"], ["out", "Local MQTT out", "mqtt-out", "local"]] },
   { id: "hotspot", label: "Hotspot", needs: "hotspot", says: "The board makes a WiFi network of its own, for phones and boards where there is no router.", boxes: [["", "Hotspot (its name and password)", "hotspot"]] },

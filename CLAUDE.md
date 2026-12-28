@@ -41,11 +41,9 @@ its number one higher than `git rev-list --count HEAD`. After a commit, the next
 
 ## The editor's screen
 
-No bars at the left: **＋ Add part** (over the board) opens the parts (`public/partspanel.js`, the
-former left column), **☰** at the top left has the tools that are not needed every day
-(`public/moremenu.js`), **Open** has the saved flows. The examples and products are put away: the
-files stay in `examples/`, no button leads there, as most were not tried after the big changes.
-Do not bring them back, or add buttons and bars, unless the user asks.
+PARTS and EXAMPLES are the column at the left. The green icon bar that stood beside it is gone:
+**☰** at the top left has its tools (`public/moremenu.js`), **Open** has the saved flows. Do not
+bring that bar back, or remove or add panels, buttons and bars, unless the user asks.
 
 ## Displays
 
