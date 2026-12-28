@@ -709,7 +709,7 @@ async function myBoardsSection() {
   box.append(el("div", "group-label", "MY BOARDS · DEVICE IDS"));
   const ids = await myDeviceIds();
   if (!ids.length) {
-    box.append(el("p", "muted", "None yet: setting up a Phone (PARTS → PHONE) gives each board its own Device ID and keeps it here."));
+    box.append(el("p", "muted", "None yet: setting up a Phone (＋ Add part → PHONE) gives each board its own Device ID and keeps it here."));
     return box;
   }
   const table = el("table", "users-table");
@@ -752,7 +752,7 @@ async function myBoardsSection() {
 async function phoneControl() {
   const outs = phoneOutputs();
   if (!outs.length)
-    return toast("No on/off outputs on this board yet: add a relay, LED or output from PARTS (left), or open a product.");
+    return toast("No on/off outputs on this board yet: add a relay, LED or output with ＋ Add part.");
   const board = periBoard();
   const tlsOk = board?.family === "esp32";
   const form = el("form", "product-form phone-form");
@@ -1182,7 +1182,7 @@ function phoneSecurityNow() {
   const { code, pwa, page } = phoneLogicNodes();
   const paired = phonePairing(code) ? " Each key works only on the phone that first used it (pairing)." : code ? " No pairing yet: set up the Phone again and upload, so each code works on one phone only." : "";
   const id = $("deviceId").value.trim() || "(not set)";
-  if (!code) return { risky: false, text: "This board has no phone control yet: set up its Phone (PARTS → PHONE)." };
+  if (!code) return { risky: false, text: "This board has no phone control yet: set up its Phone (＋ Add part → PHONE)." };
   if (page && !pwa)
     return {
       risky: false,
@@ -1356,7 +1356,7 @@ function removePhone() {
 // then, e.g. an example with only a sensor.
 function phoneNotHere(board, outputs, ownWork = false) {
   if (board && !board.features?.includes("wifi")) return "This board has no WiFi, so a phone cannot reach it.";
-  if (!outputs) return "Nothing here for a phone to switch: add a relay, LED or GPIO output from PARTS first.";
+  if (!outputs) return "Nothing here for a phone to switch: add a relay, LED or GPIO output with ＋ Add part first.";
   if (ownWork) return "This example does not use a phone: its own program works the outputs. (An output you add and leave unwired can be switched from a phone.)";
   return "";
 }
@@ -1400,7 +1400,7 @@ function pwaUploadGuard() {
   if (missing.length)
     throw Error(`Set up phone control first (click the Phone in PERIPHERAL DEVICES, then 📱 Set up): ${missing.join("; ")}.`);
 }
-// ↥ Upload to board: true = go on; otherwise a window explains and offers 📱 PWA.
+// Before uploading (goUpload, panels.js): true = go on; otherwise a window explains and offers 📱 PWA.
 async function pwaReadyCheck() {
   const missing = pwaMissing();
   if (!missing.length) return true;

@@ -525,14 +525,14 @@ async function browserUploadInto({ go, progress, result, compact = false, detail
     toast(`Firmware ${r.build} uploaded`);
     const s = r.started;
     const link = (href) => Object.assign(el("a", "", href), { href, target: "_blank", rel: "noopener" });
-    const testButton = el("button", "", "🧪 Test window");
+    const testButton = el("button", "", "🧪 Test board");
     testButton.title = "Every chip on its own port: commands and test scripts across chips";
     testButton.onclick = () => {
       $("modal").close();
       openTestWindow();
     };
     const running = r.testWindow
-      ? [el("p", compact ? "muted" : "", compact ? "Its messages show below." : "Its messages show in the 🧪 Test window, which keeps the port open for commands and tests.")]
+      ? [el("p", compact ? "muted" : "", compact ? "Its messages show below." : "Its messages show in 🧪 Test board, which keeps the port open for commands and tests.")]
       : !r.released
       ? []
       : s

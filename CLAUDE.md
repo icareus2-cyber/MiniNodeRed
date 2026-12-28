@@ -30,6 +30,23 @@ board, part, node and mode (simulator, Debug, Release, 🧪 Upload & Test) it co
 make it work only for the example or board the user happens to be testing. The board and the simulator must give the
 same result.
 
+## What changed (CHANGELOG.md)
+
+The user uses it to see which step to go back to, so it is written before the commit, as soon as
+a change is in the folder. Each change is a step in the top update ("not committed yet"): 50.1,
+50.2 …, with the time, what the user notices, and the folder in `_to_delete/` that holds the
+changed files as they were before it (always make that copy first). No update open: start one,
+its number one higher than `git rev-list --count HEAD`. After a commit, the next change replaces
+"not committed yet" with that commit's code.
+
+## The editor's screen
+
+No bars at the left: **＋ Add part** (over the board) opens the parts (`public/partspanel.js`, the
+former left column), **☰** at the top left has the tools that are not needed every day
+(`public/moremenu.js`), **Open** has the saved flows. The examples and products are put away: the
+files stay in `examples/`, no button leads there, as most were not tried after the big changes.
+Do not bring them back, or add buttons and bars, unless the user asks.
+
 ## Displays
 
 `docs/displays.md`: the words a text may hold (`{row 1}`, `{yellow}`, `\n` …), lines that move up, and which files do it.

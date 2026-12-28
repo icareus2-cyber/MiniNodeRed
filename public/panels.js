@@ -1355,10 +1355,10 @@ function rebootButton() {
   $("reboot").disabled = !linked;
   $("reboot").title = linked
     ? "Restart the board: its program starts from the beginning"
-    : "Connect the board first (↥ Upload to board → 🔌 Connect terminal)";
+    : "Connect the board first (🧪 Test board → 🔌 Connect terminal)";
 }
 $("reboot").onclick = attempt(async () => {
-  if (!boardLinked()) throw Error("Connect the board first: ↥ Upload to board → 🔌 Connect terminal.");
+  if (!boardLinked()) throw Error("Connect the board first: 🧪 Test board → 🔌 Connect terminal.");
   const native = $("serialTransport").value === "browser" && browserSerial.port?.native;
   if (serialConnected() && !native) await resetBoard();
   else {
@@ -1474,15 +1474,19 @@ function attemptIn(box, fn) {
   };
 }
 const PUBLIC_BROKER = "test.mosquitto.org";
-// ↥ Upload to board: the Upload & Test window (testwindow.js), each chip with its own
-// upload section and terminal side by side; without Web Serial, the upload window.
-$("upload").onclick = attempt(async () => {
+// 🧪 Test board: the board on this PC's USB (testwindow.js): its port and chip, terminal and
+// tests. Uploading is done in 🧪 Upload & Test (goUpload). Without Web Serial there is no
+// such window: the button opens the upload window as before.
+$("upload").onclick = attempt(async () => (canTestHere() ? openTestWindow() : goUpload()));
+const canTestHere = () => typeof openTestWindow === "function" && webSerialSupported;
+// To where a program is uploaded, from anywhere in the editor.
+async function goUpload() {
   // A phone-control flow is uploaded only after 📱 PWA has set it up (phonecontrol.js).
   if (typeof pwaReadyCheck === "function" && !(await pwaReadyCheck())) return;
+  if (!PANE && canTestHere()) return dockOpen("test"); // testdock.js; its ↥ Upload asks what is missing
   if (!(await readyToBuild("Upload"))) return; // beforebuild.js
-  if (typeof openTestWindow === "function" && webSerialSupported) return openTestWindow({ upload: true });
   return uploadArea(false);
-});
+}
 // The upload section of the chip on screen. compact: for the Upload & Test window
 // (returned, not shown in a window): the method, ↥ Upload, progress and the result;
 // warnings, nodes, sizes and the code only under "Program details". Its MQTT broker

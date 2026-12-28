@@ -172,7 +172,7 @@ ${c.catalog}
     if (!bar || $("aiAssist")) return;
     const b = el("button", "", "✦ AI");
     b.id = "aiAssist";
-    b.title = "AI assistant in a window of its own (move it to any monitor): chat to build or change this flow. Uses your own AI key.";
+    b.title = "AI assistant\nIn a window of its own (move it to any monitor): chat to build or change this flow. Uses your own AI key.";
     b.onclick = openPanel;
     const after = $("testWindow");
     after ? after.after(b) : bar.append(b);

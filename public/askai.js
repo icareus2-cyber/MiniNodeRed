@@ -441,4 +441,6 @@ function showAi() {
     ...(recent.length ? [el("b", "", "Recent questions"), list] : []),
   );
 }
+// Its tab is hidden (index.html): ✦ AI in the toolbar is the one place to ask. The right-click
+// questions in the palette stay: they need no AI key.
 $("aiTab").onclick = showAi;

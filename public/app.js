@@ -4208,6 +4208,52 @@ function download(name, text, type) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+// A file on this computer, under a name and in a folder you choose. Chrome and Edge show the
+// system's own Save window; elsewhere the name is asked here, and it goes to the browser's
+// download folder. → { name, where }, or null when you cancel.
+async function saveFileAs(name, text) {
+  if (window.showSaveFilePicker) {
+    try {
+      const file = await window.showSaveFilePicker({
+        id: "microflow-flows", // starts in the folder used last
+        suggestedName: name,
+        types: [{ description: "Microflow flow", accept: { "application/json": [".json"] } }],
+      });
+      const out = await file.createWritable();
+      await out.write(text);
+      await out.close();
+      return { name: file.name, where: "the folder you chose" };
+    } catch (e) {
+      if (e.name === "AbortError") return null;
+      if (e.name !== "SecurityError") throw Error(`The file was not saved: ${e.message}`);
+      // The browser does not allow that window here: ask the name below.
+    }
+  }
+  return new Promise((done) => {
+    const area = el("form", "save-as");
+    const input = el("input");
+    input.value = name.replace(/\.json$/i, "");
+    input.maxLength = 100;
+    input.setAttribute("aria-label", "File name");
+    const go = el("button", "primary", "Save file");
+    const row = el("div", "inline");
+    row.append(input, go);
+    area.append(el("p", "", "File name:"), row, el("p", "muted", "It goes to this browser's download folder on this computer."));
+    let result = null;
+    area.onsubmit = (e) => {
+      e.preventDefault();
+      const chosen = fileNameOf(input.value.replace(/\.json$/i, "")) + ".json";
+      download(chosen, text, "application/json");
+      result = { name: chosen, where: "your Downloads folder" };
+      $("modal").close();
+    };
+    $("modal").addEventListener("close", () => done(result), { once: true });
+    modal("Export", area);
+    input.focus();
+    input.select();
+  });
+}
+const fileNameOf = (name) => String(name || "").replace(/[\\/:*?"<>|\x00-\x1f]+/g, "_").trim().slice(0, 80) || "microflow";
 $("deviceTab").onclick = () => panel(false);
 $("nodeTab").onclick = () => {
   panel(true, false);
@@ -5003,6 +5049,12 @@ document.addEventListener("keydown", (event) => {
 async function openLibrary() {
   const area = el("div");
   const flows = await api("flows");
+  // Flows kept in this browser only are apart (browserfiles.js).
+  const here = browserFilesRead(localStorage).length;
+  const inBrowser = el("button", "", `In this browser only${here ? ` (${here})` : ""} …`);
+  inBrowser.title = "Up to 5 flows kept in this browser under a name, not in Microflow";
+  inBrowser.onclick = () => openBrowserFiles();
+  area.append(inBrowser);
   if (!flows.length) {
     area.append(el("p", "", "No saved flows yet."));
     return modal("Saved flows", area);
@@ -5056,6 +5108,12 @@ async function openLibrary() {
     remove.hidden = !writable;
     if (!writable) remove.title = "A shared example: open it and save to get your own copy";
     const extra = [];
+    if (f.id === flow.id) {
+      const earlier = el("button", "", "History");
+      earlier.title = "Earlier versions of this flow: every Save keeps one (the latest 50)";
+      earlier.onclick = () => $("history").click(); // panels.js
+      extra.push(earlier);
+    }
     if (me?.admin) {
       const share = el("button", "", f.shared ? "Unshare" : "Share");
       share.title = f.shared
@@ -5137,9 +5195,9 @@ async function openLibrary() {
   update();
   area.append(bar, list);
   modal("Saved flows", area);
-  list.focus();
+  list.focus({ preventScroll: true }); // the buttons above it stay in sight
 }
-$("library").onclick = attempt(openLibrary);
+// (Open, next to Save: browserfiles.js.)
 // Undo: undo.js.
 $("undo").onclick = undo;
 // Clear: everything on this tab (nodes and their connections), undoable.
@@ -5426,6 +5484,15 @@ function buildBar(p) {
     buildBarHide = setTimeout(() => (bar.hidden = true), p.ok ? 4000 : 12000);
   }
 }
+// Why it did not compile: the compiler's own words, in a window.
+function compileFailed(e) {
+  const area = el("div");
+  const says = el("pre", "compile-says", e.detail || e.message);
+  area.append(el("p", "result-head fail", "✗ The program did not compile"), says);
+  log({ kind: "error", message: e.message, time: new Date().toISOString() });
+  modal("Compile report", area);
+  says.scrollTop = says.scrollHeight; // the reason is in the last lines
+}
 $("compile").onclick = attempt(async () => {
   if (!(await readyToBuild("Compile"))) return; // beforebuild.js
   showConsole("upload");
@@ -5442,9 +5509,10 @@ $("compile").onclick = attempt(async () => {
       job: job.id,
     }).catch((e) => {
       if (wasStopped(e)) return null;
-      throw e;
+      return { failed: e };
     });
     if (!r) return toast("Compile stopped.");
+    if (r.failed) return compileFailed(r.failed);
     const area = el("div");
     area.append(
       el(
@@ -5826,8 +5894,8 @@ document.addEventListener("visibilitychange", () => {
 // the file is meant for sharing. Saved flows on this PC keep them.
 // A file of the flow to keep or to pass on; Import opens it again. As Save, it keeps
 // the board (one chip) and an unticked Use MQTT, so the import sets them up again.
-// Named after the flow and the day, e.g. "Greenhouse 2026-12-03.json".
-$("export").onclick = () => {
+// The name offered is the flow's and the day, e.g. "Greenhouse 2026-12-03.json".
+$("export").onclick = attempt(async () => {
   const copy = structuredClone(flow);
   copy.name = $("flowName").value.trim() || copy.name;
   copy.board = $("board").value;
@@ -5835,7 +5903,7 @@ $("export").onclick = () => {
   delete copy.partner; // the other board's project is on this PC only
   if (!$("mqttOn").checked) copy.mqtt = false;
   const day = new Date().toLocaleDateString("sv"); // 2026-12-03
-  const name = (copy.name || "microflow").replace(/[\\/:*?"<>|\x00-\x1f]+/g, "_").trim().slice(0, 80) || "microflow";
+  const name = fileNameOf(copy.name);
   let removed = 0;
   for (const n of copy.nodes)
     for (const f of catalog[n.type]?.fields || [])
@@ -5843,13 +5911,14 @@ $("export").onclick = () => {
         n.config[f.key] = "";
         removed++;
       }
-  download(`${name} ${day}.json`, JSON.stringify(copy, null, 2), "application/json");
+  const file = await saveFileAs(`${name} ${day}.json`, JSON.stringify(copy, null, 2));
+  if (!file) return;
   toast(
-    `Flow downloaded as “${name} ${day}.json” (in your Downloads folder): Import opens it again.${
+    `Saved as “${file.name}” in ${file.where}: Import opens it again.${
       removed ? ` Without ${removed} password${removed > 1 ? "s" : ""}: enter ${removed > 1 ? "them" : "it"} again after importing.` : ""
     }`,
   );
-};
+});
 // A new, empty flow on the canvas. Unsaved changes are lost, so it asks first.
 $("newFlow").onclick = () => {
   if (
@@ -5863,7 +5932,7 @@ $("newFlow").onclick = () => {
     return;
   resetDeletedFlow();
   if (typeof syncProduct === "function") syncProduct(); // a ready-made board becomes the bare board
-  toast("New flow: the parts and nodes are cleared, the board stays. Saved flows are under ▤.");
+  toast("New flow: the parts and nodes are cleared, the board stays. Open has your saved flows.");
 };
 $("import").onclick = () => $("fileInput").click();
 $("fileInput").onchange = attempt(async () => {

@@ -829,7 +829,10 @@ function ioModeShow() {
     has = chipLast?.prog ? named(chipLast.ex, chipLast.flow) : "a program without a name";
   const buttons = el("div", "io-wrong-do");
   const up = el("button", "primary", `↥ Upload ${wrong.state === "older" ? "this version" : screen} to the board`);
-  up.onclick = () => (ioPanel.box.closest(".test-pane")?.querySelector(".tw-upload button.primary") || $("upload")).click();
+  up.onclick = () => {
+    const here = ioPanel.box.closest(".test-pane")?.querySelector(".tw-upload button.primary");
+    return here ? here.click() : attempt(goUpload)();
+  };
   buttons.append(up);
   if (PANE && typeof window.parent.simulateNow === "function") {
     const here = el("button", "", "▶ Simulate it on this PC");

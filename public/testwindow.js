@@ -869,7 +869,8 @@ function testPane(chip, index) {
   // The terminal's own bar, above the black box: connect and talk to the chip without
   // uploading anything.
   const bar = el("div", "tw-termbar");
-  const barName = el("strong", "", "⌨ Terminal");
+  // (Several chips, in the editor: the row with the chip's name is not there.)
+  const barName = el("strong", "", PANE || chipsOf().length < 2 ? "⌨ Terminal" : `⌨ Terminal · ${chip.name}`);
   barName.title = "Serial messages from the chip, and commands to it. No upload needed.";
   // Connected or not (or why not), and the baud rate: the same one as in the USB section.
   const link = el("span", "tw-link");
@@ -951,8 +952,8 @@ function testPane(chip, index) {
     connect.classList.toggle("tw-connected", on);
     connect.textContent = on ? `Connected${where ? " " + where : ""}` : "🔌 Connect terminal";
     connect.title = on
-      ? `Connected to ${where || "its port"}: click to disconnect (the Console and the Device panel use the same connection)`
-      : "Open this chip's USB port (its messages, commands and tests; the Console and the Device panel use it too)";
+      ? `Connected to ${where || "its port"}: click to disconnect (the USB section uses the same connection)`
+      : "Open this chip's USB port (its messages, commands and tests; the USB section uses it too)";
     dot.classList.toggle("on", on);
     if (pane.local()) state.textContent = `Local serial · ${$("baudRate").value} baud`;
     else if (!on && /^Local serial/.test(state.textContent)) state.textContent = pane.uploading ? "uploading…" : "disconnected";
@@ -1171,18 +1172,17 @@ function testPane(chip, index) {
 }
 const project = () => (typeof flow !== "undefined" ? flow : { nodes: [], edges: [] });
 
-function openTestWindow({ upload = false } = {}) {
-  // (Called by 🧪 Test window and by ↥ Upload to board: the same window.)
-  // ↥ Upload to board starts afresh: no ✓ / ✗ of an earlier upload (unless one runs now).
-  const fresh = upload && !$("upload").disabled;
-  if (fresh) testWin.status.clear();
+// 🧪 Test board in the editor: the USB section, the terminal and the tests. The board's own
+// row (port, broker, ↥ Upload) and its inputs and outputs are only in 🧪 Upload & Test
+// (pair.js), where the same pane shows them (style.css .test-only hides them here).
+function openTestWindow() {
   if (!webSerialSupported)
     return toast("The Test window needs Web Serial: open Microflow in Chrome or Edge (https:// or localhost).");
   if (!testWin.dialog) {
     const dialog = el("dialog", "board-dialog test-dialog");
-    dialog.setAttribute("aria-label", "Test window");
+    dialog.setAttribute("aria-label", "Test board");
     const head = el("div", "modal-head");
-    const title = el("strong", "", "↥ Upload & 🧪 Test");
+    const title = el("strong", "", "🧪 Test board");
     const float = el("button", "", "⧉ Float");
     float.title = "Open the Test window in its own browser window, e.g. on another monitor (the ports stay connected)";
     float.onclick = floatTestWindow;
@@ -1192,7 +1192,7 @@ function openTestWindow({ upload = false } = {}) {
     const buttons = el("div", "test-head-buttons");
     buttons.append(float, close);
     head.append(title, buttons);
-    const body = el("div", "test-body");
+    const body = el("div", "test-body test-only");
     dialog.append(head, body);
     head.addEventListener("pointerdown", (event) => {
       if (event.button !== 0 || event.target.closest("button")) return;
@@ -1211,8 +1211,6 @@ function openTestWindow({ upload = false } = {}) {
     testWin.body = body;
   }
   testWinBuild();
-  if (fresh) for (const p of testWin.panes) p.showStatus?.();
-  testWinUploads(fresh);
   if (testFloated()) return testWin.win.focus(); // already in its own window
   const dialog = testWin.dialog;
   if (!dialog.open) dialog.show();
@@ -1230,7 +1228,7 @@ function floatTestWindow() {
   const win = window.open("", "microflowTestWindow", "popup,width=1150,height=850");
   if (!win) return twNotice("The browser blocked the new window: allow pop-ups for Microflow.");
   const doc = win.document;
-  doc.title = "Upload & Test · Microflow";
+  doc.title = "Test board · Microflow";
   for (const link of document.querySelectorAll('link[rel="stylesheet"]')) {
     const copy = doc.createElement("link");
     copy.rel = "stylesheet";
@@ -1241,7 +1239,7 @@ function floatTestWindow() {
   const head = doc.createElement("div");
   head.className = "test-float-head";
   const title = doc.createElement("strong");
-  title.textContent = `↥ Upload & 🧪 Test · ${$("flowName")?.value || "Microflow"}`;
+  title.textContent = `🧪 Test board · ${$("flowName")?.value || "Microflow"}`;
   const dock = doc.createElement("button");
   dock.textContent = "◧ Dock";
   dock.title = "Bring the Test window back into the Microflow page";
@@ -1301,8 +1299,9 @@ function twSyncUploadButtons() {
 }
 if (typeof document !== "undefined" && typeof MutationObserver !== "undefined" && document.getElementById("upload"))
   new MutationObserver(twSyncUploadButtons).observe(document.getElementById("upload"), { attributes: true, attributeFilter: ["disabled"] });
-// fresh: without the result of the last upload (↥ Upload to board).
+// fresh: without the result of the last upload.
 async function testWinUploads(fresh = false) {
+  if (!PANE) return; // the editor's window has no upload section
   if (typeof uploadArea !== "function") return;
   const run = (twBuilding = testWin.building = {});
   try {
@@ -1358,7 +1357,7 @@ function testWinBuild() {
   testWin.notice.hidden = true;
   // (A tooltip, not a paragraph: the window stays compact.)
   grid.title =
-    "Each chip: ↥ Upload, then its messages and commands on its own USB port (Web Serial; it reconnects after an upload). Debug builds answer many commands; Release builds: help, status, hello, io, wifi, reboot.";
+    "The board's messages and commands on its own USB port (Web Serial). Debug builds answer many commands; Release builds: help, status, hello, io, wifi, reboot.";
   testWin.body.replaceChildren(
     testWin.notice,
     grid,

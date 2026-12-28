@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Test board · Microflow</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=50" />
     <script src="panelook.js"></script>
     <style>
       * { box-sizing: border-box; }
@@ -112,7 +113,7 @@
         <button id="sim" aria-pressed="false" title="No hardware: the program runs on this PC; two boards with MQTT and ESP-NOW between them">▶ Simulate <small>no board</small></button><button id="real" aria-pressed="false" title="With hardware: the boards on this computer's USB, found by themselves, each with its own connection">⚙ Real board <small>on USB</small></button>
       </span>
       <button id="autotest" title="Microflow tries the board by itself: every command, message, input, output and timer, and tells what works">🧪 Auto test</button>
-      <button id="testall" title="With the boards plugged in: uploads one example after the other to them, tests each, and shows one table of results">🧪 Test all</button>
+      <button id="testall" hidden style="display: none" title="With the boards plugged in: uploads one example after the other to them, tests each, and shows one table of results">🧪 Test all</button>
       <button id="mqtt" title="Each board sends a message to the MQTT broker, and Microflow looks whether it comes back; two boards also to each other. No pin moves">📡 MQTT test</button>
       <button id="mqttState" hidden></button>
       <button id="flows" aria-pressed="false" title="The program beside its test (above it where there is little room), or only the test. Simulate and Real board each remember their own; drag the line between the two">⌘ Show program</button>

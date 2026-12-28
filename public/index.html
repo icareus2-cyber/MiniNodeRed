@@ -6,15 +6,12 @@
     <title>Microflow · Embedded flow studio</title>
     <script src="panelook.js"></script>
     <link rel="stylesheet" href="style.css" />
-    <link
-      rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23193d32'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='%23c3e7aa'%3E%CE%BC%3C/text%3E%3C/svg%3E"
-    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=50" />
   </head>
   <body>
     <div id="splash" class="splash" role="dialog" aria-label="Welcome to Microflow">
       <div class="splash-card">
-        <div class="splash-logo" aria-hidden="true">&mu;</div>
+        <img class="splash-logo" src="/favicon.svg" alt="" />
         <h1>Microflow</h1>
         <p class="splash-tag">Visual embedded flow studio for ESP8266 and ESP32</p>
         <ul class="splash-steps">
@@ -27,36 +24,20 @@
       </div>
     <script src="splash.js"></script>
     </div>
-    <aside class="rail">
-      <div class="brand">μ</div>
-      <button class="rail-active" title="Flow editor">⌘</button
-      ><button id="library" title="Saved flows">▤</button
-      ><button id="devices" title="Devices seen over MQTT">⌁</button
-      ><button id="deployments" title="Build and upload history">⧗</button
-      ><button
-        id="brokerBoard"
-        title="MQTT broker board: program an ESP32 as your local broker"
-      >
-        ⇄
-      </button>
-      <button id="controlPanels" title="Control panels: switches, gauges, mimic drawings and camera pictures for your boards (MQTT)">
-        🎛
-      </button>
-      <button id="boardDoctor" title="Board Doctor: test an ESP32-S3 or 30-pin ESP32-C3 board (automatic tests, pins, speed) and update its program by USB, WiFi or MQTT">
-        🩺
-      </button>
-      <button id="remoteInstaller"title="Remote Installer: open or close the board tools app on this PC">
-        🧰
-      </button>
-      <button id="settings" title="Settings: language (Node-RED or Arduino)">
-        ⚙
-      </button>
-      <div class="rail-bottom">MF</div>
-    </aside>
+    <div id="moreMenu" class="more-menu" role="menu" aria-label="More tools" hidden>
+      <button id="devices" type="button" role="menuitem" title="The boards seen over MQTT"><span aria-hidden="true">⌁</span>Devices</button>
+      <button id="deployments" type="button" role="menuitem" title="What was built and uploaded, and when"><span aria-hidden="true">⧗</span>Build and upload history</button>
+      <button id="brokerBoard" type="button" role="menuitem" title="Program an ESP32 as your local broker"><span aria-hidden="true">⇄</span>MQTT broker board</button>
+      <button id="controlPanels" type="button" role="menuitem" title="Switches, gauges, mimic drawings and camera pictures for your boards (MQTT)"><span aria-hidden="true">🎛</span>Control panels</button>
+      <button id="boardDoctor" type="button" role="menuitem" title="Test an ESP32-S3 or 30-pin ESP32-C3 board (automatic tests, pins, speed) and update its program by USB, WiFi or MQTT"><span aria-hidden="true">🩺</span>Board Doctor</button>
+      <button id="remoteInstaller" type="button" role="menuitem" title="Open or close the board tools app on this PC"><span aria-hidden="true">🧰</span>Remote Installer</button>
+      <button id="settings" type="button" role="menuitem" title="Language: Node-RED or Arduino"><span aria-hidden="true">⚙</span>Settings</button>
+    </div>
     <div class="shell">
       <header>
         <div>
-          <strong>microflow<span class="brand-dot">.</span></strong
+          <button id="menuButton" class="menu-button" type="button" aria-haspopup="menu" aria-expanded="false" title="More: devices, upload history, broker board, control panels, Board Doctor, Remote Installer, settings" aria-label="More tools">☰</button>
+          <img class="bar-logo" src="/favicon.svg" alt="" /><strong>microflow<span class="brand-dot">.</span></strong
           ><span class="divider">/</span><span>Embedded flow studio</span>
         </div>
         <div class="dock-tabs" role="group" aria-label="What to show">
@@ -73,6 +54,7 @@
         <div class="header-right">
           <span class="local-dot"></span> LOCAL WORKSPACE
           <span class="version" title="Microflow version and date of the last update · © 2026 Maxtron USA, all rights reserved">v2.1.0 · 22 December 2026</span>
+          <span class="account-badge">MF</span>
         </div>
       </header>
       <div class="toolbar">
@@ -91,35 +73,34 @@
           ></button>
         </div>
         <div class="actions">
-          <button id="newFlow" title="Clear the parts and nodes and start a new, empty flow (the board and Device settings stay). Saved flows stay in Saved flows ▤">New</button
-          ><button id="import" title="Open a flow file (.json) downloaded with Export: it replaces the flow on screen (Save keeps it)">Import</button><button id="export" title="Download this flow as a file (.json), to keep or pass on; Import opens it again. Passwords are left out">Export</button
-          ><button id="save">Save</button
-          ><button id="openFile" title="Open or save flows kept in this browser under a name (up to 5 files)">Open</button
-          ><button id="history" title="Saved revisions of this flow">
+          <button id="newFlow" title="New, empty flow&#10;Clears the parts and the program on screen; the board stays. Flows you saved are not touched.">New</button
+          ><button id="import" title="Open a file from this computer&#10;A .json file made with Export. It replaces the flow on screen; press Save to keep it in Microflow.">Import</button><button id="export" title="Save as a file on this computer&#10;You choose the file name and the folder. Import opens it again. Passwords are left out.">Export</button
+          ><button id="save" title="Save in Microflow&#10;Kept on the PC that runs Microflow, so you find it from every computer where you log in. Open brings it back.">Save</button
+          ><button id="openFile" title="Open a saved flow&#10;What you kept with Save, also from another computer. Flows kept only in this browser are there too.">Open</button
+          ><button id="history" title="Earlier versions of this flow&#10;Every Save keeps one (the latest 50): look back and restore it.">
             History</button
-          ><button id="tests" title="MQTT test cases for this flow">
+          ><button id="tests" title="MQTT tests of this flow&#10;Messages to send and the answers to expect, kept with the flow.">
             Tests</button
           ><button
             id="testWindow"
-            title="Test window: every chip on its own USB port (Web Serial), commands and test scripts across chips"
+            title="The board on its USB port (Web Serial): its messages, commands and test scripts"
           >
             🧪 Test window</button
           ><button
             id="deleteSelected"
             class="danger"
-            title="Delete the selected node or link"
-            disabled
-          >
+            disabled title="Delete the selected box or link&#10;Click it on the canvas first. Undo brings it back.">
             Delete selected</button
-          ><button id="genCode" title="Makes the program from the whole design: the parts on the left and what you wrote in 📄 In words">⚙ Gen code</button
-          ><button id="compile" title="Compile only and report flash/RAM usage">
+          ><button id="genCode" title="Make the program&#10;From the parts on the board and what you wrote in 📄 In words.">⚙ Gen code</button
+          ><button id="compile" title="Build only, to check&#10;Shows errors and how much of the chip it uses. Nothing is sent to the board.">
             ✓ Compile</button
-          ><button class="primary" id="upload">↥ Upload to board</button>
+          ><button class="primary" id="upload" title="Test the board on this PC's USB&#10;Its port, chip and messages, and automatic tests. To put a program on it: 🧪 Upload &amp; Test in the top bar.">🧪 Test board</button>
         </div>
       </div>
       <main>
-        <section class="palette">
+        <section class="palette" aria-label="Parts">
           <div class="palette-head">
+          <button id="partsClose" class="parts-close" type="button" aria-label="Close" title="Close (Esc)">✕</button>
           <div class="palette-tabs" role="tablist">
             <button
               class="palette-tab"
@@ -140,6 +121,7 @@
             ><button
               class="palette-tab"
               data-tab="examples"
+              hidden
               role="tab"
               aria-selected="false"
               title="Examples for the pane you work in. Peripheral devices: board designs (a click puts one on the board, in place of what is there) and board tests. CPU program: example flows (click to open one as a new flow)"
@@ -167,7 +149,7 @@
               <div id="testPalette"></div>
             </div>
             <div id="customList"></div>
-            <button id="moreBoxes" class="more-boxes" title="The former NODES tab: boxes to put in the program by hand. Not needed when the board on the left decides.">More boxes, by hand …</button>
+            <button id="moreBoxes" class="more-boxes" title="The former NODES tab: boxes to put in the program by hand. Not needed when the board decides.">More boxes, by hand …</button>
           </div>
           <div id="examplesPane" hidden>
             <div class="example-sides" role="tablist" aria-label="Examples for">
@@ -202,6 +184,7 @@
               <span class="design-title">▣ PERIPHERAL DEVICES</span>
               <span class="design-sub" id="periSub">board design · CPU as a component</span>
               <span class="design-actions"
+                ><button id="addPart" class="primary" type="button" aria-expanded="false" title="Buttons, sensors, LEDs, motors, displays, camera, phone: a click puts one on the board">＋ Add part</button
                 ><button id="periTidy" title="Puts both sides in order again: the parts on the board and the boxes of the program (Undo brings the old places back)">⇅ Tidy both sides</button
                 ><button id="periSwap" title="Swap the two panes left ↔ right">⇄</button
                 ><button
@@ -326,7 +309,7 @@
         <button
           id="inspectorShow"
           class="inspector-show"
-          title="Show the right panel: Device, Node, Console, Ask AI (Ctrl+.)"
+          title="Show the right panel: Device and Node (Ctrl+.)"
           aria-label="Show the right panel"
         >
           « DEVICE · NODE · CONSOLE
@@ -342,6 +325,7 @@
               Console</button
             ><button
               id="aiTab"
+              hidden
               title="Ask Copilot or Gemini; right-click a node in the palette for a ready-made question"
             >
               Ask AI
@@ -876,6 +860,9 @@
     <script src="phonecontrol.js"></script>
     <script src="account.js"></script>
     <script src="autostart.js"></script>
+    <script src="partspanel.js"></script>
+    <script src="moremenu.js"></script>
+    <script src="bartips.js"></script>
     <script src="pair.js"></script>
     <script src="testdock.js"></script>
   </body>

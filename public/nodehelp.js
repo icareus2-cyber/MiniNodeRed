@@ -742,7 +742,7 @@ function copyHelpIntoFlow() {
 }
 
 const HELP_RUN =
-  "▶ Simulate runs the example on this PC: nothing to upload; inputs are clicked on the nodes. ▶ Start real runs it on your board: upload it first (↥ Upload to board, Debug build); Input pin / Output pin nodes set to I/O Simulated take their value from the buttons on the node, or show what they would write, over the upload port.";
+  "▶ Simulate runs the example on this PC: nothing to upload; inputs are clicked on the nodes. ▶ Start real runs it on your board: upload it first (🧪 Upload & Test → ↥ Upload, Debug build); Input pin / Output pin nodes set to I/O Simulated take their value from the buttons on the node, or show what they would write, over the upload port.";
 function helpWindow(type, example) {
   const c = catalog[type];
   const box = el("div", "help-window");
@@ -817,7 +817,7 @@ function helpButton(n) {
   return b;
 }
 // While an example is shown, actions on flows wait for “Back to my flow”.
-const HELP_BLOCKED = ["save", "openFile", "library", "import", "history", "tests", "pairButton"];
+const HELP_BLOCKED = ["save", "openFile", "import", "history", "tests", "pairButton"];
 document.addEventListener(
   "click",
   (e) => {

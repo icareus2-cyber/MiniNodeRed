@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Microflow · Start</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=50" />
     <style>
       :root {
         --ink: #172f27;
@@ -56,15 +57,9 @@
         gap: 10px;
         margin-bottom: 18px;
       }
-      .brand b {
-        display: grid;
-        place-items: center;
-        width: 36px;
-        height: 36px;
-        border-radius: 9px;
-        background: var(--accent);
-        color: #fff;
-        font-size: 20px;
+      .brand-logo {
+        width: 40px;
+        height: 40px;
       }
       h1 {
         font-size: 18px;
@@ -163,7 +158,7 @@
   </head>
   <body>
     <main>
-      <div class="brand"><b>μ</b><h1>Welcome to Microflow</h1></div>
+      <div class="brand"><img class="brand-logo" src="/favicon.svg" alt="" /><h1>Welcome to Microflow</h1></div>
       <p class="lead">Log in to save on the server and use this PC's boards, or continue as a guest.</p>
       <div id="already" hidden>
         <p class="lead">You are logged in as <b id="who"></b>.</p>

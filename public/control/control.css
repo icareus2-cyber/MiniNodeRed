@@ -94,15 +94,9 @@ input[type="color"] {
   font-weight: 700;
   margin-right: 6px;
 }
-.brand b {
-  display: grid;
-  place-items: center;
+.brand-logo {
   width: 30px;
   height: 30px;
-  border-radius: 7px;
-  background: #193d32;
-  color: #c3e7aa;
-  font-size: 19px;
 }
 #panelPick {
   max-width: 300px;

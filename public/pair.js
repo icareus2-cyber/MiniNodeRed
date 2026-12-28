@@ -32,7 +32,7 @@ async function splitSaved(doc, fresh, side = 0) {
   setTimeout(
     () =>
       toast(
-        `This has ${parts.length} boards: now one project each. This is “${parts[side].name}”; the other${parts.length > 2 ? "s are" : " is"} in Saved flows ▤. 🧪 Test board tries them.${mineToo ? ` Both are set to ${shortBoard(mine)}, the board you chose.` : ""}`,
+        `This has ${parts.length} boards: now one project each. This is “${parts[side].name}”; the other${parts.length > 2 ? "s are" : " is"} under Open. 🧪 Test board tries them.${mineToo ? ` Both are set to ${shortBoard(mine)}, the board you chose.` : ""}`,
       ),
     400,
   );

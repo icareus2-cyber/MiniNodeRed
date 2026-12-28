@@ -125,7 +125,7 @@ else
     // The board as it is drawn now, and a table with every connection.
     function wiringSheet() {
       const rows = wiring();
-      if (!rows.length) return toast("No parts on the board yet: add them from PARTS, on the left.");
+      if (!rows.length) return toast("No parts on the board yet: press ＋ Add part.");
       const win = window.open("", "_blank", "popup,width=1000,height=900");
       if (!win) return toast("The browser blocked the new window: allow pop-ups for this page.");
       const doc = win.document;
@@ -206,8 +206,8 @@ else
       const up = updates();
       $("genCode").textContent = up ? "⟳ Update code" : "⚙ Gen code";
       $("genCode").title = up
-        ? "Brings the program up to date with the parts on the left and what you wrote in 📄 In words"
-        : "Makes the program from the whole design: the parts on the left and what you wrote in 📄 In words";
+        ? "Update the program\nBrings it up to date with the parts on the board and what you wrote in 📄 In words"
+        : "Make the program\nFrom the parts on the board and what you wrote in 📄 In words";
       make.textContent = up ? "✦ Update the program" : "✦ Make the program";
       if (!open) return;
       if (box.value !== (flow.words || "")) box.value = flow.words || "";
@@ -224,7 +224,7 @@ else
               };
               return b;
             })]
-          : [el("span", "muted", "No parts on the board yet: add them from PARTS, on the left.")]),
+          : [el("span", "muted", "No parts on the board yet: press ＋ Add part.")]),
       );
       view.textContent = documentNow();
     };
@@ -308,7 +308,7 @@ else
       const page = el("div", "gen-code");
       const up = updates();
       const parts = [...new Set(wiring().map((w) => w.part))];
-      page.append(el("p", "", parts.length ? `On the board: ${parts.join(", ")}.` : "No parts on the board yet: add them from PARTS, on the left."));
+      page.append(el("p", "", parts.length ? `On the board: ${parts.join(", ")}.` : "No parts on the board yet: press ＋ Add part."));
       const text = el("textarea");
       text.id = "genWords";
       text.maxLength = WORDS_MAX;
@@ -369,7 +369,7 @@ else
     inWords.id = "wordsTab";
     program.id = "programTab";
     program.title = "The flow that runs inside the chip";
-    inWords.title = "Say in words what it should do: with the wiring on the left it is one document an AI can write the program from";
+    inWords.title = "Say in words what it should do: with the wiring it is one document an AI can write the program from";
     const show = (on) => {
       open = design.words = on; // (the pane gets its room, peripherals.js)
       layoutDesign();

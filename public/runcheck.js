@@ -137,7 +137,7 @@ function beforeRun(kind, go) {
       {
         label: "Upload first",
         primary: true,
-        run: () => $("upload").click(),
+        run: () => attempt(goUpload)(),
       },
       { label: "Continue anyway", run: go },
       { label: "Cancel" },

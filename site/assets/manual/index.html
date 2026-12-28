@@ -9,7 +9,7 @@
 <title>Microflow operation manual</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23193d32'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='%23c3e7aa'%3E%CE%BC%3C/text%3E%3C/svg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%231f6b52'/%3E%3Cpath d='M46.5 362.0A35 35 0 0 0 80.1 336.9L127.9 175.1A35 35 0 0 1 195.1 175.1L242.9 336.9A35 35 0 0 0 310.1 336.9L357.9 175.1A35 35 0 0 1 391.5 150.0h6a68 68 0 0 1 0 136H325.1' fill='none' stroke='%23fff' stroke-width='42' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
 <style>
 :root {
   --bg: #f4f7f2; --card: #ffffff; --ink: #172f27; --muted: #52665b;
@@ -30,7 +30,7 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; }
 
 .hero { background: radial-gradient(circle at 50% 30%, #24584a, var(--hero) 70%); color: var(--hero-ink); padding: 44px 20px 40px; }
 .hero-in { max-width: 1120px; margin: 0 auto; display: flex; gap: 20px; align-items: center; }
-.logo { flex: none; width: 64px; height: 64px; border-radius: 16px; display: grid; place-items: center; background: #122e26; color: var(--lime); font-size: 38px; box-shadow: 0 6px 24px #0005; }
+.logo { flex: none; width: 64px; height: 64px; display: block; filter: drop-shadow(0 6px 14px #0005); }
 .hero h1 { margin: 0; font-size: clamp(28px, 5vw, 40px); }
 .hero p { margin: 6px 0 0; opacity: 0.85; }
 .hero a { color: var(--lime); }
@@ -101,7 +101,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   nav.toc, .hero a { display: none; }
   .layout { display: block; }
   .hero { background: none; color: var(--ink); padding: 0 0 12px; }
-  .logo { box-shadow: none; }
+  .logo { filter: none; }
   main h2 { break-after: avoid; }
   table, .card, .screen { break-inside: avoid; }
 }
@@ -110,7 +110,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 <body>
 <header class="hero">
   <div class="hero-in">
-    <div class="logo">&mu;</div>
+    <svg class="logo" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#1f6b52"/><path d="M46.5 362.0A35 35 0 0 0 80.1 336.9L127.9 175.1A35 35 0 0 1 195.1 175.1L242.9 336.9A35 35 0 0 0 310.1 336.9L357.9 175.1A35 35 0 0 1 391.5 150.0h6a68 68 0 0 1 0 136H325.1" fill="none" stroke="#fff" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <div>
       <h1>Microflow operation manual</h1>
       <p>Build a flow, simulate it, upload it to a board and test it. Version 2.1.0 · updated 22 December 2026.</p>
@@ -221,16 +221,15 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 <section id="screen">
   <h2><span class="num">3</span>The screen</h2>
   <div class="screen" role="img" aria-label="Layout of the Microflow editor">
-    <div class="s-rail">⌘<br>▤<br>⌁<br>⧗<br>⇄<br>🧰<br>⚙<br><small>MF</small></div>
     <div class="s-top"><b>Header</b>Serial badge: which USB port is connected, ✕ Disconnect</div>
-    <div class="s-tool"><b>Toolbar</b>Flow name · New · Import · Export · Save · Open · History · Tests · 🧪 Test window · Delete selected · ✓ Compile · ↥ Upload to board</div>
-    <div class="s-pal"><b>Palette</b>PARTS · NODES<br>EXAMPLES · PRODUCTS<br><br>Search box (press <kbd>/</kbd>)</div>
+    <div class="s-tool"><b>Toolbar</b>Flow name · New · Import · Export · Save · Open · ✦ AI · Delete selected · ✓ Compile · 🧪 Test board</div>
+    <div class="s-pal"><b>＋ Add part</b>Opens the parts: search (press <kbd>/</kbd>), then click one to put it on the board</div>
     <div><b>Peripheral devices</b>The board and what is wired to it: LEDs, buttons, sensors, displays, SD card</div>
     <div><b>CPU program</b>The flow: nodes and wires. Flow tabs on top</div>
-    <div class="s-right"><b>Right panel</b>Device · Node · Console · Ask AI<br><br>Hide or show: <kbd>Ctrl</kbd>+<kbd>.</kbd></div>
+    <div class="s-right"><b>Right panel</b>Device · Node<br><br>Hide or show: <kbd>Ctrl</kbd>+<kbd>.</kbd></div>
     <div class="s-bottom"><b>Bottom bar</b>▶ Simulate · ▶ Start real · ■ Stop · ⟲ Reboot · 🧪 Test board</div>
   </div>
-  <p class="legend">Left rail: Flow editor, Saved flows, Devices, Builds &amp; uploads, MQTT broker board, 🎛 Control panels, 🩺 Board Doctor, Remote Installer and Settings. The badge at the bottom is your account (G for a guest).</p>
+  <p class="legend">☰ (top left): Devices, Build and upload history, MQTT broker board, 🎛 Control panels, 🩺 Board Doctor, Remote Installer and Settings. The round badge at the top right is your account (G for a guest).</p>
   <figure><a href="img/editor.jpg"><img src="img/editor.jpg" alt="The editor with an empty flow: palette (left), Peripheral devices, CPU program and the Device panel (right)." loading="lazy" width="1600" height="900" /></a><figcaption>The editor with an empty flow: palette (left), Peripheral devices, CPU program and the Device panel (right).</figcaption></figure>
 
   <div class="wrap"><table>
@@ -241,11 +240,10 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <tr><td><b>PRODUCTS</b></td><td>Start from a complete circuit: a board with its parts wired, wiring steps and a starter flow (<a href="#product">below</a>). Only those for the chosen chip are listed; tick <b>All chips</b> for the rest.</td></tr>
     <tr><td><b>Device</b> tab</td><td>Product (or a bare board), serial port, WiFi, broker, Device ID, build type (Debug / Release), remote update, 🔍 Chip info, ✓ Verify board (grey until you have uploaded to the board).</td></tr>
     <tr><td><b>Node</b> tab</td><td>Properties of the selected node. ❓ Help example at the bottom shows a small working example.</td></tr>
-    <tr><td><b>Console</b> tab</td><td>Messages from Simulation, Upload or All, the serial monitor strip and the ⌨ Terminal.</td></tr>
-    <tr><td><b>Ask AI</b> tab</td><td>Suggested questions about the selected node, with a ready answer about how Microflow does it. Copy a question into Copilot, Gemini or another AI.</td></tr>
+    <tr><td><b>⌨ Terminal</b></td><td>The board's messages and commands to it: in 🧪 Test board and in 🧪 Upload &amp; Test.</td></tr>
+    <tr><td><b>✦ AI</b></td><td>In the toolbar: chat to build or change the flow, with your own AI key. Without a key: right-click a part in the palette for ready-made questions to paste into Copilot or Gemini.</td></tr>
     <tr><td><b>✦ AI</b> button</td><td>The AI assistant: chat to build or change the flow (<a href="#assistant">below</a>).</td></tr>
   </table></div>
-  <figure><a href="img/ask-ai.jpg"><img src="img/ask-ai.jpg" alt="Ask AI with the C/C++ node selected: a suggested question and Microflow's own answer." loading="lazy" width="1600" height="900" /></a><figcaption>Ask AI with the C/C++ node selected: a suggested question and Microflow's own answer.</figcaption></figure>
 
 </section>
 
@@ -296,7 +294,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li><b>Flow tabs</b> (+ at the end of the tabs) split one program over several pages. Connect them with <b>Link out</b> / <b>Link in</b> nodes of the same name.</li>
     <li><b>One project is one chip.</b> All its tabs run on the board in the Device panel. A second board is a project of its own; they talk through <b>MQTT in / out</b> (or ESP-NOW, Bluetooth) with the same topic.</li>
     <li><b>🧪 Test board</b> (bottom bar) tries one board or two. It reads which program each board on USB runs, opens that project by itself and shows its number in large letters (#76A, #76B). The browser asks once for each new board: <b>🔌 Choose a board</b>. Two boards show side by side, each with its own connection, COM port, upload, terminal and <b>⟲ Reboot</b>. <b>▶ Simulate</b> runs them without a board; <b>◀ Back to editing</b> returns to your project.</li>
-    <li><b>🧪 Auto test</b> (in 🧪 Test board, and in <b>↥ Upload &amp; 🧪 Test</b>) tries every command, message, input, output and timer by itself and shows ✓ or ✗ with the reason. On a real board, pins are worked only in Serial I/O mode (the jumper).</li>
+    <li><b>🧪 Auto test</b> (in <b>🧪 Upload &amp; Test</b>, and in <b>🧪 Test board</b>) tries every command, message, input, output and timer by itself and shows ✓ or ✗ with the reason. On a real board, pins are worked only in Serial I/O mode (the jumper).</li>
     <li>Before it tests a real board, Microflow reads <b>which program the board runs</b> (for example #76A) and compares it with the flow on screen. On the Freenove ESP32-S3 with the jumper on, it also looks for <b>dead or joined pins</b>. Both need a Debug build uploaded with this version.</li>
     <li><b>☑ With Simulate</b> (beside <b>↥ Upload</b>): the program runs on the chip, but all its pins are worked from the PC, so everything can be tested without wiring or a jumper. Upload once more <b>without</b> it for the finished program on its real pins.</li>
     <li>A project saved earlier with several chips opens as one project per chip; the old one is kept.</li>
@@ -381,7 +379,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <ul>
     <li><b>⌘ Preview firmware</b> shows the generated Arduino code.</li>
     <li><b>✓ Compile</b> builds without a board and reports flash and RAM use (amber at 75 %, red at 90 %). It no longer needs a broker.</li>
-    <li><b>↥ Upload to board</b> compiles, checks the board and flashes it. A bar at the top shows each step and the time left.</li>
+    <li><b>🧪 Upload &amp; Test</b> (top bar) → <b>↥ Upload</b> compiles, checks the board and flashes it. A bar at the top shows each step and the time left.</li>
   </ul>
   <figure><a href="img/compile-report.jpg"><img src="img/compile-report.jpg" alt="Compile report: flash and RAM use, and ⬇ Download firmware (.bin) to flash with any tool." loading="lazy" width="1600" height="900" /></a><figcaption>Compile report: flash and RAM use, and ⬇ Download firmware (.bin) to flash with any tool.</figcaption></figure>
 
@@ -404,7 +402,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 <section id="test">
   <h2><span class="num">9</span>Test and debug a board</h2>
   <h3>Serial monitor and Chip status</h3>
-  <p>In the Console tab, pick the baud (<b>115200</b> for Microflow firmware) and press <b>▶ Start</b>. While connected, the <b>Chip status</b> card shows the build, WiFi, MQTT, free memory and uptime, and explains problems in plain words. <b>⟲ Reset board</b> works like pressing RST.</p>
+  <p>In 🧪 Test board, pick the baud (<b>115200</b> for Microflow firmware) and press <b>🔌 Connect terminal</b>. While connected, the <b>Chip status</b> card shows the build, WiFi, MQTT, free memory and uptime, and explains problems in plain words. <b>⟲ Reset board</b> works like pressing RST.</p>
   <h3>⌨ Terminal commands</h3>
   <p>Send them over USB or MQTT (Debug builds). <kbd>↑</kbd>/<kbd>↓</kbd> recalls earlier commands. A line is at most 512 characters.</p>
   <div class="wrap"><table>
@@ -426,7 +424,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
     <li>Press <b>▶ Start real</b>. It checks the port, baud, firmware and flow, and says what to fix if a check fails (<b>↻ Check again</b>).</li>
     <li>Boxes get a yellow outline and become controls: PUSH / OFF / ON on buttons, sliders on potentiometers, typed values for sensors. <b>REAL</b> hands an input back to its pin.</li>
     <li>Outputs are real and their boxes show HIGH / LOW / PWM as the board reports them. <b>■ Stop</b> returns all inputs to the pins.</li>
-    <li><b>⟲ Reboot</b> restarts the board, so its program starts from the beginning; Start real then goes on by itself. It is grey until the board is connected (↥ Upload to board → <b>🔌 Connect terminal</b>).</li>
+    <li><b>⟲ Reboot</b> restarts the board, so its program starts from the beginning; Start real then goes on by itself. It is grey until the board is connected (🧪 Test board → <b>🔌 Connect terminal</b>).</li>
     <li><b>Two boards:</b> use <b>🧪 Test board</b>. Each board has its own window, COM port, terminal and <b>⟲ Reboot</b>.</li>
     <li><b>Serial I/O mode</b> (Freenove ESP32-S3 WROOM CAM): put a jumper cap on <b>GPIO 19 and GND</b> (next to each other), upload a Debug build and press <b>⟲ Reboot</b>. The program and its WiFi, MQTT or ESP-NOW are real, but all pins are worked from the panel on screen, so nothing needs wiring. Take the jumper off and press ⟲ Reboot for the real pins. Use the socket marked UART; leave the one marked USB empty.</li>
   </ol>
@@ -434,7 +432,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <ul>
     <li><b>🧪 Test window:</b> the board on its USB port, with commands and test scripts.</li>
     <li><b>Tests:</b> MQTT test cases for the flow, run on the simulator or a real board.</li>
-    <li><b>Devices</b> (rail ⌁): boards seen over MQTT, with <b>Ping</b>.</li>
+    <li><b>Devices</b> (☰): boards seen over MQTT, with <b>Ping</b>.</li>
   </ul>
 </section>
 
@@ -443,10 +441,10 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
   <h2><span class="num">10</span>Save, open and share flows</h2>
   <div class="wrap"><table>
     <tr><th>Button</th><th>Where it keeps the flow</th><th>Good for</th></tr>
-    <tr><td><b>Save</b></td><td>On the Microflow server (logged in). Each change keeps a revision (last 50) in <b>History</b>.</td><td>Your normal work</td></tr>
+    <tr><td><b>Save</b></td><td>On the Microflow server (logged in). Each change keeps a revision (last 50): <b>History</b> beside the open flow under <b>Open</b>.</td><td>Your normal work</td></tr>
     <tr><td><b>Open</b> <small>(new)</small></td><td>In this browser, up to 5 flows under a name: Save in browser, Open, replace, ✕ delete. Clearing the browser's site data removes them.</td><td>Guests; quick copies</td></tr>
-    <tr><td><b>Export</b> / <b>Import</b></td><td>A <code>.json</code> file named after the flow and the day. It keeps the board and Use MQTT setting, never passwords.</td><td>Sharing, backups</td></tr>
-    <tr><td><b>Saved flows</b> (rail ▤)</td><td>The server list: open, delete several, <b>Add as tab</b>; admins can <b>Share</b> a flow as a read-only example.</td><td>Organising</td></tr>
+    <tr><td><b>Export</b> / <b>Import</b></td><td>A <code>.json</code> file: you choose its name and folder. It keeps the board and Use MQTT setting, never passwords.</td><td>Sharing, backups</td></tr>
+    <tr><td><b>Open</b></td><td>The server list: open, delete several, <b>Add as tab</b>; admins can <b>Share</b> a flow as a read-only example.</td><td>Organising</td></tr>
   </table></div>
 </section>
 
@@ -536,7 +534,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 <!-- 12 -->
 <section id="panels">
   <h2><span class="num">12</span>Control panels <small>(new)</small></h2>
-  <p class="lead">Operator screens that control and watch your boards over MQTT. Open <b>🎛 Control panels</b> in the left rail; it opens <code>/controlpanel</code> in its own tab. Log in to use it: guests have no panels.</p>
+  <p class="lead">Operator screens that control and watch your boards over MQTT. Open <b>🎛 Control panels</b> in the ☰ menu (top left); it opens <code>/controlpanel</code> in its own tab. Log in to use it: guests have no panels.</p>
   <div class="cards">
     <div class="card"><span class="tag">CONTROLS</span><h3>Send to a board</h3><p>Switch, push button, slider and setpoint.</p></div>
     <div class="card"><span class="tag">INDICATORS</span><h3>Show a value</h3><p>Lamp, value, gauge, bar, trend chart, camera picture, map and board status.</p></div>
@@ -607,7 +605,7 @@ footer { border-top: 1px solid var(--line); padding: 20px; text-align: center; c
 <!-- 13 -->
 <section id="doctor">
   <h2><span class="num">13</span>Board Doctor <small>(new)</small></h2>
-  <p class="lead">A test program for ESP32-S3 boards (ESP32-S3 Dev Module and the other S3 boards with a pin picture) and the 30-pin ESP32-C3 Mini. Open <b>🩺 Board Doctor</b> in the left rail; it opens <code>/diagnostic</code> in its own tab.</p>
+  <p class="lead">A test program for ESP32-S3 boards (ESP32-S3 Dev Module and the other S3 boards with a pin picture) and the 30-pin ESP32-C3 Mini. Open <b>🩺 Board Doctor</b> in the ☰ menu (top left); it opens <code>/diagnostic</code> in its own tab.</p>
   <ol class="steps">
     <li><b>Update program:</b> choose the board and upload Board Doctor over USB. <b>Detect chip</b> finds the PSRAM type. The first time must be USB; later also WiFi or MQTT (OTA).</li>
     <li><b>Connect</b> by USB, MQTT (Device ID) or Bluetooth (the board shows up as “Board Doctor”; Chrome or Edge).</li>

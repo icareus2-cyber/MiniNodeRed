@@ -50,6 +50,6 @@ test("browser files: at most 5, kept in localStorage, damaged storage reads as n
 
 test("the Open button sits next to Save and loads browserfiles.js", () => {
   const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
-  assert.match(html, /<button id="save">Save<\/button\s*><button id="openFile"[^>]*>Open<\/button/);
+  assert.match(html, /<button id="save"[^>]*>Save<\/button\s*><button id="openFile"[^>]*>Open<\/button/);
   assert.ok(html.indexOf('src="browserfiles.js"') > html.indexOf('src="panels.js"'));
 });

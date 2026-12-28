@@ -1,4 +1,4 @@
-// Account menu (the round badge at the bottom of the left rail) and the admin's
+// Account menu (the round badge at the top right) and the admin's
 // Users dialog. Accounts are made by an admin only; there is no sign-up.
 let accountMe = null; // { user, accounts, open } from /api/auth/me
 const currentUser = () => accountMe?.user || null;
@@ -9,7 +9,7 @@ async function loadAccount() {
   } catch {
     accountMe = null;
   }
-  const badge = document.querySelector(".rail-bottom");
+  const badge = document.querySelector(".account-badge");
   if (!badge) return;
   const u = currentUser();
   const guest = !!accountMe?.guest;

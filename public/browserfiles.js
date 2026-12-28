@@ -1,5 +1,5 @@
-// Browser files: up to 5 flows kept in this browser under a name you choose (Open
-// button, next to Save). They stay in this browser only (localStorage), apart from
+// Browser files: up to 5 flows kept in this browser under a name you choose (Open,
+// then In this browser). They stay in this browser only (localStorage), apart from
 // the flows Save keeps in SQLite; Export makes a file to keep elsewhere.
 const BROWSER_FILES_KEY = "microflow.browserFiles"; // [{ name, saved, flow }]
 const BROWSER_FILE_LIMIT = 5;
@@ -148,7 +148,7 @@ function openBrowserFiles() {
   input.select();
 }
 if (typeof document !== "undefined" && document.getElementById("openFile"))
-  document.getElementById("openFile").onclick = attempt(openBrowserFiles);
+  document.getElementById("openFile").onclick = attempt(openLibrary); // app.js; these files are one click further
 
 if (typeof module !== "undefined")
   module.exports = {

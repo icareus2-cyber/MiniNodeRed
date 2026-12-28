@@ -63,7 +63,7 @@ function filterPalette() {
   if (words.length && first) first.classList.add("search-first");
   if (words.some((w) => PALETTE_PIN_WORDS.test(w)))
     box.append(
-      el("p", "palette-empty", "For a GPIO pin, add a part from PARTS (GPIO input, GPIO output, button, LED …), then click + Input pin or + Output pin in its Properties."),
+      el("p", "palette-empty", "For a GPIO pin, add a part (GPIO input, GPIO output, button, LED …), then click + Input pin or + Output pin in its Properties."),
     );
   // Inject, Terminal, the cameras, the phones and the test tools are on the PARTS tab: say so when their name
   // is searched.
@@ -157,6 +157,7 @@ document.addEventListener("keydown", (e) => {
     !document.querySelector("dialog[open]")
   ) {
     e.preventDefault();
+    if (typeof partsOpen === "function") partsOpen(true); // partspanel.js
     $("paletteSearch").focus();
     $("paletteSearch").select();
   }

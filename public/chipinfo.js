@@ -261,7 +261,7 @@ function showI2cPins(area, board) {
     el(
       "p",
       "muted",
-      "Which pins a device is wired to: upload a Debug build (Device panel → Build: Debug), then send i2c scan in the 🧪 Test window's terminal. It tries every pair above and names what answers.",
+      "Which pins a device is wired to: upload a Debug build (Device panel → Build: Debug), then send i2c scan in the terminal of 🧪 Test board. It tries every pair above and names what answers.",
     ),
   );
 }

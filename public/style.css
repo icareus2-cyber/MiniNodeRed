@@ -67,40 +67,54 @@ select:focus {
 button:focus-visible {
   outline: 2px solid #459577;
 }
-.rail {
-  width: 48px;
-  flex-shrink: 0;
-  background: #193d32;
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-  gap: 14px;
-  padding: 12px 0;
-  color: #ceded5;
-}
-.brand {
-  font: 30px "Space Grotesk";
-  line-height: 1;
-  margin-bottom: 14px;
-  color: #c3e7aa;
-}
-.rail button {
+/* ☰ (moremenu.js) and the account, in the top bar */
+.menu-button {
   border: 0;
   background: transparent;
-  color: #9eb8ac;
-  font-size: 21px;
-  padding: 6px 8px;
+  font-size: 19px;
+  line-height: 1;
+  padding: 3px 9px;
+  margin-right: 8px;
 }
-.rail .rail-active {
-  background: #36594b;
-  color: #d4edbf;
+.more-menu {
+  position: fixed;
+  z-index: 70;
+  min-width: 230px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 20%);
+  display: grid;
 }
-.rail-bottom {
-  margin-top: auto;
+.more-menu[hidden] {
+  display: none;
+}
+.more-menu button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  background: transparent;
+  padding: 9px 12px;
+  font-size: 14px;
+  text-align: left;
+}
+.more-menu button:hover,
+.more-menu button:focus-visible {
+  background: #e2f0e4;
+}
+.more-menu button span {
+  width: 22px;
+  text-align: center;
+  font-size: 17px;
+}
+.account-badge {
   border: 1px solid #5a7468;
   border-radius: 50%;
-  padding: 9px;
-  font-size: 11px;
+  padding: 4px;
+  font-size: 10px;
+  line-height: 14px;
 }
 .shell {
   flex: 1;
@@ -121,6 +135,12 @@ header {
 header strong {
   font: 700 23px "Space Grotesk";
   letter-spacing: -1px;
+}
+.bar-logo {
+  width: 24px;
+  height: 24px;
+  margin-right: 8px;
+  vertical-align: middle;
 }
 .brand-dot {
   color: #77ad52;
@@ -2239,9 +2259,6 @@ pre {
     height: auto;
     min-height: 100vh;
   }
-  .rail {
-    width: 46px;
-  }
   .palette {
     width: 155px;
   }
@@ -2313,9 +2330,6 @@ select:focus-visible {
 .mono {
   font-family: Consolas, monospace;
   overflow-wrap: anywhere;
-}
-.rail button + button {
-  margin-top: -4px;
 }
 .board-check {
   margin-top: 8px;
@@ -4007,15 +4021,15 @@ body.emulating #nodes .flow-node.selected {
   color: #46574a;
   white-space: nowrap;
 }
-/* Accounts: rail badge, account forms, Users dialog */
-.rail-bottom[role="button"] {
+/* Accounts: the badge, account forms, Users dialog */
+.account-badge[role="button"] {
   cursor: pointer;
-  min-width: 36px;
+  min-width: 24px;
   text-align: center;
 }
-.rail-bottom.account-admin {
-  border-color: #d4edbf;
-  color: #d4edbf;
+.account-badge.account-admin {
+  border-color: #1f6b52;
+  color: #1f6b52;
 }
 .account {
   display: grid;
@@ -4229,16 +4243,11 @@ body.emulating #nodes .flow-node.selected {
   animation: splash-in 0.6s ease both;
 }
 .splash-logo {
-  width: 72px;
-  height: 72px;
+  display: block;
+  width: 88px;
+  height: 88px;
   margin: 0 auto 14px;
-  border-radius: 16px;
-  display: grid;
-  place-items: center;
-  background: #122e26;
-  color: #c3e7aa;
-  font-size: 44px;
-  box-shadow: 0 6px 24px #0005;
+  filter: drop-shadow(0 6px 14px #0005);
 }
 .splash h1 {
   margin: 0;
@@ -4385,7 +4394,7 @@ body.emulating #nodes .flow-node.selected {
   opacity: 0.5;
   cursor: not-allowed;
 }
-.rail-bottom.account-guest {
+.account-badge.account-guest {
   border-style: dashed;
 }
 .example-item.other-board {
@@ -4711,6 +4720,10 @@ body.test-window .test-log {
 .test-pane.current {
   border-color: #1e8e4e;
   box-shadow: 0 0 0 1px #1e8e4e inset;
+}
+/* 🧪 Test board in the editor: no board row, upload or inputs/outputs (testwindow.js) */
+.test-only .test-pane > :is(.test-pane-head, .tw-upload, .io-panel) {
+  display: none;
 }
 .tw-upload {
   display: flex;
@@ -5205,25 +5218,10 @@ button.tw-connected {
   margin: 0;
   font-size: 12px;
 }
-/* 🖥 Console (consolesection.js): at the bottom of ↥ Upload & 🧪 Test, folded. */
-.tw-console {
-  border: 1px solid var(--line, #dfe5e0);
-  border-radius: 8px;
-  padding: 4px 8px;
-}
-.tw-console > summary {
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 12px;
-  padding: 3px 0;
-}
-.tw-console #consolePanel {
-  height: 300px;
-  min-height: 140px;
-  resize: vertical;
-  overflow: hidden;
-  border-top: 1px solid var(--line, #dfe5e0);
-  margin-top: 4px;
+.compile-says {
+  max-height: 36vh;
+  overflow: auto;
+  white-space: pre-wrap;
 }
 /* ↥ Upload & 🧪 Test, compact: smaller controls and gaps than the rest of the app. */
 .test-body {
@@ -5292,9 +5290,6 @@ button.tw-connected {
 .test-body .broker-choice > * {
   padding-top: 4px;
   padding-bottom: 4px;
-}
-.tw-console #consolePanel {
-  height: 240px;
 }
 .test-body .test-script {
   height: 70px;
@@ -5374,7 +5369,6 @@ body:has(dialog.test-dialog[open]) #serialBadge {
 
 /* ── A window of 🧪 Test board (pair.js): the flow, and its board's terminal below ── */
 html.pane .splash,
-html.pane .rail,
 html.pane .shell > header,
 html.pane .shell > footer,
 html.pane .toolbar,
@@ -5425,8 +5419,7 @@ html.pane .prog-pane {
 }
 .pane-sim[hidden],
 .pane-real[hidden],
-.pane-dock #usbSection,
-.pane-dock #consoleSection {
+.pane-dock #usbSection {
   display: none;
 }
 .pane-dock {
@@ -6235,6 +6228,9 @@ body.dock-drag {
 }
 /* What the Test board has too: not twice. The Test tab is the way to it; while it is open
    beside the flow (or in its own window), upload, simulation and start are there. */
+/* MQTT tests by hand (#tests): the automatic tests do it. History is under Open. */
+#history,
+#tests,
 #pairButton,
 #testWindow {
   display: none;
@@ -6243,6 +6239,24 @@ body.test-beside #upload,
 body.test-beside .runtime,
 body.dock-both .shell > footer {
   display: none;
+}
+/* What a toolbar button does (bartips.js) */
+.bar-tip {
+  position: fixed;
+  z-index: 60;
+  max-width: 300px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #13291f;
+  color: #f2f7f3;
+  font-size: 13px;
+  line-height: 1.4;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+  pointer-events: none;
+}
+.bar-tip b {
+  display: block;
+  margin-bottom: 2px;
 }
 body.dock-both .toolbar {
   height: auto;
@@ -6433,3 +6447,59 @@ body.wiring-sheet { display: block; height: auto; min-height: 0; overflow: auto;
 .line-ways button[aria-pressed="true"] { background: var(--green); color: #fff; font-weight: 700; }
 .io-inks { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .io-row .io-ink::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 5px; border: 1px solid #7a877f; border-radius: 50%; background: var(--swatch); vertical-align: -1px; }
+/* ＋ Add part (partspanel.js): the former left column, as a panel over the canvas */
+.shell > main > .palette,
+.palette {
+  position: fixed;
+  z-index: 50;
+  top: 106px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(860px, calc(100vw - 24px));
+  max-height: calc(100vh - 130px);
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 16px 50px rgb(0 0 0 / 28%);
+  display: none;
+}
+body.parts-open .palette {
+  display: flex;
+}
+.palette .tip,
+.palette-footer {
+  display: none;
+}
+.palette-head .palette-tabs {
+  margin-right: 40px;
+}
+.parts-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 3;
+}
+.palette #partPalette,
+.palette #testPalette,
+.palette #palette {
+  columns: 220px;
+  column-gap: 18px;
+}
+.palette .palette-node {
+  break-inside: avoid;
+}
+.palette .group-label {
+  break-after: avoid;
+}
+@media (max-width: 1100px) {
+  .design-actions #addPart {
+    white-space: nowrap;
+  }
+}
+/* A narrower window: the tabs need the room (the board's badge is in the middle) */
+@media (max-width: 1500px) {
+  .shell > header .divider,
+  .shell > header .divider + span {
+    display: none;
+  }
+}

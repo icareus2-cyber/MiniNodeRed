@@ -163,11 +163,19 @@ test("the page: a 🧪 Test window button, the script loaded, uploads lend the c
   assert.match(serial, /this\.isHeld\?\.\(port\)/);
 });
 
-test("↥ Upload opens the Upload & Test window: chips side by side, program details folded", () => {
+test("🧪 Test board has no upload; the upload section of Upload & Test: program details folded", () => {
   const panels = fs.readFileSync(path.join(__dirname, "../public/panels.js"), "utf8").replace(/\r\n/g, "\n");
   const js = fs.readFileSync(path.join(__dirname, "../public/testwindow.js"), "utf8");
-  // The toolbar's Upload opens the combined window (the old window without Web Serial).
-  assert.match(panels, /\$\("upload"\)\.onclick = attempt\(async \(\) => \{\n  \/\/ [^\n]*\n  if \(typeof pwaReadyCheck === "function" && !\(await pwaReadyCheck\(\)\)\) return;\n  if \(!\(await readyToBuild\("Upload"\)\)\) return;[^\n]*\n  if \(typeof openTestWindow === "function" && webSerialSupported\) return openTestWindow\(\{ upload: true \}\);\n  return uploadArea\(false\);/);
+  // 🧪 Test board: the USB section, the terminal and the tests, without the board's row, its
+  // upload and its inputs and outputs; those are in 🧪 Upload & Test, where goUpload goes.
+  const html = fs.readFileSync(path.join(__dirname, "../public/index.html"), "utf8");
+  assert.match(html, /id="upload"[^\n]*>🧪 Test board<\/button>/);
+  assert.match(panels, /\$\("upload"\)\.onclick = attempt\(async \(\) => \(canTestHere\(\) \? openTestWindow\(\) : goUpload\(\)\)\);/);
+  assert.match(panels, /async function goUpload\(\) \{[\s\S]{0,300}pwaReadyCheck\(\)[\s\S]{0,60}\n  if \(!PANE && canTestHere\(\)\) return dockOpen\("test"\);[^\n]*\n  if \(!\(await readyToBuild\("Upload"\)\)\) return;[^\n]*\n  return uploadArea\(false\);/);
+  assert.match(js, /el\("div", "test-body test-only"\)/);
+  const css = fs.readFileSync(path.join(__dirname, "../public/style.css"), "utf8");
+  assert.match(css, /\.test-only \.test-pane > :is\(\.test-pane-head, \.tw-upload, \.io-panel\) \{\s+display: none;/);
+  for (const f of ["runcheck", "iopanel"]) assert.match(fs.readFileSync(path.join(__dirname, `../public/${f}.js`), "utf8"), /attempt\(goUpload\)\(\)/);
   const area = /async function uploadArea\(compact = false\) \{[\s\S]*?\n\}\n/.exec(panels)[0];
   // Compact: warnings, the node list, sizes and the code only under Program details.
   assert.match(area, /\(compact \? details : area\)\.append\(warningList\(warnings\)\)/);

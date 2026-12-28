@@ -68,7 +68,7 @@ function maintenance(url) {
       "Under maintenance",
       `<meta http-equiv="refresh" content="30" />`,
       `<main class="card center">
-        <div class="logo">&mu;</div>
+        <svg class="logo" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#1f6b52"/><path d="M46.5 362.0A35 35 0 0 0 80.1 336.9L127.9 175.1A35 35 0 0 1 195.1 175.1L242.9 336.9A35 35 0 0 0 310.1 336.9L357.9 175.1A35 35 0 0 1 391.5 150.0h6a68 68 0 0 1 0 136H325.1" fill="none" stroke="#fff" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <h1>Under maintenance</h1>
         <p class="lead">Microflow is offline for a short while. This page checks again every 30 seconds and opens the app as soon as it is back.</p>
         <p class="status down"><span></span>Offline</p>
@@ -104,7 +104,7 @@ function intro(up) {
     "Microflow",
     "",
     `<header class="hero">
-      <div class="logo">&mu;</div>
+      <svg class="logo" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#1f6b52"/><path d="M46.5 362.0A35 35 0 0 0 80.1 336.9L127.9 175.1A35 35 0 0 1 195.1 175.1L242.9 336.9A35 35 0 0 0 310.1 336.9L357.9 175.1A35 35 0 0 1 391.5 150.0h6a68 68 0 0 1 0 136H325.1" fill="none" stroke="#fff" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <h1>Microflow</h1>
       <p class="lead">Design ESP8266 and ESP32 programs as a visual flow. Microflow turns them into native Arduino C++, uploads them, and helps you debug them live.</p>
       <p class="status ${up ? "up" : "down"}"><span></span>${up ? "Online" : "Under maintenance: back soon"}</p>
@@ -143,7 +143,7 @@ function page(title, head, body) {
 ${head}
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23193d32'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='%23c3e7aa'%3E%CE%BC%3C/text%3E%3C/svg%3E" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%231f6b52'/%3E%3Cpath d='M46.5 362.0A35 35 0 0 0 80.1 336.9L127.9 175.1A35 35 0 0 1 195.1 175.1L242.9 336.9A35 35 0 0 0 310.1 336.9L357.9 175.1A35 35 0 0 1 391.5 150.0h6a68 68 0 0 1 0 136H325.1' fill='none' stroke='%23fff' stroke-width='42' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
 <style>
 :root {
   --bg: #f4f7f2; --card: #ffffff; --ink: #172f27; --muted: #52665b;
@@ -159,7 +159,7 @@ h1, h2 { font-family: "Space Grotesk", system-ui, sans-serif; line-height: 1.2; 
 .hero { background: radial-gradient(circle at 50% 30%, #24584a, var(--hero) 70%); color: var(--hero-ink); text-align: center; padding: 72px 16px 64px; }
 .hero h1 { font-size: clamp(36px, 7vw, 56px); margin: 0; }
 .lead { max-width: 620px; margin: 14px auto 0; font-size: 18px; color: inherit; opacity: 0.9; }
-.logo { width: 76px; height: 76px; margin: 0 auto 18px; border-radius: 18px; display: grid; place-items: center; background: #122e26; color: var(--lime); font-size: 46px; box-shadow: 0 6px 24px #0005; }
+.logo { width: 84px; height: 84px; margin: 0 auto 18px; display: block; filter: drop-shadow(0 6px 14px #0005); }
 .status { display: inline-flex; align-items: center; gap: 8px; margin: 22px 0 0; padding: 4px 14px; border-radius: 99px; background: #ffffff1a; font-size: 14px; font-weight: 500; }
 .status span { width: 9px; height: 9px; border-radius: 50%; background: var(--up); box-shadow: 0 0 0 3px #2f9e5b40; }
 .status.down span { background: var(--down); box-shadow: 0 0 0 3px #c77a1c40; }
@@ -193,7 +193,6 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding: 40px
 .center { max-width: 520px; margin: 12vh auto; text-align: center; }
 .card .lead { color: var(--muted); font-size: 16px; }
 .card .status { background: var(--bg); }
-.card .logo { color: var(--lime); }
 @media (max-width: 640px) { .boards { margin: 16px 16px 0; } }
 </style>
 </head>
