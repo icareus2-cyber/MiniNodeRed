@@ -520,6 +520,10 @@ main {
   flex: none;
   font-size: 13px;
 }
+#nodes.measuring .node-top > * {
+  flex: none;
+  white-space: nowrap;
+}
 .flow-node.scope {
   width: 216px;
 }
@@ -3234,7 +3238,7 @@ canvas.sim-screen[data-kind="tft"] {
 }
 .clash-mark {
   flex: none;
-  margin-left: auto;
+  order: -1; /* first in the title: in view even when the box runs off the screen */
   width: 15px;
   height: 15px;
   border-radius: 50%;
@@ -3246,7 +3250,6 @@ canvas.sim-screen[data-kind="tft"] {
   text-align: center;
   cursor: help;
 }
-.timer-ind + .clash-mark,
 .clash-mark + .pin-led {
   margin-left: 4px;
 }

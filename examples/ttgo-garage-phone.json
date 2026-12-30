@@ -1,0 +1,338 @@
+{
+  "description": "For the LILYGO TTGO T-Display (choose that board). The garage door of #81 without WiFi: the old phone that shows the picture also passes your orders on to the board, over Bluetooth. In the Garage door page (/robot.html?page=garage) choose “Bluetooth, by the phone”. The relay (GPIO 13) closes for half a second, like a finger on the wall button; the sensor (GPIO 21 to GND when the door is closed) tells whether the door is closed; a door that is not closed moves only after the buzzer (GPIO 17) has sounded for 5 s. Every order for the door needs a code made from your own key: change KEY at the top of the Garage door box before a real door is connected. Two more outputs, such as a lamp (GPIO 25 and 26), are switched on the Phones page; they need no key, and whoever is near with a Bluetooth app can switch them too, so use them for nothing that matters. To try it with nothing connected: hold button 1, and the door counts as closed. Nothing to enter before Upload. The phone must stay within a few metres, with its screen on; if it is off, the door cannot be moved from here (use #81 for that). Leave the opener's own light beam and wall button as they are, and never close the door without seeing that the way is clear.",
+  "flow": {
+    "name": "Garage door · phone and TTGO, Bluetooth",
+    "board": "ttgo-t-display",
+    "nodes": [
+      {
+        "id": "phone",
+        "type": "ble-phone",
+        "label": "Phone (Bluetooth)",
+        "name": "PHONE",
+        "x": 40,
+        "y": 60,
+        "config": {
+          "name": "MF door"
+        }
+      },
+      {
+        "id": "sensor",
+        "type": "pin-in",
+        "label": "Door sensor (GPIO 21)",
+        "name": "SENSOR",
+        "x": 40,
+        "y": 180,
+        "config": {
+          "kind": "button",
+          "signal": "level",
+          "pin": 21,
+          "mode": "change",
+          "startup": "change",
+          "part": "s1"
+        }
+      },
+      {
+        "id": "try",
+        "type": "pin-in",
+        "label": "Button 1, to try it (GPIO 0)",
+        "name": "TRY",
+        "x": 40,
+        "y": 290,
+        "config": {
+          "kind": "button",
+          "signal": "level",
+          "pin": 0,
+          "mode": "change",
+          "startup": "change",
+          "part": "b1"
+        }
+      },
+      {
+        "id": "door",
+        "type": "arduino",
+        "label": "Garage door",
+        "name": "GARAGE",
+        "x": 340,
+        "y": 200,
+        "config": {
+          "vars": "// The key of this door: 12 or more letters and digits of your own. The same key is typed\n// once on the Garage door page. It never travels: the page answers a new number with a code made\n// from the key, so nobody who listens can open the door with what was heard.\nString KEY = \"test-key\";\nconst unsigned long PULSE = 500;  // ms the relay is on, like a finger on the wall button\nconst unsigned long WARN = 5000;  // ms the buzzer sounds before a door that is not closed moves\nuint32_t ask = 0, askBefore = 0;  // the numbers to answer: a new one every 2 s\nunsigned long asked = 0, told = 0, began = 0, lastPulse = 0, changed = 0, badAt = 0;\nint phase = 0;                    // 0 waiting, 1 warning, 2 relay on\nint presses = 0, refused = 0, bad = 0;\nbool closed = false, news = true;\nbool lamp = false, extra = false; // outputs 1 and 2, such as a lamp\nuint32_t rol(uint32_t x, int b) { return (x << b) | (x >> (32 - b)); }\nuint32_t keyPart(uint32_t h) {\n  for (unsigned int i = 0; i < KEY.length(); i++) {\n    h = h ^ (uint8_t)KEY[i];\n    h = h * 16777619UL;\n  }\n  return h;\n}\n// HalfSipHash-2-4 of the number, with the key.\nuint32_t codeFor(uint32_t m) {\n  uint32_t k0 = keyPart(2166136261UL), k1 = keyPart(2538058380UL);\n  uint32_t v0 = k0, v1 = k1, v2 = 0x6c796765UL ^ k0, v3 = 0x74656462UL ^ k1;\n  uint32_t last = 0x04000000UL;\n  for (int r = 0; r < 8; r++) {\n    if (r == 0) v3 = v3 ^ m;\n    if (r == 2) { v0 = v0 ^ m; v3 = v3 ^ last; }\n    if (r == 4) { v0 = v0 ^ last; v2 = v2 ^ 0xffUL; }\n    v0 = v0 + v1; v1 = rol(v1, 5); v1 = v1 ^ v0; v0 = rol(v0, 16);\n    v2 = v2 + v3; v3 = rol(v3, 8); v3 = v3 ^ v2;\n    v0 = v0 + v3; v3 = rol(v3, 7); v3 = v3 ^ v0;\n    v2 = v2 + v1; v1 = rol(v1, 13); v1 = v1 ^ v2; v2 = rol(v2, 16);\n  }\n  return (v1 ^ v3) % 1000000000UL;\n}\nvoid newNumber() {\n  askBefore = ask;\n  ask = (uint32_t)random(1, 2147483647);\n  asked = millis();\n}\nbool locked() { return bad >= 5 && millis() - badAt < 60000; } // five wrong codes: a minute of rest\nvoid pulse() {\n  phase = 2;\n  began = millis();\n  lastPulse = began;\n  presses++;\n  WARNING = false;\n  RELAY = true;\n  news = true;\n}",
+          "setup": "",
+          "message": "// Lines from the phone (Bluetooth): \"out <1|2> <on|off>\", and for the door\n// \"press <code>\": the code for the number in the last state. \"cancel\": stops the warning.\nif (from == \"PHONE\") {\n  String v = value;\n  v.trim();\n  if (v.startsWith(\"out 1 \")) {\n    lamp = v == \"out 1 on\";\n    OUT1 = lamp;\n  } else if (v.startsWith(\"out 2 \")) {\n    extra = v == \"out 2 on\";\n    OUT2 = extra;\n  } else if (v == \"cancel\") {\n    if (phase == 1) {\n      phase = 0;\n      WARNING = false;\n    }\n  } else if (v.startsWith(\"press \")) {\n    String c = v.substring(6);\n    bool good = !locked() && ask != 0 && (c == String(codeFor(ask)) || (askBefore != 0 && c == String(codeFor(askBefore))));\n    if (!good) {\n      refused++;\n      if (bad >= 5 && !locked()) bad = 0;\n      if (!locked()) {\n        bad++;\n        badAt = millis();\n      }\n    } else {\n      bad = 0;\n      newNumber();\n      askBefore = 0; // a code works once\n      if (phase == 0 && millis() - lastPulse > 2000) {\n        if (closed) pulse();\n        else {\n          phase = 1;\n          began = millis();\n          WARNING = true;\n        }\n      }\n    }\n  }\n  news = true;\n}",
+          "loop": "if (millis() - asked > 2000 || ask == 0) newNumber();\nif (phase == 1 && millis() - began >= WARN) pulse();\nif (phase == 2 && millis() - began >= PULSE) {\n  RELAY = false;\n  phase = 0;\n  news = true;\n}\nbool shut = SENSOR || TRY;\nif (shut != closed) {\n  closed = shut;\n  changed = millis();\n  news = true;\n}\nif ((news && millis() - told > 100) || millis() - told > 1000) {\n  told = millis();\n  STATE = String(\"{\\\"closed\\\":\") + String(closed ? 1 : 0) + \",\\\"since\\\":\" + String((millis() - changed) / 1000) + \",\\\"phase\\\":\" + String(phase) + \",\\\"n\\\":\" + String(ask) + \",\\\"presses\\\":\" + String(presses) + \",\\\"refused\\\":\" + String(refused) + \",\\\"locked\\\":\" + String(locked() ? 1 : 0) + \",\\\"test\\\":\" + String(KEY == \"test-key\" ? 1 : 0) + \",\\\"out\\\":[\" + String(lamp ? 1 : 0) + \",\" + String(extra ? 1 : 0) + \"],\\\"in\\\":[\" + String(TRY ? 1 : 0) + \",\" + String(SENSOR ? 1 : 0) + \"],\\\"io\\\":[25,26,0,21]}\";\n  if (news) {\n    DOOR = closed ? \"CLOSED\" : \"NOT CLOSED\";\n    WORK = phase == 1 ? \"Warning...\" : phase == 2 ? \"Relay ON\" : \"Ready\";\n    COUNT = String(\"Moved \") + String(presses) + \"  refused \" + String(refused);\n  }\n  news = false;\n}",
+          "error": ""
+        }
+      },
+      {
+        "id": "relay",
+        "type": "pin-out",
+        "label": "Relay (GPIO 13)",
+        "name": "RELAY",
+        "x": 680,
+        "y": 40,
+        "config": {
+          "kind": "relay",
+          "signal": "on",
+          "pin": 13,
+          "mode": "level",
+          "part": "relay",
+          "io": "real"
+        }
+      },
+      {
+        "id": "warn",
+        "type": "pin-out",
+        "label": "Warning buzzer (GPIO 17)",
+        "name": "WARNING",
+        "x": 680,
+        "y": 150,
+        "config": {
+          "kind": "buzzer",
+          "signal": "on",
+          "pin": 17,
+          "mode": "level",
+          "part": "warn",
+          "io": "real"
+        }
+      },
+      {
+        "id": "title",
+        "type": "display",
+        "label": "Title",
+        "name": "TITLE",
+        "x": 980,
+        "y": 20,
+        "config": {
+          "row": 0,
+          "size": "2",
+          "color": "cyan",
+          "label": "",
+          "initial": "Garage door"
+        }
+      },
+      {
+        "id": "dline",
+        "type": "display",
+        "label": "Door",
+        "name": "DOOR",
+        "x": 980,
+        "y": 130,
+        "config": {
+          "row": 1,
+          "size": "3",
+          "color": "green",
+          "label": "",
+          "initial": "Starting"
+        }
+      },
+      {
+        "id": "work",
+        "type": "display",
+        "label": "What it does",
+        "name": "WORK",
+        "x": 980,
+        "y": 240,
+        "config": {
+          "row": 3,
+          "size": "2",
+          "color": "white",
+          "label": "",
+          "initial": "Ready"
+        }
+      },
+      {
+        "id": "count",
+        "type": "display",
+        "label": "Counts",
+        "name": "COUNT",
+        "x": 980,
+        "y": 350,
+        "config": {
+          "row": 5,
+          "size": "2",
+          "color": "yellow",
+          "label": "",
+          "initial": ""
+        }
+      },
+      {
+        "id": "o1",
+        "type": "pin-out",
+        "label": "Output 1 (GPIO 25)",
+        "name": "OUT1",
+        "x": 680,
+        "y": 370,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 25,
+          "mode": "level",
+          "part": "o1",
+          "io": "real"
+        }
+      },
+      {
+        "id": "o2",
+        "type": "pin-out",
+        "label": "Output 2 (GPIO 26)",
+        "name": "OUT2",
+        "x": 680,
+        "y": 480,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 26,
+          "mode": "level",
+          "part": "o2",
+          "io": "real"
+        }
+      },
+      {
+        "id": "st",
+        "type": "link-out",
+        "label": "State to the phone",
+        "name": "STATE",
+        "x": 680,
+        "y": 260,
+        "config": {
+          "link": "doorstate"
+        }
+      },
+      {
+        "id": "sti",
+        "type": "link-in",
+        "label": "State to the phone",
+        "name": "STATEIN",
+        "x": 40,
+        "y": 400,
+        "config": {
+          "link": "doorstate"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "phone",
+        "to": "door"
+      },
+      {
+        "from": "sensor",
+        "to": "door"
+      },
+      {
+        "from": "try",
+        "to": "door"
+      },
+      {
+        "from": "door",
+        "to": "relay"
+      },
+      {
+        "from": "door",
+        "to": "warn"
+      },
+      {
+        "from": "door",
+        "to": "dline"
+      },
+      {
+        "from": "door",
+        "to": "work"
+      },
+      {
+        "from": "door",
+        "to": "count"
+      },
+      {
+        "from": "door",
+        "to": "o1"
+      },
+      {
+        "from": "door",
+        "to": "o2"
+      },
+      {
+        "from": "door",
+        "to": "st"
+      },
+      {
+        "from": "sti",
+        "to": "phone"
+      }
+    ],
+    "parts": [
+      {
+        "id": "s1",
+        "type": "button",
+        "name": "Door sensor (GPIO 21)",
+        "pins": {
+          "pin": 21
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 50
+        }
+      },
+      {
+        "id": "b1",
+        "type": "button",
+        "name": "Button 1, to try it (GPIO 0)",
+        "pins": {
+          "pin": 0
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 50
+        }
+      },
+      {
+        "id": "relay",
+        "type": "relay",
+        "name": "Relay (GPIO 13)",
+        "pins": {
+          "pin": 13
+        },
+        "config": {
+          "active": "high",
+          "keep": "off"
+        }
+      },
+      {
+        "id": "warn",
+        "type": "buzzer",
+        "name": "Warning buzzer (GPIO 17)",
+        "pins": {
+          "pin": 17
+        },
+        "config": {
+          "active": "high"
+        }
+      },
+      {
+        "id": "o1",
+        "type": "gpio-out",
+        "name": "Output 1 (GPIO 25)",
+        "pins": {
+          "pin": 25
+        },
+        "config": {
+          "active": "high",
+          "keep": "off"
+        }
+      },
+      {
+        "id": "o2",
+        "type": "gpio-out",
+        "name": "Output 2 (GPIO 26)",
+        "pins": {
+          "pin": 26
+        },
+        "config": {
+          "active": "high",
+          "keep": "off"
+        }
+      }
+    ],
+    "mqtt": false
+  },
+  "tests": []
+}

@@ -1,3 +1,6 @@
+// The ready-made phone designs, for the designer only (the program of a panel has operator.js
+// in place of this file, and no designer).
+document.write('<script src="/control/phonedesigns.js"></script>');
 // ⬇ App: makes the operator app, this panel as one Windows program (lib/panelapp.js).
 // Loaded before control.js, whose helpers it uses.
 /* global state, el, dialog, field, select, check, actions, api, toast, dirty, save */

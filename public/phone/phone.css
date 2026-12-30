@@ -195,3 +195,10 @@ code {
   border-radius: 4px;
   padding: 0 3px;
 }
+
+/* The Robot page's phone: one button; the board's Connect first while it is not connected. */
+#more > summary { display: none; }
+body.robot #more > summary { display: list-item; padding: 8px 0; cursor: pointer; font-weight: 600; }
+body.robot #running:not([hidden]) { display: flex; flex-direction: column; }
+body.robot #running .chips { order: -2; }
+body.robot #running .need { order: -1; border: 3px solid #e2892b; }

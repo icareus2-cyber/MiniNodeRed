@@ -1,0 +1,432 @@
+{
+  "description": "For the LILYGO TTGO T-Display (choose that board). Example #79 over WiFi and MQTT instead of Bluetooth: the Robot page (/robot.html, set to WiFi · MQTT) drives the board directly, no phone needed. Same pins: two motors (GPIO 25, 26 and 27, 33, through a motor driver), 2 outputs (GPIO 13, 17), two buttons and the supply voltage back. Enter your WiFi (2.4 GHz) and choose “This PC” as the broker. No order for half a second: the motors stop by themselves. Not for a public broker: anyone who knows the topic could drive it. The pins give signals only: motors need a motor driver board with a supply of its own, and one GND for all. Before the first run, lift the wheels off the ground.",
+  "flow": {
+    "name": "Robot · WiFi and MQTT, TTGO",
+    "board": "ttgo-t-display",
+    "nodes": [
+      {
+        "id": "cmd",
+        "type": "mqtt-in",
+        "label": "Orders (MQTT)",
+        "name": "ORDERS",
+        "x": 40,
+        "y": 60,
+        "config": {
+          "topic": "microflow/robot80/robot/cmd"
+        }
+      },
+      {
+        "id": "btn1",
+        "type": "pin-in",
+        "label": "Button 1 (GPIO 0)",
+        "name": "BTN1",
+        "x": 40,
+        "y": 180,
+        "config": {
+          "kind": "button",
+          "signal": "level",
+          "pin": 0,
+          "mode": "change",
+          "startup": "change",
+          "part": "b1"
+        }
+      },
+      {
+        "id": "btn2",
+        "type": "pin-in",
+        "label": "Button 2 (GPIO 35)",
+        "name": "BTN2",
+        "x": 40,
+        "y": 290,
+        "config": {
+          "kind": "button",
+          "signal": "level",
+          "pin": 35,
+          "mode": "change",
+          "startup": "change",
+          "part": "b2"
+        }
+      },
+      {
+        "id": "supply",
+        "type": "pin-in",
+        "label": "Supply (GPIO 34)",
+        "name": "SUPPLY",
+        "x": 40,
+        "y": 400,
+        "config": {
+          "kind": "potentiometer",
+          "signal": "value",
+          "pin": 34,
+          "interval": 1000,
+          "bits": "native",
+          "part": "v1"
+        }
+      },
+      {
+        "id": "robot",
+        "type": "arduino",
+        "label": "Robot",
+        "name": "ROBOT",
+        "x": 340,
+        "y": 240,
+        "config": {
+          "vars": "// The Robot page sends \"drive f\" again and again while a button is held.\n// Nothing for STOP_AFTER ms (button released, no WiFi, no broker): the motors stop.\nconst unsigned long STOP_AFTER = 500;\nString dir = \"stop\";\nint speedNow = 0, stops = 0;\nint pace = 50; // the speed set on the page, %\nbool met = false; // an order came: the link works\nunsigned long heard = 0, told = 0;\nbool lamp = false, extra = false, news = true;\nvoid motors(int left, int right) { // -100 to 100 %\n  LEFT_FWD = left > 0 ? left * 255 / 100 : 0;\n  LEFT_BACK = left < 0 ? -left * 255 / 100 : 0;\n  RIGHT_FWD = right > 0 ? right * 255 / 100 : 0;\n  RIGHT_BACK = right < 0 ? -right * 255 / 100 : 0;\n}\nbool drive(String d, int v) {\n  int half = v / 2;\n  if (d == \"f\") motors(v, v);\n  else if (d == \"b\") motors(-v, -v);\n  else if (d == \"l\") motors(-v, v);\n  else if (d == \"r\") motors(v, -v);\n  else if (d == \"fl\") motors(half, v);\n  else if (d == \"fr\") motors(v, half);\n  else if (d == \"bl\") motors(-half, -v);\n  else if (d == \"br\") motors(-v, -half);\n  else if (d == \"stop\") motors(0, 0);\n  else return false;\n  dir = d;\n  speedNow = d == \"stop\" ? 0 : v;\n  news = true;\n  return true;\n}\nString say(String d) {\n  if (d == \"f\") return \"FORWARD\";\n  if (d == \"b\") return \"BACK\";\n  if (d == \"l\") return \"LEFT\";\n  if (d == \"r\") return \"RIGHT\";\n  if (d == \"fl\") return \"FWD LEFT\";\n  if (d == \"fr\") return \"FWD RIGHT\";\n  if (d == \"bl\") return \"BACK LEFT\";\n  if (d == \"br\") return \"BACK RIGHT\";\n  return \"STOP\";\n}",
+          "setup": "",
+          "message": "// Orders by MQTT: \"drive <f|b|l|r|fl|fr|bl|br|stop>\", \"speed <0-100>\",\n// \"out <1|2> <on|off>\".\nif (from == \"ORDERS\") {\n  String v = value;\n  v.trim();\n  met = true;\n  if (v == \"drive stop\") {\n    drive(\"stop\", 0);\n  } else if (v.startsWith(\"drive \")) {\n    String d = v.substring(6);\n    heard = millis();\n    if (d != dir || pace != speedNow) {\n      if (!drive(d, pace)) message(\"Use: drive <f|b|l|r|fl|fr|bl|br|stop>\");\n    }\n  } else if (v.startsWith(\"speed \")) {\n    pace = v.substring(6).toInt();\n    if (pace < 0) pace = 0;\n    if (pace > 100) pace = 100;\n  } else if (v.startsWith(\"out 1 \")) {\n    lamp = v == \"out 1 on\";\n    OUT1 = lamp;\n  } else if (v.startsWith(\"out 2 \")) {\n    extra = v == \"out 2 on\";\n    OUT2 = extra;\n  }\n  news = true;\n} else if (from != \"SUPPLY\") {\n  news = true; // a button\n}",
+          "loop": "if (dir != \"stop\" && millis() - heard > STOP_AFTER) {\n  drive(\"stop\", 0);\n  stops++;\n}\n// What the board does and reads: to the page and the screen, on a change (at most\n// every 100 ms) and once a second.\nif ((news && millis() - told > 100) || millis() - told > 1000) {\n  told = millis();\n  float volts = SUPPLY * 2 * 3.3 / 4095;\n  STATE = String(\"{\\\"go\\\":\\\"\") + dir + \"\\\",\\\"speed\\\":\" + String(speedNow) + \",\\\"set\\\":\" + String(pace) + \",\\\"out\\\":[\" + String(lamp ? 1 : 0) + \",\" + String(extra ? 1 : 0) + \"],\\\"in\\\":[\" + String(BTN1 ? 1 : 0) + \",\" + String(BTN2 ? 1 : 0) + \"],\\\"volts\\\":\" + String(volts, 2) + \",\\\"stops\\\":\" + String(stops) + \"}\";\n  if (news) {\n    MOVE = say(dir);\n    PACE = !met ? String(\"No link yet\") : dir == \"stop\" ? String(\"Linked. Speed \") + String(pace) + \" %\" : String(\"Speed \") + String(speedNow) + \" %\";\n    OUTS = String(\"Outputs \") + (lamp ? \"ON \" : \"off \") + (extra ? \"ON\" : \"off\");\n    INS = String(\"Buttons \") + (BTN1 ? \"ON \" : \"off \") + (BTN2 ? \"ON\" : \"off\");\n  }\n  news = false;\n}",
+          "error": ""
+        }
+      },
+      {
+        "id": "lf",
+        "type": "pin-out",
+        "label": "Left motor forward (GPIO 25)",
+        "name": "LEFT_FWD",
+        "x": 680,
+        "y": 20,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "brightness",
+          "pin": 25,
+          "part": "lf",
+          "io": "real"
+        }
+      },
+      {
+        "id": "lb",
+        "type": "pin-out",
+        "label": "Left motor back (GPIO 26)",
+        "name": "LEFT_BACK",
+        "x": 680,
+        "y": 120,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "brightness",
+          "pin": 26,
+          "part": "lb",
+          "io": "real"
+        }
+      },
+      {
+        "id": "rf",
+        "type": "pin-out",
+        "label": "Right motor forward (GPIO 27)",
+        "name": "RIGHT_FWD",
+        "x": 680,
+        "y": 220,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "brightness",
+          "pin": 27,
+          "part": "rf",
+          "io": "real"
+        }
+      },
+      {
+        "id": "rb",
+        "type": "pin-out",
+        "label": "Right motor back (GPIO 33)",
+        "name": "RIGHT_BACK",
+        "x": 680,
+        "y": 320,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "brightness",
+          "pin": 33,
+          "part": "rb",
+          "io": "real"
+        }
+      },
+      {
+        "id": "o1",
+        "type": "pin-out",
+        "label": "Output 1 (GPIO 13)",
+        "name": "OUT1",
+        "x": 680,
+        "y": 420,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 13,
+          "mode": "level",
+          "part": "o1",
+          "io": "real"
+        }
+      },
+      {
+        "id": "o2",
+        "type": "pin-out",
+        "label": "Output 2 (GPIO 17)",
+        "name": "OUT2",
+        "x": 680,
+        "y": 520,
+        "config": {
+          "kind": "gpio-out",
+          "signal": "on",
+          "pin": 17,
+          "mode": "level",
+          "part": "o2",
+          "io": "real"
+        }
+      },
+      {
+        "id": "title",
+        "type": "display",
+        "label": "Title",
+        "name": "TITLE",
+        "x": 980,
+        "y": 20,
+        "config": {
+          "row": 0,
+          "size": "2",
+          "color": "cyan",
+          "label": "",
+          "initial": "Robot MQTT"
+        }
+      },
+      {
+        "id": "move",
+        "type": "display",
+        "label": "Direction",
+        "name": "MOVE",
+        "x": 980,
+        "y": 120,
+        "config": {
+          "row": 1,
+          "size": "3",
+          "color": "green",
+          "label": "",
+          "initial": "STOP"
+        }
+      },
+      {
+        "id": "pace",
+        "type": "display",
+        "label": "Speed",
+        "name": "PACE",
+        "x": 980,
+        "y": 220,
+        "config": {
+          "row": 3,
+          "size": "2",
+          "color": "white",
+          "label": "",
+          "initial": "No link yet"
+        }
+      },
+      {
+        "id": "outs",
+        "type": "display",
+        "label": "Outputs",
+        "name": "OUTS",
+        "x": 980,
+        "y": 320,
+        "config": {
+          "row": 4,
+          "size": "2",
+          "color": "yellow",
+          "label": "",
+          "initial": "Outputs off off"
+        }
+      },
+      {
+        "id": "ins",
+        "type": "display",
+        "label": "Buttons",
+        "name": "INS",
+        "x": 980,
+        "y": 420,
+        "config": {
+          "row": 5,
+          "size": "2",
+          "color": "yellow",
+          "label": "",
+          "initial": "Buttons off off"
+        }
+      },
+      {
+        "id": "st",
+        "type": "mqtt-out",
+        "label": "State (MQTT)",
+        "name": "STATE",
+        "x": 680,
+        "y": 620,
+        "config": {
+          "topic": "microflow/robot80/robot/state",
+          "retain": "no"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "cmd",
+        "to": "robot"
+      },
+      {
+        "from": "btn1",
+        "to": "robot"
+      },
+      {
+        "from": "btn2",
+        "to": "robot"
+      },
+      {
+        "from": "supply",
+        "to": "robot"
+      },
+      {
+        "from": "robot",
+        "to": "lf"
+      },
+      {
+        "from": "robot",
+        "to": "lb"
+      },
+      {
+        "from": "robot",
+        "to": "rf"
+      },
+      {
+        "from": "robot",
+        "to": "rb"
+      },
+      {
+        "from": "robot",
+        "to": "o1"
+      },
+      {
+        "from": "robot",
+        "to": "o2"
+      },
+      {
+        "from": "robot",
+        "to": "move"
+      },
+      {
+        "from": "robot",
+        "to": "pace"
+      },
+      {
+        "from": "robot",
+        "to": "outs"
+      },
+      {
+        "from": "robot",
+        "to": "ins"
+      },
+      {
+        "from": "robot",
+        "to": "st"
+      }
+    ],
+    "parts": [
+      {
+        "id": "b1",
+        "type": "button",
+        "name": "Button 1 (GPIO 0)",
+        "pins": {
+          "pin": 0
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 50
+        }
+      },
+      {
+        "id": "b2",
+        "type": "button",
+        "name": "Button 2 (GPIO 35)",
+        "pins": {
+          "pin": 35
+        },
+        "config": {
+          "pull": "none",
+          "debounce": 50
+        }
+      },
+      {
+        "id": "v1",
+        "type": "potentiometer",
+        "name": "Supply (GPIO 34)",
+        "pins": {
+          "pin": 34
+        },
+        "config": {}
+      },
+      {
+        "id": "lf",
+        "type": "gpio-out",
+        "name": "Left motor forward (GPIO 25)",
+        "pins": {
+          "pin": 25
+        },
+        "config": {
+          "active": "high",
+          "keep": "off"
+        }
+      },
+      {
+        "id": "lb",
+        "type": "gpio-out",
+        "name": "Left motor back (GPIO 26)",
+        "pins": {
+          "pin": 26
+        },
+        "config": {
+          "active": "high",
+          "keep": "off"
+        }
+      },
+      {
+        "id": "rf",
+        "type": "gpio-out",
+        "name": "Right motor forward (GPIO 27)",
+        "pins": {
+          "pin": 27
+        },
+        "config": {
+          "active": "high",
+          "keep": "off"
+        }
+      },
+      {
+        "id": "rb",
+        "type": "gpio-out",
+        "name": "Right motor back (GPIO 33)",
+        "pins": {
+          "pin": 33
+        },
+        "config": {
+          "active": "high",
+          "keep": "off"
+        }
+      },
+      {
+        "id": "o1",
+        "type": "gpio-out",
+        "name": "Output 1 (GPIO 13)",
+        "pins": {
+          "pin": 13
+        },
+        "config": {
+          "active": "high",
+          "keep": "off"
+        }
+      },
+      {
+        "id": "o2",
+        "type": "gpio-out",
+        "name": "Output 2 (GPIO 17)",
+        "pins": {
+          "pin": 17
+        },
+        "config": {
+          "active": "high",
+          "keep": "off"
+        }
+      }
+    ]
+  },
+  "tests": []
+}

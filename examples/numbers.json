@@ -72,5 +72,12 @@
   "products/fysetc-e4": 75,
   "freenove-s3-two-board-chat": 76,
   "freenove-s3-two-board-chat-espnow": 77,
-  "freenove-s3-two-board-chat-bluetooth": 78
+  "freenove-s3-two-board-chat-bluetooth": 78,
+  "ttgo-robot": 79,
+  "ttgo-robot-mqtt": 80,
+  "ttgo-garage-door": 81,
+  "t-eth-lite-s3-camera": 82,
+  "ttgo-robot-direct": 83,
+  "epaper-weact": 84,
+  "ttgo-garage-phone": 85
 }

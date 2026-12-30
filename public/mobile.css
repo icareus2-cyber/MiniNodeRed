@@ -17,16 +17,17 @@ select, input { width: 100%; min-height: 50px; padding: 8px 12px; border: 1px so
 label { display: block; margin-top: 10px; font-weight: 600; }
 button { width: 100%; min-height: 58px; border: 0; border-radius: 12px; background: var(--green); color: #fff; font: 700 20px/1.2 "DM Sans", system-ui, sans-serif; }
 button:disabled { background: #a9bbb0; }
+button.plain:disabled { background: #fff; color: #7c9086; border-color: #a9bbb0; }
 button.plain { min-height: 48px; margin-top: 10px; border: 1px solid var(--green); background: #fff; color: var(--green); font-size: 17px; }
 :focus-visible { outline: 3px solid #e2892b; outline-offset: 2px; }
+#pick { margin: 0 0 12px; padding: 12px 14px; border: 3px solid #e2892b; border-radius: 12px; background: #fff6e6; font-size: 19px; }
+#pick ol { margin: 6px 0 0; padding-left: 28px; }
+#pick li { margin: 4px 0; }
 #about { color: var(--muted); }
 .bad { padding: 10px 12px; border-radius: 10px; background: #fdecea; color: #8c1d12; }
 .good { padding: 10px 12px; border-radius: 10px; background: #e2f4df; color: #14532d; font-weight: 600; }
 #bar { height: 14px; margin-top: 14px; border-radius: 99px; background: #dce8dd; overflow: hidden; }
-#bar span { display: block; width: 0; height: 100%; background: var(--green); transition: width 0.2s; }
-#bar.wait span { width: 35%; animation: go 1.3s ease-in-out infinite alternate; }
-@keyframes go { to { transform: translateX(186%); } }
-@media (prefers-reduced-motion: reduce) { #bar.wait span { animation-duration: 6s; } }
+#bar span { display: block; width: 0; height: 100%; border-radius: 99px; background: var(--green); transition: width 1s linear; }
 #result, #cannot { overflow-wrap: anywhere; }
 details { margin-top: 10px; }
 summary { min-height: 40px; padding: 8px 0; }

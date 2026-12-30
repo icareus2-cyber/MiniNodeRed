@@ -1,0 +1,156 @@
+{
+  "description": "An e-paper display from WeAct Studio (2.9 inch, black / white / red, SSD1680) on an ESP32-S3 Dev Module. The picture stays on the display when the power is off. Wires: VCC to 3V3, GND to GND, SDA to GPIO 11, SCL to 12, CS to 10, D/C to 9, RES to 8, BUSY to 7. Another panel (2.13 inch, or black and white): choose it in the display's Properties. A press of the BOOT button counts, and every 5 minutes the time since the start goes to the display. The display changes about a second after the last new text; with red it then flashes for 15 to 27 s, which is normal. Presses in that time are kept and shown the next time, at most once in 30 s (set in Properties; for daily use 180 s or more). No WiFi is needed. Built and tried with an imitated display chip, not yet on a real one.",
+  "flow": {
+    "name": "E-paper · texts that stay",
+    "board": "esp32s3-n16r8",
+    "mqtt": false,
+    "nodes": [
+      {
+        "id": "btn",
+        "type": "pin-in",
+        "label": "BOOT button (GPIO 0)",
+        "name": "BUTTON",
+        "x": 40,
+        "y": 170,
+        "config": {
+          "kind": "button",
+          "signal": "level",
+          "pin": 0,
+          "mode": "change",
+          "startup": "change",
+          "part": "boot"
+        }
+      },
+      {
+        "id": "code",
+        "type": "arduino",
+        "label": "What to show",
+        "name": "SHOW",
+        "x": 340,
+        "y": 170,
+        "config": {
+          "vars": "int presses = 0;",
+          "setup": "TITLE = \"Hello e-paper\";\nCOUNT = \"BOOT pressed: 0\";\nTIME = \"On for 0 min\";",
+          "message": "if (from == \"BUTTON\" && value.toInt() == 1) {\n  presses++;\n  COUNT = String(\"BOOT pressed: \") + String(presses);\n}",
+          "loop": "// Rarely: each change makes the whole display flash.\nif (every(300000)) TIME = String(\"On for \") + String(millis() / 60000) + \" min\";",
+          "error": ""
+        }
+      },
+      {
+        "id": "t1",
+        "type": "pin-out",
+        "label": "Title (red)",
+        "name": "TITLE",
+        "x": 680,
+        "y": 60,
+        "config": {
+          "kind": "epaper",
+          "signal": "text",
+          "pin": 9,
+          "part": "paper",
+          "io": "real",
+          "line": 0,
+          "text": "{{payload}}",
+          "tftSize": "3",
+          "ink": "red",
+          "clear": "line",
+          "lines": "replace"
+        }
+      },
+      {
+        "id": "t2",
+        "type": "pin-out",
+        "label": "Presses",
+        "name": "COUNT",
+        "x": 680,
+        "y": 170,
+        "config": {
+          "kind": "epaper",
+          "signal": "text",
+          "pin": 9,
+          "part": "paper",
+          "io": "real",
+          "line": 2,
+          "text": "{{payload}}",
+          "tftSize": "2",
+          "ink": "black",
+          "clear": "line",
+          "lines": "replace"
+        }
+      },
+      {
+        "id": "t3",
+        "type": "pin-out",
+        "label": "Time",
+        "name": "TIME",
+        "x": 680,
+        "y": 280,
+        "config": {
+          "kind": "epaper",
+          "signal": "text",
+          "pin": 9,
+          "part": "paper",
+          "io": "real",
+          "line": 4,
+          "text": "{{payload}}",
+          "tftSize": "2",
+          "ink": "black",
+          "clear": "line",
+          "lines": "replace"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "from": "btn",
+        "to": "code"
+      },
+      {
+        "from": "code",
+        "to": "t1"
+      },
+      {
+        "from": "code",
+        "to": "t2"
+      },
+      {
+        "from": "code",
+        "to": "t3"
+      }
+    ],
+    "parts": [
+      {
+        "id": "boot",
+        "type": "button",
+        "name": "BOOT button (GPIO 0)",
+        "pins": {
+          "pin": 0
+        },
+        "config": {
+          "pull": "pullup",
+          "debounce": 50
+        }
+      },
+      {
+        "id": "paper",
+        "type": "epaper",
+        "name": "E-paper 2.9\"",
+        "pins": {
+          "sclk": 12,
+          "mosi": 11,
+          "dc": 9,
+          "cs": 10,
+          "rst": 8,
+          "busy": 7
+        },
+        "config": {
+          "panel": "weact29r_128x296",
+          "rotation": "1",
+          "every": 30,
+          "refresh": "full"
+        }
+      }
+    ]
+  },
+  "tests": []
+}

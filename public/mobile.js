@@ -2,7 +2,7 @@
 // press Upload. The server compiles, as for the editor; the phone writes the board over
 // USB (public/webusb.js with public/webflash.js). No editing here: that needs a screen
 // of a computer's size.
-import { chooseBoard } from "./webusb.js";
+import { chooseBoard, chooseAny } from "./webusb.js?v=53.5";
 const TOOL = "./vendor/esptool-js-0.7.1.js";
 const $ = (id) => document.getElementById(id);
 const keep = (key, value) => {
@@ -110,7 +110,7 @@ let program = null; // { flow, needs } or null while it is not usable
 let busy = false;
 const boardOf = (id) => boards.find((b) => b.id === id);
 const show = (id, text) => (($(id).textContent = text || ""), ($(id).hidden = !text));
-const ready = () => ($("go").disabled = busy || !program);
+const ready = () => ($("go").disabled = $("any").disabled = busy || !program);
 
 let turn = 0; // the last choice counts, not the last answer
 async function choose(flow, says) {
@@ -210,12 +210,19 @@ $("file").onchange = async () => {
 
 // ── Upload ──
 const log = (t) => (($("log").textContent += t + "\n"), ($("more").hidden = false));
-const step = (t, pct) => {
+// One bar for the whole upload, from left to right and never back: finding the board to
+// 5 %, making the program to 55 % (its real time is not known: ever slower towards the
+// end), writing it from 60 to 100 %.
+let far = 0;
+const step = (t, pct = far) => {
+  far = t ? Math.max(far, pct) : 0;
   $("step").textContent = t;
-  $("bar").hidden = !t;
-  $("bar").className = pct ? "" : "wait";
-  $("bar").firstElementChild.style.width = pct ? pct + "%" : "";
+  $("bar").hidden = !t || !far;
+  $("bar").firstElementChild.style.width = far + "%";
 };
+const making = (seconds) => 5 + 50 * (1 - Math.exp(-seconds / 30));
+// A step that never answers must not leave the visitor waiting for ever.
+const within = (ms, what, p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(Error(what)), ms))]);
 const end = (text, good) => {
   step("");
   show("result", text);
@@ -234,23 +241,35 @@ async function upload(getPort, other) {
   ready();
   let awake, line, port, compiling = false;
   try {
-    step("Choose the board in the phone's list…");
-    port = await getPort(); // first: the phone allows its list only right after the tap
-    awake = await navigator.wakeLock?.request("screen").catch(() => null);
+    // First: the phone allows its list only right after the tap. The list covers the top
+    // of the page, so what to do in it stands at the bottom.
+    port = await getPort(() => {
+      $("pick").hidden = false;
+      $("pick").scrollIntoView({ block: "end" });
+    });
+    $("pick").hidden = true;
+    navigator.wakeLock?.request("screen").then((l) => (busy ? (awake = l) : l.release()), () => {}); // not waited for
     const info = port.getInfo();
     log(`USB ${(info.usbVendorId || 0).toString(16)}:${(info.usbProductId || 0).toString(16)}`);
+    // Opened once now: the phone asks its own question (Allow Microflow to use …?) here,
+    // and a port that does not open is told at once, not after a minute.
+    step("Opening the board… If the phone asks to use it, press OK.", 3);
+    await within(30000, "The board does not open. Unplug it, plug it in again, wait 3 seconds, and press Upload. If the phone asks to use the USB device, press OK.", port.open({ baudRate: 115200 }));
+    await within(5000, "The board's USB port does not close. Unplug the board, plug it in again, and press Upload.", port.close());
+    log("USB port opens");
     const job = crypto.randomUUID();
     const since = Date.now();
     let ahead = 0;
     const tell = () => {
       const s = Math.round((Date.now() - since) / 1000);
-      step(ahead ? `${ahead} before you: yours starts by itself (${s} s)` : `Making the program on the server… ${s} s (about 1 minute)`);
+      step(ahead ? `${ahead} before you: yours starts by itself (${s} s)` : `Step 1 of 2: making the program… ${s} s (about 1 minute)`, making(s));
     };
     tell();
+    let asked = 0;
     line = setInterval(async () => {
       tell();
-      ahead = (await call("compile/line?job=" + job).catch(() => ({}))).ahead || 0;
-    }, 1500);
+      if (++asked % 2) ahead = (await call("compile/line?job=" + job).catch(() => ({}))).ahead || 0;
+    }, 1000);
     compiling = true;
     const r = await call("compile", {
       flow: doc,
@@ -276,23 +295,29 @@ async function upload(getPort, other) {
       tool: TOOL,
       psram: r.resources?.psram,
       onLine: log,
-      onStage: (t) => (step(t), log(t)),
-      onProgress: (p) => p && step(`Writing to the board… ${p} %. Keep the cable in.`, p),
+      onStage: (t) => (step(`Step 2 of 2: ${t}`, 58), log(t)),
+      onProgress: (p) => p && step(`Step 2 of 2: writing to the board, ${p} %. Keep the cable in.`, 60 + p * 0.4),
     });
     navigator.vibrate?.(200);
     end(`✓ Uploaded to the ${done.chip}. The board runs the program now.`, true);
   } catch (e) {
     log(String(e?.message || e));
+    log(`${navigator.userAgent.replace(/^.*?\(|\).*?(?=Chrome)/g, " ").trim()} · WebUSB ${usb ? "yes" : "no"} · Web Serial ${serial ? "yes" : "no"}`);
     const text = String(e?.message || e);
     // The visitor closed the phone's list, or nothing was in it.
     if (!port && e?.name === "NotFoundError")
-      end("No board chosen. Is the list empty? Use a data cable (some cables only charge), and switch OTG on in the phone's settings if it has that.");
+      end(
+        getPort === chooseAny
+          ? "The phone finds nothing on its USB port. Your choice at step 1 is fine: the problem is the cable or the phone. The board has power, but no data comes through. Use a data cable (the one that uploads from your computer) with an OTG adapter, and switch OTG on in the phone's settings if it has that."
+          : "The phone did not find your board on USB. (Your choice at step 1 is fine.) Plug the board in, wait 3 seconds, press Upload, and tap the board in the list. If the list is empty, press the white button below Upload.",
+      );
     else if (/Access denied|claim/i.test(text)) end("The phone keeps the USB port for itself. Unplug the board, plug it in again, and try once more.");
     // The compiler's own words are long: they are under Details.
     else if (compiling && text.length > 300) end("The program could not be made for this board. The compiler's message is under Details.");
     else end(text.replaceAll("in the Device panel", "at step 1"));
     $("other").hidden = !other;
   } finally {
+    $("pick").hidden = true;
     clearInterval(line);
     awake?.release().catch(() => {});
     busy = false;
@@ -300,9 +325,11 @@ async function upload(getPort, other) {
   }
 }
 // Android 17 and newer may give the USB port through Web Serial instead: the second way.
-const bySerial = () => navigator.serial.requestPort();
+const bySerial = (asking) => (asking?.(), navigator.serial.requestPort());
 const usb = !!navigator.usb, serial = !!navigator.serial;
 $("go").onclick = () => (usb ? upload(chooseBoard, serial) : upload(bySerial, false));
+$("any").hidden = !usb;
+$("any").onclick = () => upload(chooseAny, serial);
 $("other").onclick = () => upload(bySerial, false);
 
 (async () => {

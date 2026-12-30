@@ -1,0 +1,11 @@
+{
+  "id": "/remotes/robot-ble",
+  "name": "Microflow · Robot (Bluetooth)",
+  "short_name": "Robot (Bluetooth)",
+  "start_url": "/robot.html?remote=1&way=ble",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f1f6ee",
+  "theme_color": "#193d32",
+  "icons": [{ "src": "/phone/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

@@ -64,5 +64,17 @@ test("each USB chip gets its own commands", async () => {
   assert.deepEqual(cp.asked, [["vendor", 0, 1, 0], ["vendor", 3, 0x800, 0], ["vendor", 0x1e, 0, 0, "00080700"], ["vendor", 7, 0x300, 0], ["vendor", 7, 0x301, 0]]);
   assert.ok(usb.portOf(device(0x1a86, [2, 10])) instanceof usb.CdcPort, "CH343 / CH9102");
   assert.equal(usb.portOf(device(0x1a86, [255])).constructor, usb.WebUSBSerialPort, "CH340");
-  assert.throws(() => usb.portOf(device(0x1234, [255])), /not a board/);
+  assert.throws(() => usb.portOf(device(0x1234, [255])), /USB 1234:0000.*does not know/);
+});
+test("a board allowed before is used at once; two boards, or none, open the list", async () => {
+  const run = async (known) => {
+    const seen = [];
+    const api = { getDevices: async () => known, requestDevice: async (o) => (seen.push(o.filters.length), device(0x10c4, [255])) };
+    const port = await usb.chooseBoard(() => seen.push("asking"), api);
+    return [port.usbDevice, seen];
+  };
+  const one = device(0x10c4, [255]);
+  assert.deepEqual(await run([one, device(0x1234, [255])]), [one, []]);
+  assert.deepEqual((await run([one, device(0x303a, [2, 10])]))[1], ["asking", 3]);
+  assert.deepEqual((await run([]))[1], ["asking", 3]);
 });

@@ -454,6 +454,117 @@ a.button.primary {
   padding: 6px 11px;
   text-decoration: none;
 }
+.mode button[aria-pressed="true"] {
+  background: #dcebe1;
+  font-weight: 600;
+}
+body.run .shape {
+  display: none;
+}
+.mode button {
+  white-space: nowrap;
+}
+/* One line in Design too */
+@media (min-width: 1000px) and (max-width: 1680px) {
+  body.edit #panelPick {
+    max-width: 170px;
+  }
+  body.edit .link-state {
+    max-width: 170px;
+  }
+}
+@media (min-width: 1000px) and (max-width: 1390px) {
+  body.edit .bar {
+    gap: 5px;
+    font-size: 13px;
+  }
+  body.edit .bar :is(button, .help) {
+    padding: 6px 7px;
+  }
+  body.edit .link-state {
+    max-width: 90px;
+  }
+  body.edit #panelPick {
+    max-width: 130px;
+  }
+}
+/* A panel for a phone held upright: drawn as one. */
+body.edit .stage.phone {
+  border-radius: 14px;
+  box-shadow: 0 0 0 9px #17302a, 0 10px 34px #00000040;
+}
+body.run .stage-wrap:has(.stage.phone) {
+  overflow: auto;
+}
+body.run .stage.phone {
+  box-shadow: none;
+}
+@media (max-width: 600px) {
+  body.run .stage-wrap:has(.stage.phone) {
+    padding: 0;
+  }
+}
+/* ◀ ▶ the ready-made designs, under the phone */
+.designs {
+  position: sticky;
+  bottom: -14px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 300px;
+  margin: 20px auto 0;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 30px;
+  background: #fff;
+  box-shadow: 0 6px 20px #0003;
+}
+.designs button {
+  width: 48px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 17px;
+}
+.designs span {
+  text-align: center;
+  line-height: 1.25;
+}
+.designs b,
+.designs small {
+  display: block;
+}
+.designs small {
+  color: var(--muted);
+}
+/* Used on a phone: one line of buttons, the rest is the panel. */
+@media (max-width: 600px) {
+  body.run .bar {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  body.run .bar :is(button, .help) {
+    padding: 6px 8px;
+    white-space: nowrap;
+  }
+  body.run .bar :is(.brand, #newPanel, .sep, #savePanel, #dirty, #ioPins, #pinDiagram, #appPanel, #settings, #morePanel) {
+    display: none;
+  }
+  body.run #panelPick {
+    flex: 1 1 60px;
+  }
+  body.run .link-state {
+    flex: 0 1 70px;
+  }
+  body.run .grow {
+    display: none;
+  }
+}
 body.full .bar {
   display: none;
 }
@@ -1089,4 +1200,215 @@ dialog .choice span {
 }
 .toast.bad {
   background: var(--bad);
+}
+.bar .help { padding: 6px 12px; border: 1px solid #1f6b52; border-radius: 8px; color: #1f6b52; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.bar .help:hover { background: #1f6b52; color: #fff; }
+
+/* ── The widgets on a phone: rounded cards, big enough for a thumb ── */
+.stage.phone {
+  --card-bg: #fff;
+  --card-ink: #16212c;
+  --card-soft: #64727f;
+  --card-line: #0000000f;
+  --card-track: #dfe5ea;
+  --card-shadow: 0 2px 10px #1b2b3a14;
+}
+.stage.phone.night {
+  --card-bg: #ffffff14;
+  --card-ink: #eef3f8;
+  --card-soft: #9fb0c0;
+  --card-line: #ffffff14;
+  --card-track: #ffffff2b;
+  --card-shadow: none;
+}
+.stage.phone .widget {
+  container-type: size;
+  color: var(--card-ink);
+}
+.stage.phone :is(.w-value, .w-lamp, .w-chart),
+.stage.phone .widget:is(.t-switch, .t-slider, .t-setpoint, .t-gauge, .t-bar) {
+  background: var(--card-bg);
+  border: 1px solid var(--card-line);
+  border-radius: 18px;
+  box-shadow: var(--card-shadow);
+  box-sizing: border-box;
+}
+.stage.phone .w-value {
+  padding: 8px 14px;
+  gap: 2px;
+}
+.stage.phone :is(.w-value small, .w-chart small, .w-bar small, .w-label, .w-lamp b, .w-setpoint small, .w-camera small, .w-map small) {
+  color: var(--card-soft);
+}
+.stage.phone .w-value small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.stage.phone .w-value b {
+  font-size: min(calc(60cqh - 14px), 20cqw, 44px);
+  line-height: 1.15;
+}
+.stage.phone .w-value.alarm {
+  background: #c8372d;
+}
+.stage.phone .w-value.alarm * {
+  color: #fff;
+}
+.stage.phone .w-lamp {
+  padding: 0 16px;
+  font-size: 16px;
+}
+.stage.phone .w-lamp b {
+  font-size: 14px;
+}
+.stage.phone .w-chart {
+  padding: 10px 14px;
+}
+.stage.phone .w-chart small b {
+  color: var(--card-ink);
+}
+.stage.phone .w-chart rect {
+  fill: transparent;
+}
+.stage.phone .w-chart line {
+  stroke: var(--card-track);
+}
+.stage.phone .w-chart .c-ax {
+  fill: var(--card-soft);
+}
+.stage.phone :is(.g-val, .t-val, .g-label) {
+  fill: var(--card-ink);
+}
+.stage.phone :is(.g-unit, .g-end) {
+  fill: var(--card-soft);
+}
+.stage.phone .t-gauge .w-svg {
+  padding: 8px;
+  box-sizing: border-box;
+}
+.stage.phone .t-gauge .w-svg > path:first-child {
+  stroke: var(--card-track);
+}
+.stage.phone .t-tank .t-val {
+  fill: #17302a;
+}
+/* A switch: its name at the left, the knob at the right; a high one is a tile. */
+.stage.phone .w-switch {
+  left: auto;
+  right: 14px;
+}
+.stage.phone .w-caption {
+  left: 16px;
+  right: 84px;
+  font-size: 15px;
+}
+.stage.phone .w-caption b {
+  color: var(--card-soft);
+}
+@container (min-height: 100px) {
+  .stage.phone .w-switch {
+    top: 14px;
+    transform: none;
+  }
+  .stage.phone .w-caption {
+    right: 10px;
+    top: auto;
+    bottom: 12px;
+    transform: none;
+  }
+}
+@container (max-width: 130px) {
+  .stage.phone .w-caption {
+    left: 12px;
+    font-size: 14px;
+  }
+}
+.stage.phone .widget.t-slider {
+  padding: 0;
+}
+.stage.phone :is(.t-slider, .t-setpoint) .w-label {
+  left: 16px;
+  top: 10px !important;
+  font-size: 14px;
+}
+.stage.phone .w-slider {
+  left: 16px;
+  right: 16px;
+  bottom: 10px;
+}
+.stage.phone .w-slider input {
+  height: 28px;
+  accent-color: #2878c8;
+}
+.stage.phone .w-setpoint {
+  left: 16px;
+  right: 16px;
+  bottom: 8px;
+}
+.stage.phone .w-setpoint input {
+  color: #16212c;
+}
+.stage.phone .w-bar.h {
+  padding: 0 16px;
+  gap: 10px;
+  font-size: 14px;
+}
+.stage.phone .w-bar.h small {
+  width: 84px;
+  font-size: 14px;
+}
+.stage.phone .w-bar .track {
+  height: 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--card-track);
+}
+.stage.phone .w-bar.v {
+  padding: 10px 0;
+  box-sizing: border-box;
+}
+.stage.phone .w-bar.v .track {
+  height: auto;
+  width: 40%;
+}
+.stage.phone .w-button {
+  border-radius: 18px;
+  font-size: 17px;
+  padding: 4px;
+  box-shadow: 0 4px 12px #0003;
+}
+/* A square button is round. */
+@container (aspect-ratio: 1 / 1) {
+  .stage.phone .w-button {
+    border-radius: 50%;
+    font-size: clamp(14px, calc(120cqw / (var(--n, 8) + 2)), 36px); /* --n: letters of its name */
+  }
+}
+.stage.phone .w-camera .pic {
+  border-radius: 18px;
+}
+.stage.phone .w-camera .snap {
+  min-height: 50px;
+  border-radius: 16px;
+  background: #2878c8;
+  font-size: 16px;
+}
+.stage.phone .w-map .tiles {
+  border-radius: 18px;
+}
+.stage.phone .w-status {
+  background: var(--card-bg);
+  color: var(--card-ink);
+  font-size: 13px;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.stage.phone .w-frame {
+  border-radius: 18px;
+}
+/* Messages stand above ◀ ▶. */
+body.edit:has(.designs:not([hidden])) .toast {
+  bottom: 84px;
 }

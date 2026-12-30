@@ -1,0 +1,607 @@
+{
+  "title": "Phone robot · camera, position, motors",
+  "description": "What the Robot page (/robot.html) uses: an Android phone running Microflow's phone app rides on a robot and passes the orders to its ESP32 over Bluetooth (example #79). Here a drive button gives one short push, because the board stops by itself after half a second; on the Robot page it drives for as long as it is held.",
+  "product": 79,
+  "panel": {
+    "name": "Phone robot",
+    "description": "",
+    "device": "robot",
+    "broker": {
+      "url": "",
+      "username": "",
+      "password": ""
+    },
+    "size": {
+      "w": 1280,
+      "h": 720
+    },
+    "background": {
+      "color": "#eef2ef",
+      "image": "",
+      "fit": "cover"
+    },
+    "widgets": [
+      {
+        "id": "f_cam",
+        "type": "frame",
+        "x": 30,
+        "y": 90,
+        "w": 420,
+        "h": 560,
+        "label": "",
+        "props": {
+          "title": "CAMERA",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "f_pos",
+        "type": "frame",
+        "x": 470,
+        "y": 90,
+        "w": 360,
+        "h": 340,
+        "label": "",
+        "props": {
+          "title": "POSITION",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "f_go",
+        "type": "frame",
+        "x": 850,
+        "y": 90,
+        "w": 400,
+        "h": 340,
+        "label": "",
+        "props": {
+          "title": "DRIVE",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "f_io",
+        "type": "frame",
+        "x": 470,
+        "y": 450,
+        "w": 780,
+        "h": 200,
+        "label": "",
+        "props": {
+          "title": "BOARD",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "title",
+        "type": "text",
+        "x": 30,
+        "y": 22,
+        "w": 760,
+        "h": 50,
+        "label": "",
+        "props": {
+          "text": "Phone robot",
+          "size": 30,
+          "color": "#17302a",
+          "bold": true,
+          "align": "left"
+        }
+      },
+      {
+        "id": "phone",
+        "type": "status",
+        "x": 1010,
+        "y": 28,
+        "w": 240,
+        "h": 44,
+        "label": "Phone",
+        "props": {},
+        "read": {
+          "device": "",
+          "topic": "",
+          "field": ""
+        }
+      },
+      {
+        "id": "cam",
+        "type": "camera",
+        "x": 50,
+        "y": 120,
+        "w": 380,
+        "h": 420,
+        "label": "Phone camera",
+        "props": {
+          "buttonText": "📷 Take a picture"
+        },
+        "read": {
+          "device": "",
+          "topic": "cam",
+          "field": ""
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "payload": "snap"
+        }
+      },
+      {
+        "id": "live",
+        "type": "switch",
+        "x": 50,
+        "y": 560,
+        "w": 180,
+        "h": 64,
+        "label": "Moving pictures",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "state",
+          "field": "live"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "on": "live on",
+          "off": "live off"
+        }
+      },
+      {
+        "id": "torch",
+        "type": "switch",
+        "x": 240,
+        "y": 560,
+        "w": 180,
+        "h": 64,
+        "label": "Torch",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "state",
+          "field": "torch"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "on": "torch on",
+          "off": "torch off"
+        }
+      },
+      {
+        "id": "map",
+        "type": "map",
+        "x": 490,
+        "y": 120,
+        "w": 320,
+        "h": 290,
+        "label": "Where the robot is",
+        "props": {
+          "zoom": 18,
+          "latField": "lat",
+          "lonField": "lon",
+          "accField": "acc",
+          "color": "#d6336c"
+        },
+        "read": {
+          "device": "",
+          "topic": "gps",
+          "field": ""
+        }
+      },
+      {
+        "id": "go_fl",
+        "type": "button",
+        "x": 870,
+        "y": 125,
+        "w": 110,
+        "h": 56,
+        "label": "↖",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "drive fl",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "go_f",
+        "type": "button",
+        "x": 995,
+        "y": 125,
+        "w": 110,
+        "h": 56,
+        "label": "▲",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "drive f",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "go_fr",
+        "type": "button",
+        "x": 1120,
+        "y": 125,
+        "w": 110,
+        "h": 56,
+        "label": "↗",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "drive fr",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "go_l",
+        "type": "button",
+        "x": 870,
+        "y": 195,
+        "w": 110,
+        "h": 56,
+        "label": "◀",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "drive l",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "go_stop",
+        "type": "button",
+        "x": 995,
+        "y": 195,
+        "w": 110,
+        "h": 56,
+        "label": "STOP",
+        "props": {
+          "color": "#b42318"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "drive stop",
+          "release": ""
+        }
+      },
+      {
+        "id": "go_r",
+        "type": "button",
+        "x": 1120,
+        "y": 195,
+        "w": 110,
+        "h": 56,
+        "label": "▶",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "drive r",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "go_bl",
+        "type": "button",
+        "x": 870,
+        "y": 265,
+        "w": 110,
+        "h": 56,
+        "label": "↙",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "drive bl",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "go_b",
+        "type": "button",
+        "x": 995,
+        "y": 265,
+        "w": 110,
+        "h": 56,
+        "label": "▼",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "drive b",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "go_br",
+        "type": "button",
+        "x": 1120,
+        "y": 265,
+        "w": 110,
+        "h": 56,
+        "label": "↘",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "drive br",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "speed",
+        "type": "slider",
+        "x": 870,
+        "y": 340,
+        "w": 360,
+        "h": 70,
+        "label": "Speed",
+        "props": {
+          "min": 10,
+          "max": 100,
+          "step": 5,
+          "unit": "%",
+          "decimals": 0
+        },
+        "read": {
+          "device": "",
+          "topic": "state",
+          "field": "speed"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "payload": "speed {value}"
+        }
+      },
+      {
+        "id": "out1",
+        "type": "switch",
+        "x": 490,
+        "y": 485,
+        "w": 180,
+        "h": 64,
+        "label": "Output 1",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "ble",
+          "field": "out.0"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "on": "ble out 1 on",
+          "off": "ble out 1 off"
+        }
+      },
+      {
+        "id": "out2",
+        "type": "switch",
+        "x": 680,
+        "y": 485,
+        "w": 180,
+        "h": 64,
+        "label": "Output 2",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "ble",
+          "field": "out.1"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "on": "ble out 2 on",
+          "off": "ble out 2 off"
+        }
+      },
+      {
+        "id": "in1",
+        "type": "lamp",
+        "x": 880,
+        "y": 485,
+        "w": 130,
+        "h": 64,
+        "label": "Button 1",
+        "props": {},
+        "read": {
+          "device": "",
+          "topic": "ble",
+          "field": "in.0"
+        }
+      },
+      {
+        "id": "in2",
+        "type": "lamp",
+        "x": 1010,
+        "y": 485,
+        "w": 130,
+        "h": 64,
+        "label": "Button 2",
+        "props": {},
+        "read": {
+          "device": "",
+          "topic": "ble",
+          "field": "in.1"
+        }
+      },
+      {
+        "id": "volts",
+        "type": "value",
+        "x": 1140,
+        "y": 480,
+        "w": 100,
+        "h": 74,
+        "label": "Supply",
+        "props": {
+          "unit": "V",
+          "decimals": 1
+        },
+        "read": {
+          "device": "",
+          "topic": "ble",
+          "field": "volts"
+        }
+      },
+      {
+        "id": "buzz",
+        "type": "button",
+        "x": 490,
+        "y": 570,
+        "w": 180,
+        "h": 56,
+        "label": "Vibrate",
+        "props": {
+          "color": "#5d6a60"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "vibrate 500",
+          "release": ""
+        }
+      },
+      {
+        "id": "hello",
+        "type": "button",
+        "x": 680,
+        "y": 570,
+        "w": 180,
+        "h": 56,
+        "label": "Say hello",
+        "props": {
+          "color": "#5d6a60"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "say Hello",
+          "release": ""
+        }
+      },
+      {
+        "id": "cam_front",
+        "type": "button",
+        "x": 870,
+        "y": 570,
+        "w": 180,
+        "h": 56,
+        "label": "Front camera",
+        "props": {
+          "color": "#5d6a60"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "camera front",
+          "release": ""
+        }
+      },
+      {
+        "id": "cam_back",
+        "type": "button",
+        "x": 1060,
+        "y": 570,
+        "w": 180,
+        "h": 56,
+        "label": "Back camera",
+        "props": {
+          "color": "#5d6a60"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "camera back",
+          "release": ""
+        }
+      },
+      {
+        "id": "door_press",
+        "type": "slider",
+        "x": 490,
+        "y": 658,
+        "w": 380,
+        "h": 50,
+        "label": "Door code (the Garage door page fills it in)",
+        "props": {
+          "min": 0,
+          "max": 1000000000,
+          "step": 1,
+          "decimals": 0
+        },
+        "read": {
+          "device": "",
+          "topic": "none",
+          "field": ""
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "payload": "ble press {value}"
+        }
+      },
+      {
+        "id": "door_cancel",
+        "type": "button",
+        "x": 880,
+        "y": 658,
+        "w": 250,
+        "h": 50,
+        "label": "Door: cancel the warning",
+        "props": {
+          "color": "#b42318"
+        },
+        "write": {
+          "device": "",
+          "topic": "cmd/set",
+          "press": "ble cancel",
+          "release": ""
+        }
+      }
+    ]
+  }
+}

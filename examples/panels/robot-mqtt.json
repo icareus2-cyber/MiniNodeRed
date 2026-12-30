@@ -1,0 +1,356 @@
+{
+  "title": "Robot over MQTT · motors, outputs, buttons",
+  "description": "What the Robot page (/robot.html) uses for the board of example #80, which it reaches over WiFi and MQTT, through the broker on this PC. Here a drive button gives one short push, because the board stops by itself after half a second; on the Robot page it drives for as long as it is held.",
+  "product": 80,
+  "panel": {
+    "name": "Robot over MQTT",
+    "description": "",
+    "device": "robot80",
+    "broker": {
+      "url": "mqtt://127.0.0.1:1883",
+      "username": "",
+      "password": ""
+    },
+    "size": {
+      "w": 1280,
+      "h": 720
+    },
+    "background": {
+      "color": "#eef2ef",
+      "image": "",
+      "fit": "cover"
+    },
+    "widgets": [
+      {
+        "id": "f_go",
+        "type": "frame",
+        "x": 850,
+        "y": 90,
+        "w": 400,
+        "h": 340,
+        "label": "",
+        "props": {
+          "title": "DRIVE",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "f_io",
+        "type": "frame",
+        "x": 470,
+        "y": 450,
+        "w": 780,
+        "h": 200,
+        "label": "",
+        "props": {
+          "title": "BOARD",
+          "color": "#9fb0a6",
+          "fill": "#ffffff",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "title",
+        "type": "text",
+        "x": 30,
+        "y": 22,
+        "w": 760,
+        "h": 50,
+        "label": "",
+        "props": {
+          "text": "Robot over MQTT",
+          "size": 30,
+          "color": "#17302a",
+          "bold": true,
+          "align": "left"
+        }
+      },
+      {
+        "id": "go_fl",
+        "type": "button",
+        "x": 870,
+        "y": 125,
+        "w": 110,
+        "h": 56,
+        "label": "↖",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "robot/cmd",
+          "press": "drive fl",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "go_f",
+        "type": "button",
+        "x": 995,
+        "y": 125,
+        "w": 110,
+        "h": 56,
+        "label": "▲",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "robot/cmd",
+          "press": "drive f",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "go_fr",
+        "type": "button",
+        "x": 1120,
+        "y": 125,
+        "w": 110,
+        "h": 56,
+        "label": "↗",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "robot/cmd",
+          "press": "drive fr",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "go_l",
+        "type": "button",
+        "x": 870,
+        "y": 195,
+        "w": 110,
+        "h": 56,
+        "label": "◀",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "robot/cmd",
+          "press": "drive l",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "go_stop",
+        "type": "button",
+        "x": 995,
+        "y": 195,
+        "w": 110,
+        "h": 56,
+        "label": "STOP",
+        "props": {
+          "color": "#b42318"
+        },
+        "write": {
+          "device": "",
+          "topic": "robot/cmd",
+          "press": "drive stop",
+          "release": ""
+        }
+      },
+      {
+        "id": "go_r",
+        "type": "button",
+        "x": 1120,
+        "y": 195,
+        "w": 110,
+        "h": 56,
+        "label": "▶",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "robot/cmd",
+          "press": "drive r",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "go_bl",
+        "type": "button",
+        "x": 870,
+        "y": 265,
+        "w": 110,
+        "h": 56,
+        "label": "↙",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "robot/cmd",
+          "press": "drive bl",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "go_b",
+        "type": "button",
+        "x": 995,
+        "y": 265,
+        "w": 110,
+        "h": 56,
+        "label": "▼",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "robot/cmd",
+          "press": "drive b",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "go_br",
+        "type": "button",
+        "x": 1120,
+        "y": 265,
+        "w": 110,
+        "h": 56,
+        "label": "↘",
+        "props": {
+          "color": "#225e3c"
+        },
+        "write": {
+          "device": "",
+          "topic": "robot/cmd",
+          "press": "drive br",
+          "release": "drive stop"
+        }
+      },
+      {
+        "id": "speed",
+        "type": "slider",
+        "x": 870,
+        "y": 340,
+        "w": 360,
+        "h": 70,
+        "label": "Speed",
+        "props": {
+          "min": 10,
+          "max": 100,
+          "step": 5,
+          "unit": "%",
+          "decimals": 0
+        },
+        "read": {
+          "device": "",
+          "topic": "robot/state",
+          "field": "set"
+        },
+        "write": {
+          "device": "",
+          "topic": "robot/cmd",
+          "payload": "speed {value}"
+        }
+      },
+      {
+        "id": "out1",
+        "type": "switch",
+        "x": 490,
+        "y": 485,
+        "w": 180,
+        "h": 64,
+        "label": "Output 1",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "robot/state",
+          "field": "out.0"
+        },
+        "write": {
+          "device": "",
+          "topic": "robot/cmd",
+          "on": "out 1 on",
+          "off": "out 1 off"
+        }
+      },
+      {
+        "id": "out2",
+        "type": "switch",
+        "x": 680,
+        "y": 485,
+        "w": 180,
+        "h": 64,
+        "label": "Output 2",
+        "props": {
+          "onColor": "#2f9e5b",
+          "offColor": "#9aa5a0"
+        },
+        "read": {
+          "device": "",
+          "topic": "robot/state",
+          "field": "out.1"
+        },
+        "write": {
+          "device": "",
+          "topic": "robot/cmd",
+          "on": "out 2 on",
+          "off": "out 2 off"
+        }
+      },
+      {
+        "id": "in1",
+        "type": "lamp",
+        "x": 880,
+        "y": 485,
+        "w": 130,
+        "h": 64,
+        "label": "Button 1",
+        "props": {},
+        "read": {
+          "device": "",
+          "topic": "robot/state",
+          "field": "in.0"
+        }
+      },
+      {
+        "id": "in2",
+        "type": "lamp",
+        "x": 1010,
+        "y": 485,
+        "w": 130,
+        "h": 64,
+        "label": "Button 2",
+        "props": {},
+        "read": {
+          "device": "",
+          "topic": "robot/state",
+          "field": "in.1"
+        }
+      },
+      {
+        "id": "volts",
+        "type": "value",
+        "x": 1140,
+        "y": 480,
+        "w": 100,
+        "h": 74,
+        "label": "Supply",
+        "props": {
+          "unit": "V",
+          "decimals": 1
+        },
+        "read": {
+          "device": "",
+          "topic": "robot/state",
+          "field": "volts"
+        }
+      }
+    ]
+  }
+}

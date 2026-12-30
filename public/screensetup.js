@@ -15,8 +15,9 @@ function screenOf(n) {
   if (part) {
     const s = screenShape(part.config || {});
     const letters = s.cw === 1; // a character LCD: places are letters
-    const sizeKey = part.type === "tftdisplay" ? "tftSize" : "textSize";
+    const sizeKey = isSpiDisplay(part) ? "tftSize" : "textSize";
     const options = (key) => Object.entries(catalog["pin-out"].fields.find((f) => f.key === key).options);
+    const paper = part.type === "epaper", red = paper && hasRedInk(part.config);
     const boxes = displayBoxes(part);
     const size = (m) => (s.sizes ? Number(m.config[sizeKey] ?? (s.colors ? 2 : 1)) : 1);
     const pitch = (m) => s.ch * size(m) + s.gap;
@@ -24,13 +25,13 @@ function screenOf(n) {
     return {
       name: part.name, boxes, letters, left: s.wide,
       wide: letters ? s.wide * 6 : s.wide, high: letters ? s.high * 10 : s.high,
-      ink: letters ? "#1d2a0c" : s.colors ? null : "#e8f4ff", paper: letters ? "#9bc23c" : "#000",
+      ink: letters ? "#1d2a0c" : paper ? "#1a1a1a" : s.colors ? null : "#e8f4ff", paper: letters ? "#9bc23c" : paper ? PAPER_CSS : "#000", red,
       rowKey: "line", rows: (m) => Math.max(1, Math.floor((s.high + s.gap) / pitch(m))), rowHigh: (m) => (letters ? 10 : pitch(m)),
       sizeKey: s.sizes ? sizeKey : null, sizes: s.sizes ? options(sizeKey).map(([v, t]) => [v, t.split(" (")[0]]) : [],
-      colors: s.colors ? options("color") : [],
+      colors: s.colors && !paper ? options("color") : [],
       shown: (m, v) => String(m.config.text ?? "{{payload}}").replaceAll("{{payload}}", v),
       draw(m, texts) {
-        const look = { y: top(m), size: size(m), color: m.config.color || "white" };
+        const look = { y: top(m), size: size(m), color: paper ? (m.config.ink === "red" ? "red" : "white") : m.config.color || "white" };
         let out = [];
         const put = (list) => {
           for (const p of list) out = p.clear ? [] : [...out.filter((l) => l.y !== p.y || l.x < p.x), p];
@@ -100,7 +101,7 @@ function screenSetup(id = "") {
   };
   const write = (g, lines) => {
     for (const l of lines) {
-      g.fillStyle = own.ink || LCD_CSS[l.color] || "#fff";
+      g.fillStyle = (own.red && isRedInk(l.color) && RED_INK) || own.ink || LCD_CSS[l.color] || "#fff";
       g.font = `bold ${8 * l.size}px Consolas, monospace`;
       // Each letter in its own cell, as the board draws them.
       [...l.text].forEach((c, k) => g.fillText(c, l.x + k * 6 * l.size, l.y));

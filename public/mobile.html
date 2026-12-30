@@ -6,13 +6,14 @@
     <meta name="theme-color" content="#193d32" />
     <title>Upload from a phone · Microflow</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=51" />
-    <link rel="stylesheet" href="/mobile.css" />
+    <link rel="stylesheet" href="/mobile.css?v=53.5" />
   </head>
   <body>
     <header>
       <a href="/"><img src="/favicon.svg?v=51" alt="" /><b>Microflow</b></a>
       <a id="login" href="/login.html?next=%2Fmobile.html" hidden>Log in</a><span id="who"></span>
     </header>
+    <script src="/topbar.js?v=53.38"></script>
     <main>
       <h1>Upload from your phone</h1>
       <p id="cannot" class="bad" role="alert" hidden></p>
@@ -35,16 +36,24 @@
       <section>
         <h2><i>3</i> Upload</h2>
         <p>Connect the board to the phone: a USB-C to USB-C data cable, or an OTG adapter.</p>
+        <div id="pick" hidden>
+          <b>In the window that opened:</b>
+          <ol>
+            <li>Tap the <b>name of your board</b> (often CP2104, CP2102 or USB Serial)</li>
+            <li>Then tap <b>Connect</b>, at the right</li>
+          </ol>
+        </div>
         <button id="go" type="button">Upload ▸</button>
+        <button id="any" type="button" class="plain">Another board, or not found? Show every USB device</button>
         <div id="bar" hidden><span></span></div>
         <p id="step" role="status"></p>
         <p id="result" role="alert" hidden></p>
         <button id="other" type="button" class="plain" hidden>Try the other USB way</button>
         <details id="more" hidden><summary>Details</summary><pre id="log"></pre></details>
       </section>
-      <p class="small"><a href="/?guest" id="full">Open the full program</a> (made for a computer screen)</p>
+      <p class="small"><a href="/?guest" id="full">Open the full program</a> (made for a computer screen)<br />Page 53.5</p>
     </main>
     <script src="/webflash.js"></script>
-    <script type="module" src="/mobile.js"></script>
+    <script type="module" src="/mobile.js?v=53.5"></script>
   </body>
 </html>

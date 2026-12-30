@@ -128,13 +128,14 @@ function ioColour(v) {
 // ── "With Simulate", the box beside ↥ Upload ──
 // Ticked: the uploaded program leaves all pins to the PC (lib/iomodefw.js), so 🧪 Test board
 // can work them, on any board and without a jumper. Not ticked: the finished program, with
-// its real pins. In 🧪 Test board it starts ticked; in the editor as it was last.
+// its real pins. In 🧪 Test board it starts ticked (not for a program a phone works over
+// Bluetooth, or the Robot page over MQTT: those are tried with their real pins); in the editor as it was last.
 let simulateBuild = null; // null: not chosen on this page yet
 function simulateOn() {
   if ($("buildProfile").value === "release") return false;
   if (simulateBuild !== null) return simulateBuild;
   try {
-    return PANE ? true : localStorage.getItem("mf.withSimulate") === "1";
+    return PANE ? !(typeof blePhoneWired === "function" && blePhoneWired()) && !["ttgo-robot-mqtt", "ttgo-garage-door", "ttgo-robot-direct"].includes(flow.example) : localStorage.getItem("mf.withSimulate") === "1";
   } catch {
     return !!PANE;
   }
@@ -244,8 +245,8 @@ const ioIsMqtt = (n, dir) => n?.type === "mqtt-" + dir && (n.config.protocol || 
 // Does what comes in here reach a display that has colours (the screen on the board, a
 // colour display on SPI), straight or through other boxes? Not through C/C++: that writes
 // a text of its own.
-const ioToColours = (flow, id, ownColours = true) => ioReaches(flow, id, (n) => (n?.type === "display" && ownColours) || n?.type === "tft-write" || n?.config?.kind === "tftdisplay");
-const ioToScreen = (flow, id) => ioReaches(flow, id, (n) => n?.type === "display" || n?.type === "tft-write" || ["tftdisplay", "i2cdisplay"].includes(n?.config?.kind) || n?.config?.device === "i2cdisplay");
+const ioToColours = (flow, id, ownColours = true) => ioReaches(flow, id, (n) => (n?.type === "display" && ownColours) || n?.type === "tft-write" || ["tftdisplay", "epaper"].includes(n?.config?.kind));
+const ioToScreen = (flow, id) => ioReaches(flow, id, (n) => n?.type === "display" || n?.type === "tft-write" || ["tftdisplay", "epaper", "i2cdisplay"].includes(n?.config?.kind) || n?.config?.device === "i2cdisplay");
 // What is typed for a display: a line of C/C++ ( LCD1 = "Hi"; ) is taken as its text, and
 // the field shows it so.
 function ioTyped(id, text) {

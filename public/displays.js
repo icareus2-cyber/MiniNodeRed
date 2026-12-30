@@ -10,14 +10,22 @@ const DISPLAY_KINDS = [
   ["Colour LCD 1.8″ · 128×160", "tftdisplay", { panel: "st7735_128x160" }, "tftdisplay"],
   ["Colour LCD 2.0″ · 240×320", "tftdisplay", { panel: "st7789_240x320" }, "tftdisplay"],
   ["Colour LCD 2.4″ / 2.8″ · 240×320 (ILI9341)", "tftdisplay", { panel: "ili9341_240x320" }, "tftdisplay"],
+  ["E-paper 2.9″ · red (WeAct)", "epaper", { panel: "weact29r_128x296" }, "epaperred"],
+  ["E-paper 2.9″ · black / white (WeAct)", "epaper", { panel: "weact29_128x296" }, "epaper"],
+  ["E-paper 2.13″ · red (WeAct)", "epaper", { panel: "weact213r_122x250" }, "epaperred"],
+  ["E-paper 2.13″ · black / white (WeAct)", "epaper", { panel: "weact213_122x250" }, "epaper"],
 ];
-const isDisplayPart = (p) => p?.type === "i2cdisplay" || p?.type === "tftdisplay";
+// Displays on SPI: colour ones and e-paper.
+const isSpiDisplay = (p) => p?.type === "tftdisplay" || p?.type === "epaper";
+const isDisplayPart = (p) => p?.type === "i2cdisplay" || isSpiDisplay(p);
+// An e-paper panel with red (by its name in lib/epaperfw.js).
+const hasRedInk = (config) => /^\w+r_\d+x\d+$/.test(config?.panel || "");
 // The picture of a part: a display's follows its kind.
 const partLook = (p) =>
-  p.type !== "i2cdisplay" ? p.type : String(p.config?.screen).startsWith("lcd") ? "lcd" : p.config?.screen === "oled32" ? "oled32" : p.type;
+  p.type === "epaper" ? (hasRedInk(p.config) ? "epaperred" : "epaper") : p.type !== "i2cdisplay" ? p.type : String(p.config?.screen).startsWith("lcd") ? "lcd" : p.config?.screen === "oled32" ? "oled32" : p.type;
 // [lines, characters per line] of a display with this text size.
 function displayGridOf(type, config, size) {
-  if (type === "tftdisplay") {
+  if (isSpiDisplay({ type })) {
     const m = /_(\d+)x(\d+)$/.exec(config.panel || "") || [0, 240, 240];
     const [w, h] = Number(config.rotation) % 2 ? [+m[2], +m[1]] : [+m[1], +m[2]];
     return [Math.floor(h / (8 * size + 2)), Math.floor(w / (6 * size))];
@@ -31,7 +39,7 @@ function shortName(label, part) {
   const known = { temperature: "Temp", humidity: "Hum", voltage: "Volt", level: "", value: "", "received text": "", "on / off": "" }[label];
   return known || String(part || label).slice(0, 8).trim();
 }
-if (typeof module !== "undefined") module.exports = { DISPLAY_KINDS, isDisplayPart, partLook, displayGridOf, shortName };
+if (typeof module !== "undefined") module.exports = { DISPLAY_KINDS, isDisplayPart, partLook, isSpiDisplay, hasRedInk, displayGridOf, shortName };
 
 // Their buttons in PARTS (peripherals.js buildPartPalette()).
 function displayPalette() {
@@ -53,7 +61,7 @@ function displayPalette() {
 }
 // The boxes that write to a display, top line first.
 const displayBoxes = (p) => pinNodeUsers(p, null, "out").sort((a, b) => (a.config.line || 0) - (b.config.line || 0));
-const boxText = (n) => Number(n.config[pinNodeSignal(n)?.part?.type === "tftdisplay" ? "tftSize" : "textSize"]) || 1;
+const boxText = (n) => Number(n.config[isSpiDisplay(pinNodeSignal(n)?.part) ? "tftSize" : "textSize"]) || 1;
 // In a display's Properties: a tick for each value; each has a line of its own.
 function displayLines(p, again) {
   const area = el("div", "extras sources");
@@ -62,6 +70,7 @@ function displayLines(p, again) {
   const first = boxes[0];
   if (!first) return area;
   area.append(screenSetupButton(first), ...boxes.map(lineWays)); // screensetup.js
+  if (p.type === "epaper") area.append(el("p", "muted", hasRedInk(p.config) ? "The screen changes about a second after the last new text, and flashes for 15 to 27 s while it does." : "The screen changes about a second after the last new text, and flashes for about 4 s while it does."));
   const [rows, cols] = displayGridOf(p.type, p.config, boxText(first));
   const choices = packChoices(first);
   if (!choices.length) area.append(el("p", "muted", "Add a button, a sensor … on the board: it appears here to tick."));
@@ -149,7 +158,7 @@ function displayLines(p, again) {
     for (const [v, t] of Object.entries(f.options)) select.append(new Option(t, v));
     select.value = String(first.config[key] ?? f.default);
     select.onchange = () => {
-      const size = key === "color" ? 0 : Number(select.value);
+      const size = key === "color" || key === "ink" ? 0 : Number(select.value);
       const [fit] = size ? displayGridOf(p.type, p.config, size) : [Infinity];
       const last = Math.max(...boxes.map((b) => Number(b.config.line) || 0)) + 1;
       if (last > fit) {
@@ -164,6 +173,7 @@ function displayLines(p, again) {
     area.append(label);
   };
   if (p.type === "tftdisplay") set("tftSize", "Text size"), set("color", "Text colour");
+  else if (p.type === "epaper") set("tftSize", "Text size"), hasRedInk(p.config) && set("ink", "Ink");
   else if (String(p.config.screen).startsWith("oled")) set("textSize", "Text size");
   return area;
 }

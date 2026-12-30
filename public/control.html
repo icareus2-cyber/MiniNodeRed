@@ -17,6 +17,10 @@
         <button id="modeEdit" role="tab" aria-selected="true" title="Design the panel: add, move and set up widgets">✎ Design</button
         ><button id="modeRun" role="tab" aria-selected="false" title="Use the panel: live values, switches and buttons work">▶ Run</button>
       </div>
+      <div class="mode shape" role="group" aria-label="Screen the panel is for">
+        <button id="shapeWide" type="button" aria-pressed="false" title="The panel is for a computer screen (lying rectangle)">🖥 Computer</button
+        ><button id="shapePhone" type="button" aria-pressed="false" title="The panel is for a phone held upright (standing rectangle)">📱 Phone</button>
+      </div>
       <button id="savePanel" class="primary" title="Save the panel (Ctrl+S)">Save</button>
       <span id="dirty" class="dirty" hidden>unsaved</span>
       <span class="grow"></span>
@@ -27,12 +31,19 @@
       <button id="settings" title="Panel settings: name, Device ID, broker, size, background">⚙ Panel settings</button>
       <button id="fullscreen" title="Full screen (Esc to leave)">⛶</button>
       <button id="morePanel" title="More: duplicate, export, import, delete">⋯</button>
+      <a class="help" data-help href="/help.html#panels" target="_blank" rel="noopener" title="How the control panels work, with pictures">? Help</a>
     </header>
+    <script src="/topbar.js?v=53.38"></script>
     <main>
       <aside id="palette" class="palette" aria-label="Widgets"></aside>
       <section id="stageWrap" class="stage-wrap">
         <div id="stage" class="stage"></div>
         <div id="empty" class="empty" hidden></div>
+        <div id="designs" class="designs" role="group" aria-label="Ready-made designs for a phone" hidden>
+          <button id="designPrev" type="button" title="The design before this one" aria-label="The design before this one">◀</button>
+          <span id="designName" role="status"></span>
+          <button id="designNext" type="button" title="The next design" aria-label="The next design">▶</button>
+        </div>
       </section>
       <aside class="inspector" aria-label="Properties">
         <div id="ioTabs" class="io-tabs"></div>
@@ -43,6 +54,7 @@
     <dialog id="dialog"><form method="dialog" id="dialogForm"></form></dialog>
     <input id="fileInput" type="file" hidden />
     <script src="/api.js"></script>
+    <script src="/help/float.js?v=53.36"></script>
     <script src="/control/widgets.js"></script>
     <script src="/control/machine.js"></script>
     <script src="/control/app.js"></script>

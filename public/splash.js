@@ -7,7 +7,7 @@
   // Once per tab, and never on the way to a project (◀ Back to editing, ✎ Edit, a link):
   // then the editor is wanted at once.
   const asked = [...new URLSearchParams(location.search).keys()];
-  let seen = asked.includes("flow");
+  let seen = asked.includes("flow") || asked.includes("do"); // (do: a tool from ☰ of another page)
   try {
     seen ||= sessionStorage.getItem("mf.intro") === "1";
     // On the website, a saved address of the program (/?guest, /?app) opened in a new tab

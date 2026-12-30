@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Robot · Microflow</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=51" />
+    <link rel="stylesheet" href="/robot.css?v=53.38" />
+  </head>
+  <body>
+    <header>
+      <b id="pageName">Robot</b>
+      <nav aria-label="Screens"><a id="toRobot" href="/robot.html">Robot</a> <a id="toGarage" href="/robot.html?page=garage">Garage door</a> <a id="toDirect" href="/robot.html?page=direct">Direct</a> <a id="toPhones" href="/robot.html?page=phones">Phones</a> <a id="toMore" href="/robot.html?page=more">More screens</a></nav>
+      <span id="sPhone" class="state">Phone</span>
+      <span id="sBoard" class="state">ESP32</span>
+      <span id="sBattery" class="state" hidden></span>
+      <span id="sDelay" class="state" hidden title="From your key to the board's answer"></span>
+      <span class="grow"></span>
+      <button id="connect" type="button">Connect the phone on the robot</button>
+      <button id="useOnPhone" type="button">📱 Use on a phone</button>
+      <a id="help" data-help href="/help.html" target="_blank" rel="noopener" title="How each part of this page works, with pictures">? Help</a>
+    </header>
+    <script src="/topbar.js?v=53.38"></script>
+    <p id="wrong" role="alert" hidden></p>
+    <main>
+      <!-- Every phone of the account that has a panel of this page: what it sees, whether it is there. -->
+      <section id="phones" hidden>
+        <div id="cards"></div>
+        <form id="addForm">
+          <label for="addName">Add a phone</label>
+          <input id="addName" maxlength="24" placeholder="its name, such as Door" autocomplete="off" />
+          <label class="check"><input id="addBle" type="checkbox" /> It connects to an ESP32 by Bluetooth</label>
+          <button type="submit">＋ Add</button>
+        </form>
+        <p class="notPhones help">To add or remove a phone: <a href="/robot.html?page=phones">Phones page</a></p>
+      </section>
+      <!-- The three steps until the phone and the board are there. -->
+      <section id="setup" hidden>
+        <h2>Connect <span id="forPhone">the phone</span></h2>
+        <ol>
+          <li id="step1" class="needsBoard">
+            <b>Program the board</b>
+            <p class="byMqtt">TTGO T-Display: example #80, “Robot · WiFi and MQTT, TTGO”. Before Upload, enter your WiFi (2.4 GHz) and choose “This PC” as the broker. Its screen then says Robot MQTT, and Linked once it hears this page.</p>
+            <p class="byMqtt" id="brokerSays"></p>
+            <button class="byMqtt" id="startBroker" type="button" hidden>▶ Start the broker on this PC</button>
+            <p class="byBle">TTGO T-Display: example #79, “Robot · phone and TTGO”; for a door, a relay or lamps #85, “Garage door · phone and TTGO”. Upload it from here, or with the phone at <span class="host"></span>/mobile.html. Its screen then says MF robot, or Garage door.</p>
+          </li>
+          <li id="step2">
+            <b>Open this on the Android phone, then tap its one button</b>
+            <p class="byMqtt">Only for the camera and the position: the board does not need it.</p>
+            <p>Scan the square with the phone's camera (Chrome), and log in with the same account.</p>
+            <div id="qr"></div>
+            <a id="phoneLink" target="_blank" rel="noopener"></a>
+          </li>
+          <li id="step3" class="byBle needsBoard">
+            <b>In the list that opens, choose MF robot (#85: MF door), then Pair</b>
+            <p>Later, only that one button again. Keep the phone's screen on and this app in front.</p>
+          </li>
+        </ol>
+        <label class="check"><input id="setBle" type="checkbox" autocomplete="off" /> This phone connects to an ESP32 by Bluetooth <small>(one ESP32 takes one phone at a time)</small></label>
+        <button id="close" type="button">Close</button>
+        <button id="remove" type="button" hidden>Remove this phone</button>
+      </section>
+      <!-- The garage door (public/garage.js). -->
+      <section id="garage" hidden>
+        <h2>Garage door <small>example <span id="gNumber">#81</span></small></h2>
+        <div id="gWay" role="group" aria-label="How the board is reached">
+          <button id="gWayMqtt" type="button">WiFi · MQTT <small>#81</small></button>
+          <button id="gWayBle" type="button">Bluetooth, by the phone <small>#85</small></button>
+        </div>
+        <div class="door">
+          <div class="see">
+            <img id="gPic" alt="What the phone in the garage sees" hidden />
+            <p id="gNoPic">No picture yet</p>
+            <label><span id="gFrom">Picture from</span> <select id="gCam"></select></label>
+          </div>
+          <div class="act">
+            <p id="gState" class="off">Not connected</p>
+            <p id="gSince"></p>
+            <button id="gPress" type="button" disabled>Open the door</button>
+            <button id="gCancel" type="button" hidden>Cancel: do not move the door</button>
+            <p id="gSay" role="status" hidden></p>
+            <p id="gTest" class="bad" hidden>The board still has the key of the example, which everyone can read. Change KEY in its program before a real door is connected.</p>
+            <p id="gLocked" class="bad" hidden>Five wrong keys: the board refuses every order for a minute.</p>
+            <button id="gBroker" type="button" hidden>▶ Start the broker on this PC</button>
+            <label>Key of the door <input id="gKey" type="password" autocomplete="off" placeholder="KEY in the example" /></label>
+          </div>
+          <div class="log"><h3>What happened <button id="gClear" type="button">Clear</button></h3><ol id="gLog" tabindex="0"></ol></div>
+        </div>
+      </section>
+      <!-- The phone and the board on the same WiFi, nothing in between (public/remote.js). -->
+      <section id="direct">
+        <h2>Direct: phone to board, on your own WiFi <small>example #83</small></h2>
+        <p class="help">The board gives the phone its buttons itself. No server, no broker, no internet, no login. It works only on the same WiFi as the board, and also while this PC is off.</p>
+        <ol>
+          <li><b>Program the board</b><p>TTGO T-Display: example #83, “Robot · direct over your WiFi”. Enter your WiFi (2.4 GHz) before Upload.</p></li>
+          <li><b>Type the address on its screen</b><p>Such as 192.168.1.50, on the top line.</p>
+            <form id="directForm"><label for="directAt">Address of the board</label><input id="directAt" inputmode="decimal" autocomplete="off" placeholder="192.168.1.50" /> <button type="submit">Show the QR code</button> <button id="directOpen" type="button">Open here</button></form>
+            <p id="directSay" class="bad" role="status" hidden></p></li>
+          <li><b>Scan the square with the phone</b><p>Its WiFi on, on the same network. Android and iPhone.</p></li>
+        </ol>
+        <p class="help">Whoever is on your WiFi can use it. In the router, give the board a fixed address (DHCP reservation): the square then stays good. Boards with their own web page (#17, #28, #55, #82) work the same way.</p>
+      </section>
+      <!-- The control panels of the account and the ready-made ones (public/remote.js). -->
+      <section id="more">
+        <h2>More screens</h2>
+        <p class="help">Control panels: yours first, then the ready-made ones. Draw and change them on the <a href="/controlpanel">Control panels page</a>.</p>
+        <div id="moreList">Loading…</div>
+      </section>
+      <section id="view">
+        <img id="pic" alt="What the phone's camera sees" hidden />
+        <p id="noPic">No picture yet</p>
+        <div class="bar">
+          <button id="snap" type="button">📷 Take a picture</button>
+          <button id="live" type="button" aria-pressed="false" title="About 5 small pictures a second. On mobile data: up to about 300 MB an hour">Moving pictures</button>
+          <button id="torch" type="button" aria-pressed="false">Torch</button>
+          <button id="front" type="button" aria-pressed="false">Front camera</button>
+          <button id="buzz" type="button">Vibrate</button>
+          <button id="hello" type="button">Say hello</button>
+          <span id="picTime"></span>
+        </div>
+      </section>
+      <section id="driving" class="needsBoard">
+        <h2>Drive</h2>
+        <div id="way" role="group" aria-label="How the board is reached">
+          <button id="wayBle" type="button">Bluetooth, by the phone <small>#79</small></button>
+          <button id="wayMqtt" type="button">WiFi · MQTT <small>#80</small></button>
+        </div>
+        <div id="pad">
+          <button data-go="fl" aria-label="Forward left">↖</button><button data-go="f" aria-label="Forward">▲</button><button data-go="fr" aria-label="Forward right">↗</button>
+          <button data-go="l" aria-label="Left">◀</button><button data-go="stop" class="stop">STOP</button><button data-go="r" aria-label="Right">▶</button>
+          <button data-go="bl" aria-label="Back left">↙</button><button data-go="b" aria-label="Back">▼</button><button data-go="br" aria-label="Back right">↘</button>
+        </div>
+        <label class="keep"><input id="keep" type="checkbox" autocomplete="off" /> Keep going <small>one press drives until the next press or STOP</small></label>
+        <label>Speed <output id="pct">50 %</output><input id="speed" type="range" min="10" max="100" step="5" value="50" /></label>
+        <p class="help">Hold a button, or the arrow keys. Let go and it stops. Space: stop.</p>
+        <p id="tell" role="status" hidden></p>
+        <p id="doing" class="doing">–</p>
+      </section>
+      <section id="board" class="needsBoard">
+        <h2>Outputs and inputs</h2>
+        <div class="io">
+          <button id="out1" type="button" aria-pressed="false"><span>Output 1 <small>GPIO 13</small></span><b>–</b></button>
+          <button id="out2" type="button" aria-pressed="false"><span>Output 2 <small>GPIO 17</small></span><b>–</b></button>
+          <span id="in1" class="in"><span>Button 1 <small>GPIO 0</small></span><b>–</b></span>
+          <span id="in2" class="in"><span>Button 2 <small>GPIO 35</small></span><b>–</b></span>
+          <span id="volts" class="in"><span>Supply <small>GPIO 34</small></span><b>–</b></span>
+          <span id="stops" class="in" title="The board had no order for half a second while it was driving, and stopped by itself">Stopped by itself<b>–</b></span>
+        </div>
+        <h3>Motor pins</h3>
+        <div class="io" id="motors">
+          <span class="in"><span>Left forward <small>GPIO 25</small></span><b>–</b></span>
+          <span class="in"><span>Right forward <small>GPIO 27</small></span><b>–</b></span>
+          <span class="in"><span>Left back <small>GPIO 26</small></span><b>–</b></span>
+          <span class="in"><span>Right back <small>GPIO 33</small></span><b>–</b></span>
+        </div>
+      </section>
+      <section id="past" class="needsBoard">
+        <h2>What the board did <button id="clearPast" type="button">Clear</button></h2>
+        <ol id="pastList" tabindex="0" aria-label="What the board did, newest first"><li class="none">Nothing yet. Each change the board reports comes here, newest first: scroll to look back.</li></ol>
+      </section>
+      <section id="map"></section>
+    </main>
+    <!-- The QR code that opens this screen on a phone, as a remote control. -->
+    <dialog id="remoteBox" aria-labelledby="rTitle">
+      <h2 id="rTitle"><span id="rName">Robot</span> on a phone</h2>
+      <p id="rHow"></p>
+      <p id="rLocal" class="bad" hidden>This address works on this PC only. Open this page at your web address (https://…), then scan the square there.</p>
+      <div id="rCode"></div>
+      <a id="rLink" target="_blank" rel="noopener"></a>
+      <p id="rNote"></p>
+      <p class="help">To keep it: the phone's browser menu → Add to Home screen.</p>
+      <button id="rClose" type="button">Close</button>
+    </dialog>
+    <script src="/api.js"></script>
+    <script src="/vendor/qrcode.js"></script>
+    <script src="/control/widgets.js"></script>
+    <script src="/remote.js?v=53.36"></script>
+    <script src="/help/float.js?v=53.36"></script>
+    <script src="/garage.js?v=53.32"></script>
+    <script src="/robot.js?v=53.32"></script>
+  </body>
+</html>

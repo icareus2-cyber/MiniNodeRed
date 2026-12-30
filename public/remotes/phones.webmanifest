@@ -1,0 +1,11 @@
+{
+  "id": "/remotes/phones",
+  "name": "Microflow · Phones",
+  "short_name": "Phones",
+  "start_url": "/robot.html?page=phones&remote=1",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f1f6ee",
+  "theme_color": "#193d32",
+  "icons": [{ "src": "/phone/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

@@ -109,7 +109,7 @@ test("catalog and board checks: camera boards only, one camera, on / off trigger
   );
   assert.match(
     analyze(flowOf(), "esp32").errors.join(),
-    /works on the Freenove ESP32-S3 WROOM CAM and the Waveshare ESP32-S3-ETH/,
+    /works on the Freenove ESP32-S3 WROOM CAM, the Waveshare ESP32-S3-ETH/,
   );
   assert.deepEqual(analyze(flowOf(), "freenove-s3cam").errors, []);
   const two = flowOf();

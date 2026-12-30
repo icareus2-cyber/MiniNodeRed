@@ -244,7 +244,7 @@ test("API: the phone app's page, event stream, values and pictures", async () =>
   try {
     const page = await fetch(base + "/phone/");
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /<script src="\/phone\/phone\.js">/);
+    assert.match(await page.text(), /<script src="\/phone\/phone\.js(\?v=[\d.]+)?">/);
     const redirect = await fetch(base + "/phone?start", { redirect: "manual" });
     assert.equal(redirect.status, 301);
     assert.equal(redirect.headers.get("location"), "/phone/?start");

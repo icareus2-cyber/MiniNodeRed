@@ -2,6 +2,8 @@
 // In place of the dark bar that stood at the left: its tools by name, in a menu at the top left.
 // (Saved flows are under Open, your account at the top right.)
 if (typeof document !== "undefined" && document.getElementById("menuButton")) {
+  // The other pages find this window by its name (topbar.js) and come back to it.
+  if (window === window.top) window.name = "microflow-editor";
   const open = $("menuButton"),
     menu = $("moreMenu");
   const show = (on) => {

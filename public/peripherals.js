@@ -417,7 +417,7 @@ function addPart(type, want = null, quiet = false) {
     }
     // I2C parts join the board's bus; the others take a free pin that suits them
     // (the one wanted first).
-    const same = d.shared === "tft" && chipParts().find((q) => q.type === type); // displays share SCK and MOSI
+    const same = d.shared === "tft" && chipParts().find(isSpiDisplay); // displays share SCK and MOSI
     // (the usual I2C pins, unless a part that is not on the bus has one of them)
     const bus = d.shared === "i2c" && board?.i2c && !chipParts().some((q) => partPins(q).some((x) => x.shared !== "i2c" && (x.pin === board.i2c.sda || x.pin === board.i2c.scl)));
     let pin = same ? same.pins[d.key] : bus && board.i2c[d.key] !== undefined ? board.i2c[d.key] : null;
@@ -775,6 +775,7 @@ function pinNodeHardware(n) {
         start: h.start,
       });
     case "tftdisplay":
+    case "epaper":
       return as("tft-write", { ...x.part.pins, ...h });
     case "stepper":
     case "i2cdisplay":
@@ -996,7 +997,7 @@ function buildPartPalette() {
   for (const group of Object.keys(groups)) {
     box.append(periEl("div", "group-label", group));
     for (const [type, d] of Object.entries(partTypes)) {
-      if (d.group !== group || type === "i2cdisplay" || type === "tftdisplay") continue;
+      if (d.group !== group || isDisplayPart({ type })) continue;
       const b = periEl("button", "palette-node");
       b.style.cssText = `--color:${d.color};--tint:${d.color}1f`;
       b.title = d.help;
@@ -1059,7 +1060,7 @@ const nodeIsPart = (n) => USB_PARTS.includes(n.type) || isCamera(n) || isPhoneNo
 const nodePartPins = (n) =>
   isCamera(n) ? cameraPins() : n.type === "pwa" ? phonePins(WIFI_ROW) : n.type === "ble-phone" ? phonePins(BLE_ROW) : partNode(n) ? nodePins(n) : usbPins();
 // Width of a part's card: small things small.
-const WIDE_PARTS = ["stepper", "uart", "sdcard", "i2cdisplay", "tftdisplay", "mpu6050"];
+const WIDE_PARTS = ["stepper", "uart", "sdcard", "i2cdisplay", "tftdisplay", "epaper", "mpu6050"];
 function renderPeripherals() {
   if (!peri.stage || !Object.keys(catalog).length) return; // types not loaded yet
   layoutDesign(); // the first program node, or the last one deleted

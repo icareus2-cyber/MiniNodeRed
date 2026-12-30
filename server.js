@@ -1145,7 +1145,13 @@ app.get("/api/camera/file/:name", (req, res) => {
 });
 app.post(
   "/api/runtime/start",
-  route((req) => runtime.start(req.body)),
+  // The answer holds what the displays show: a moment later, when the setup() of the C/C++
+  // boxes has written on them (else the page keeps the "..." from before).
+  route(async (req) => {
+    const started = runtime.start(req.body);
+    await new Promise((done) => setTimeout(done, 40));
+    return { ...started, ...runtime.status(req.body?.chip) };
+  }),
 );
 app.post(
   "/api/runtime/restart",

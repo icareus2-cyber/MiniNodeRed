@@ -33,3 +33,19 @@ test("many boxes stay on the canvas and apart", () => {
   apart(lay([["only", "in"]], []));
   assert.equal(lay([], []).size, 0);
 });
+test("columns stand right after the widest box before them, rows close together", () => {
+  const nodes = [["a", "in"], ["b", "in"], ["code", ""], ["o1", "out"], ["o2", "out"], ["o3", "out"]].map(([id, dir], k) => ({ id, dir, x: 0, y: k }));
+  const wide = { a: 180, b: 200, code: 140, o1: 240 };
+  const at = tidyLayout(nodes, [["a", "code"], ["b", "code"], ["code", "o1"], ["code", "o2"], ["code", "o3"]].map(([from, to]) => ({ from, to })), { dir: (n) => n.dir, rank: (n) => n.y, size: (n) => ({ w: wide[n.id] || 140, h: 72 }), near: () => false });
+  assert.deepEqual([at.get("a").x, at.get("code").x, at.get("o1").x], [40, 40 + 200 + 52, 40 + 200 + 52 + 140 + 52]);
+  assert.equal(at.get("b").y - at.get("a").y, 72 + 14);
+  assert.equal(at.get("o3").y - at.get("o2").y, 72 + 14);
+  assert.ok(Math.abs(at.get("code").y - at.get("o2").y) <= 72, "the outputs of one box stand around it");
+});
+test("⤢ See all: as small as needed, never larger than usual", () => {
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../public/app.js"), "utf8");
+  const zoomToFit = new Function(`${/function zoomToFit\([\s\S]*?\r?\n\}/.exec(src)[0]}; return zoomToFit;`)();
+  assert.equal(zoomToFit([{ x: 40, y: 40, w: 140, h: 72 }], { w: 800, h: 700 }), 1);
+  assert.equal(zoomToFit([{ x: 1000, y: 40, w: 176, h: 72 }], { w: 600, h: 700 }), 0.5);
+  assert.equal(zoomToFit([{ x: 1000, y: 40, w: 176, h: 72 }], { w: 600, h: 700 }, 0.6), 0.6);
+});

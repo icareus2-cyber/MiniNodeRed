@@ -568,8 +568,12 @@ async function checkServerCode() {
   let text = "";
   try {
     const v = await api("version");
-    if (v.stale) text = v.restart;
+    if (v.stale)
+      text =
+        "Microflow was updated: restart it before you upload or compile. On its PC: stop-mininodered.bat, then start-mininodered.bat, then press F5 here.";
   } catch (e) {
+    // No answer (it is just restarting): the banner stays as it was.
+    if (!e.status && document.getElementById("restartBanner")) return false;
     if (e.status === 404 || /endpoint is missing|HTML page/.test(e.message))
       text =
         "This page is newer than the running server (npm start), which still runs old code and would build old firmware. Restart it: in its window press Ctrl+C, then run npm start again, and reload this page.";
@@ -965,8 +969,8 @@ function render() {
       node.onpointermove = (ev) => {
         if (Math.hypot(ev.clientX - sx, ev.clientY - sy) >= 4) dragged = true;
         for (const [m, x, y] of start) {
-          m.x = Math.max(30, Math.min(1200, x + ev.clientX - sx));
-          m.y = Math.max(20, Math.min(750, y + ev.clientY - sy));
+          m.x = Math.max(30, Math.min(1200, x + (ev.clientX - sx) / zoom));
+          m.y = Math.max(20, Math.min(750, y + (ev.clientY - sy) / zoom));
           const box = $("node-" + m.id);
           box.style.left = m.x + "px";
           box.style.top = m.y + "px";
@@ -982,6 +986,7 @@ function render() {
     };
     $("nodes").append(e);
   }
+  fitBoxes();
   updatePinLeds();
   wires();
   // The pop-up editor closes when its node is gone (deleted, undone, other flow)
@@ -1587,6 +1592,29 @@ setInterval(() => {
   for (const n of flow.nodes)
     if (n.type === "test-scope" && onTab(n)) drawScope(n);
 }, 200);
+// A box whose title does not fit on one line grows to the right rather than down, as far
+// as the box beside it leaves room (34 px for the dots and the ＋), at most 260 px.
+const BOX_WIDEST = 260;
+const boxWants = new Map(); // node id → the width its title asks for (⇅ Tidy both sides)
+function boxWidth(n, others, width, wanted) {
+  const beside = others.filter((m) => m !== n && m.x > n.x && m.y < n.y + 90 && m.y + 90 > n.y).map((m) => m.x - n.x - 34);
+  return Math.round(Math.max(width, Math.min(wanted, BOX_WIDEST, ...beside)));
+}
+function fitBoxes() {
+  const mine = flow.nodes.filter(onTab);
+  const boxes = mine.map((n) => [n, $("node-" + n.id)]).filter(([, e]) => e && !e.matches(".scope, .screen, .status-node"));
+  $("nodes").classList.add("measuring"); // titles on one line, to see how long they are
+  const sizes = boxes.map(([n, e]) => {
+    const top = e.querySelector(".node-top");
+    return [n, e, e.offsetWidth, e.offsetWidth + Math.max(0, top.scrollWidth - top.clientWidth) + 2];
+  });
+  $("nodes").classList.remove("measuring");
+  for (const [n, e, width, wanted] of sizes) {
+    boxWants.set(n.id, wanted - 2 > width ? Math.min(BOX_WIDEST, wanted) : width);
+    const w = wanted - 2 > width ? boxWidth(n, mine, width, wanted) : width;
+    if (w > width) e.style.width = w + "px";
+  }
+}
 function wires() {
   const svg = $("wires");
   svg.replaceChildren();
@@ -1594,7 +1622,7 @@ function wires() {
     const a = flow.nodes.find((n) => n.id === e.from),
       b = flow.nodes.find((n) => n.id === e.to);
     if (!a || !b || !onTab(a) || !onTab(b)) continue;
-    const width = window.innerWidth <= 1150 ? 130 : 140;
+    const width = $("node-" + a.id)?.offsetWidth || NODE_BOX.w;
     const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
     // Several outputs (Counter): the wire starts at its output's dot.
     const multi = catalog[a.type]?.outputs?.length > 1;
@@ -1602,9 +1630,11 @@ function wires() {
       y = a.y + (multi ? portTop(e.port || 0) + 5 : 25),
       tx = b.x,
       ty = b.y + 25;
+    // Boxes close together: a gentler bend.
+    const bend = tx > x ? Math.max(24, Math.min(70, (tx - x) / 2)) : 70;
     p.setAttribute(
       "d",
-      `M${x},${y} C${x + 70},${y} ${tx - 70},${ty} ${tx},${ty}`,
+      `M${x},${y} C${x + bend},${y} ${tx - bend},${ty} ${tx},${ty}`,
     );
     p.setAttribute("fill", "none");
     const active = !!selectedLink && sameLink(selectedLink, e);
@@ -1676,16 +1706,38 @@ function wires() {
     svg.append(p, hit);
   }
 }
-// The part of the flow canvas on screen, in node coordinates (the canvas scrolls,
-// unzoomed, so these are its scroll position and size).
+// ── Zoom: ⤢ See all, − and ＋ above the flow ──
+// Only the boxes and wires are drawn smaller; their places (n.x, n.y) stay as they are.
+let zoom = 1;
+function setZoom(z) {
+  zoom = Math.max(0.4, Math.min(1.5, Math.round(z * 100) / 100));
+  $("nodes").style.zoom = $("wires").style.zoom = zoom;
+  $("zoomNow").textContent = Math.round(zoom * 100) + " %";
+}
+// The zoom at which these areas fit in the view, never larger than usual.
+function zoomToFit(areas, view, least = 0.4) {
+  const right = Math.max(0, ...areas.map((a) => a.x + a.w)) + 24;
+  const bottom = Math.max(0, ...areas.map((a) => a.y + a.h)) + 16;
+  return Math.max(least, Math.min(1, Math.floor(Math.min(view.w / right, view.h / bottom) * 100) / 100));
+}
+function seeAll(least) {
+  const c = $("canvas");
+  setZoom(zoomToFit(flow.nodes.filter(onTab).map(nodeArea), { w: c.clientWidth, h: c.clientHeight }, least));
+  c.scrollLeft = c.scrollTop = 0;
+}
+$("zoomAll").onclick = () => seeAll();
+$("zoomOut").onclick = () => setZoom(zoom - 0.1);
+$("zoomIn").onclick = () => setZoom(zoom + 0.1);
+$("zoomNow").onclick = () => setZoom(1);
+// The part of the flow canvas on screen, in node coordinates.
 const NODE_BOX = { w: 140, h: 75 };
 function canvasView() {
   const c = $("canvas");
   return {
-    left: c?.scrollLeft || 0,
-    top: c?.scrollTop || 0,
-    width: c?.clientWidth || 1400,
-    height: c?.clientHeight || 850,
+    left: (c?.scrollLeft || 0) / zoom,
+    top: (c?.scrollTop || 0) / zoom,
+    width: (c?.clientWidth || 1400) / zoom,
+    height: (c?.clientHeight || 850) / zoom,
   };
 }
 // Scrolls the canvas so the nodes are in view (their top-left corner first when
@@ -1698,8 +1750,8 @@ function showNodesInView(list) {
   const y0 = Math.min(...list.map((n) => n.y)) - 20;
   const x1 = Math.max(...list.map((n) => n.x)) + NODE_BOX.w + 20;
   const y1 = Math.max(...list.map((n) => n.y)) + NODE_BOX.h + 20;
-  if (x0 < v.left || x1 > v.left + v.width) c.scrollLeft = Math.max(0, x1 - x0 > v.width ? x0 : x1 - v.width);
-  if (y0 < v.top || y1 > v.top + v.height) c.scrollTop = Math.max(0, y1 - y0 > v.height ? y0 : y1 - v.height);
+  if (x0 < v.left || x1 > v.left + v.width) c.scrollLeft = zoom * Math.max(0, x1 - x0 > v.width ? x0 : x1 - v.width);
+  if (y0 < v.top || y1 > v.top + v.height) c.scrollTop = zoom * Math.max(0, y1 - y0 > v.height ? y0 : y1 - v.height);
 }
 // The place a node takes on the canvas: its box as drawn (an Oscilloscope or Screen is
 // much taller than others), or the usual size when it is not drawn.
@@ -3438,7 +3490,7 @@ const codeWords = (name) => [
 function codeScreen(m) {
   if (m.type === "display") return { run: (t) => [`${m.name} = String("{clear}{yellow}") + ${t};`] };
   const part = m.type === "pin-out" ? pinNodeSignal(m)?.part : null;
-  if (part?.type === "tftdisplay") {
+  if (isSpiDisplay(part)) {
     const s = `mfTft${part.pins.dc}`;
     return {
       usage: [
@@ -3560,7 +3612,7 @@ function codeDevice(m) {
     const [v, what] = CODE_SERVO[signal] || CODE_SERVO.angle;
     return { cls: "Servo", sample: v, usage: [say(v, what)] };
   }
-  if (kind === "i2cdisplay" || kind === "tftdisplay") {
+  if (kind === "i2cdisplay" || isSpiDisplay({ type: kind })) {
     const screen = codeScreen(m);
     return {
       cls: "Screen",
@@ -4912,8 +4964,8 @@ document.addEventListener("keydown", (event) => {
       return;
     const area = canvas.getBoundingClientRect();
     const point = (ev) => ({
-      x: ev.clientX - area.left + canvas.scrollLeft,
-      y: ev.clientY - area.top + canvas.scrollTop,
+      x: (ev.clientX - area.left + canvas.scrollLeft) / zoom,
+      y: (ev.clientY - area.top + canvas.scrollTop) / zoom,
     });
     const from = point(event);
     const adding = event.ctrlKey || event.shiftKey || event.metaKey;
@@ -4927,10 +4979,10 @@ document.addEventListener("keydown", (event) => {
       if (!moved) canvas.append(band);
       moved = true;
       Object.assign(band.style, {
-        left: Math.min(from.x, to.x) + "px",
-        top: Math.min(from.y, to.y) + "px",
-        width: Math.abs(to.x - from.x) + "px",
-        height: Math.abs(to.y - from.y) + "px",
+        left: Math.min(from.x, to.x) * zoom + "px",
+        top: Math.min(from.y, to.y) * zoom + "px",
+        width: Math.abs(to.x - from.x) * zoom + "px",
+        height: Math.abs(to.y - from.y) * zoom + "px",
       });
     };
     const up = (ev) => {
@@ -4969,8 +5021,8 @@ document.addEventListener("keydown", (event) => {
     document.querySelector(".ai-menu")?.remove();
     const area = canvas.getBoundingClientRect();
     const at = {
-      x: event.clientX - area.left + canvas.scrollLeft,
-      y: event.clientY - area.top + canvas.scrollTop,
+      x: (event.clientX - area.left + canvas.scrollLeft) / zoom,
+      y: (event.clientY - area.top + canvas.scrollTop) / zoom,
     };
     const box = event.target.closest(".flow-node");
     const n = box && flow.nodes.find((m) => "node-" + m.id === box.id);
@@ -6020,6 +6072,11 @@ async function init() {
   });
   emulateFollowsMode(); // settings saved before they were linked may disagree
   checkServerCode();
+  // Microflow may be updated while this page is open: the red bar then comes by itself.
+  if (!PANE) {
+    setInterval(() => document.hidden || checkServerCode(), 30000);
+    window.addEventListener("focus", () => checkServerCode());
+  }
   $("deviceId").addEventListener("change", webUrlsChanged);
   refreshDeviceIps();
   await restoreWifi();
@@ -6052,6 +6109,13 @@ async function init() {
   if (status.running && status.mode === "host")
     showSimPins(status.pins, status.lcd);
   updateTestsButton();
+  // ☰ on another page (topbar.js): /?app&do=<a tool of the menu>.
+  const tool = params.get("do");
+  if (["devices", "deployments", "brokerBoard", "remoteInstaller", "settings"].includes(tool)) {
+    params.delete("do"); // a reload does not open it again
+    history.replaceState(null, "", location.pathname + (String(params) ? "?" + params : "") + location.hash);
+    $(tool).click();
+  }
   // Board Doctor's "Install a broker on a chip" opens the broker board window.
   if (params.has("brokerBoard")) {
     params.delete("brokerBoard"); // a reload does not open it again

@@ -32,9 +32,9 @@ function check(source, where) {
   // Nothing in setup() or loop() switches it on.
   assert.equal(source.match(/mfEmuLive = true/g).length, 2, `${where}: only the sim and emu commands`);
   // Every pin read of the flow goes through the wrappers (left: the wrappers, the
-  // terminal's own "gpio read" / "adc" / "i2c scan", the look for I2C parts at start-up, the USB test log, and the Serial I/O
+  // terminal's own "gpio read" / "adc" / "i2c scan", the look for I2C parts at start-up, the USB test log, an e-paper display's BUSY wire, and the Serial I/O
   // jumper, which no node can use).
-  const raw = source.split("\n").filter((l) => /(?<![\w])(digitalRead|analogRead)\(/.test(l) && !/^\s*return pin < |return String\("(GPIO|ADC) "\)|\[pins\]|MF_I2C_PINS\[i\]|\((sda|scl)\) == LOW\) return "[12]";| low = digitalRead\(19\) == LOW;/.test(l) && !/^\s*\/\//.test(l));
+  const raw = source.split("\n").filter((l) => /(?<![\w])(digitalRead|analogRead)\(/.test(l) && !/^\s*return pin < |return String\("(GPIO|ADC) "\)|\[pins\]|MF_I2C_PINS\[i\]|\((sda|scl)\) == LOW\) return "[12]";| low = digitalRead\(19\) == LOW;|digitalRead\(busy\) == (LOW|HIGH)/.test(l) && !/^\s*\/\//.test(l));
   assert.deepEqual(raw, [], `${where}: reads a pin past the simulation`);
   const ids = /MF_TRACE_IDS\[\] = \{ (.*) \};/.exec(source)[1].split(", ").map((x) => JSON.parse(x));
   return ids.filter((id, i) => id && !source.includes(`mfTrace(${i}, `));

@@ -148,6 +148,9 @@ const LCD_CSS = {
   magenta: "#ff00ff",
   blue: "#3b5bff",
 };
+// E-paper: ink on paper; what a colour display shows in a red tint is red there, all else black.
+const PAPER_CSS = "#f3f1e8", RED_INK = "#c21a24";
+const isRedInk = (color) => ["red", "orange", "magenta"].includes(color);
 // The screens the simulation draws: [width, height, title].
 const SIM_SCREENS = {
   tft: [240, 135, "LCD 240×135"],
@@ -168,7 +171,7 @@ function simScreenKind() {
   const b = boards.find((x) => x.id === $("board").value)?.display;
   if (b) return b.height === 64 ? "oled" : "tft";
   const p = i2cScreens()[0];
-  if (p?.type === "tftdisplay") return tftKind(p);
+  if (isSpiDisplay(p)) return tftKind(p);
   const s = p?.config?.screen || "oled64";
   return s === "oled32" ? "oled32" : s.startsWith("lcd") ? s : "oled";
 }
@@ -177,12 +180,13 @@ function simScreenKind() {
 function tftKind(p) {
   const m = /_(\d+)x(\d+)$/.exec(p.config.panel) || [0, 240, 240];
   const [w, h] = Number(p.config.rotation) % 2 ? [+m[2], +m[1]] : [+m[1], +m[2]];
-  const kind = `tft${w}x${h}`;
-  SIM_SCREENS[kind] ||= [w, h, `Colour LCD ${w}×${h}`];
+  const paper = p.type === "epaper";
+  const kind = `tft${w}x${h}${paper ? (hasRedInk(p.config) ? "-red" : "-ink") : ""}`;
+  SIM_SCREENS[kind] ||= [w, h, `${paper ? "E-paper" : "Colour LCD"} ${w}×${h}`];
   return kind;
 }
 const i2cTarget = (p) => {
-  if (p.type === "tftdisplay") return `tft${p.pins.dc}`;
+  if (isSpiDisplay(p)) return `tft${p.pins.dc}`;
   const c = p.config || {};
   const addr = c.addr && c.addr !== "auto" ? c.addr : String(c.screen || "oled64").startsWith("oled") ? "0x3C" : "0x27";
   return `${p.pins.sda},${p.pins.scl},${addr}`;
@@ -198,7 +202,7 @@ function simScreenList() {
   const list = own ? [{ kind: simScreenKind(), target: ownTarget, main: true }] : [];
   for (const [target, p] of seen) {
     if (target === ownTarget) continue;
-    if (p.type === "tftdisplay") {
+    if (isSpiDisplay(p)) {
       list.push({ kind: tftKind(p), target, main: !list.length, title: `${SIM_SCREENS[tftKind(p)][2]} · ${p.name}` });
       continue;
     }
@@ -248,12 +252,13 @@ function drawSmallScreen(canvas, kind) {
   const g = canvas.getContext("2d");
   if (kind.startsWith("tft")) {
     // A colour display part (lib/tftfw.js): 6×8 px letters × size, each line in its colour.
-    g.fillStyle = "#000";
+    const red = kind.endsWith("-red"), paper = red || kind.endsWith("-ink");
+    g.fillStyle = paper ? PAPER_CSS : "#000";
     g.fillRect(0, 0, canvas.width, canvas.height);
     g.textBaseline = "top";
     for (const l of linesFor(canvas)) {
       g.font = `bold ${8 * l.size}px Consolas, monospace`;
-      g.fillStyle = LCD_CSS[l.color] || l.color || "#fff";
+      g.fillStyle = paper ? (red && isRedInk(l.color) ? RED_INK : "#1a1a1a") : LCD_CSS[l.color] || l.color || "#fff";
       g.fillText(String(l.text), l.x || 0, l.y);
     }
     return;
@@ -903,6 +908,8 @@ async function openDevices() {
 $("devices").onclick = attempt(openDevices);
 // Control panels open in their own tab (/controlpanel, public/control.html), next to the editor.
 $("controlPanels").onclick = () => window.open("/controlpanel", "microflow-control");
+// The Robot page: a phone and an ESP32 driven from here (public/robot.html).
+$("robotPage").onclick = () => window.open("/robot.html", "microflow-robot");
 // Board Doctor: the board test program (/diagnostic, public/diagnostic.html), in its own tab.
 $("boardDoctor").onclick = () => window.open("/diagnostic", "microflow-doctor");
 $("modal").addEventListener("close", () => (devicesOpen = false));

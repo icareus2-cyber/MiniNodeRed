@@ -61,7 +61,7 @@ function dragWire(event, n, side, k) {
   // Where it starts, on the canvas (which may scroll meanwhile).
   const at = (x, y) => {
     const r = $("wires").getBoundingClientRect();
-    return [x - r.left, y - r.top];
+    return [(x - r.left) / zoom, (y - r.top) / zoom];
   };
   const [sx, sy] = at(dot.left + dot.width / 2, dot.top + dot.height / 2);
   let line = null,

@@ -1,0 +1,48 @@
+// The control panel's screen: a computer or a phone held upright (public/control/control.js).
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const at = (f) => path.join(__dirname, "..", f);
+const js = fs.readFileSync(at("public/control/control.js"), "utf8");
+const W = require("../public/control/widgets.js");
+const cut = (from, to) => js.slice(js.indexOf(from), js.indexOf(to, js.indexOf(from)));
+const { SCREENS, stack } = new Function("SNAP", cut("const SCREENS", "const blank") + cut("function stack", "// ── Panel settings") + "return { SCREENS, stack };")(10);
+
+test("the kinds stack() narrows exist", () => {
+  const kinds = JSON.parse(js.match(/<= 260 && (\[[^\]]+\])/)[1]);
+  for (const k of kinds) assert.ok(W.TYPES[k], k);
+});
+test("every ready-made panel fits a phone: nothing outside, nothing on top of another", () => {
+  assert.ok(SCREENS.phone.h > SCREENS.phone.w);
+  for (const f of fs.readdirSync(at("examples/panels"))) {
+    const p = JSON.parse(fs.readFileSync(at("examples/panels/" + f), "utf8")).panel;
+    const kept = p.widgets.filter((w) => !["frame", "pipe"].includes(w.type)).length;
+    stack(p);
+    assert.equal(p.widgets.length, kept, f);
+    for (const a of p.widgets) {
+      assert.ok(a.x >= 0 && a.x + a.w <= p.size.w && a.y + a.h <= p.size.h, `${f} ${a.id}`);
+      for (const b of p.widgets) if (a !== b) assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${f}: ${a.id} on ${b.id}`);
+    }
+  }
+});
+test("the ready-made designs: ten, kept by the server as they are, nothing outside or overlapping", () => {
+  const { DESIGNS, widgetsOf } = require("../public/control/phonedesigns.js");
+  const { checkPanel } = require("../lib/controlpanel.js");
+  assert.equal(DESIGNS.length, 10);
+  assert.equal(new Set(DESIGNS.map((d) => d.id)).size, 10);
+  for (const d of DESIGNS) {
+    const widgets = widgetsOf(d);
+    if (checkPanel) {
+      const out = checkPanel({ name: d.name, size: SCREENS.phone, background: { color: d.color }, widgets });
+      assert.equal(out.background.color, d.color);
+      assert.deepEqual(out.widgets.map((w) => [w.id, w.label, w.read?.topic, w.write?.topic]), widgets.map((w) => [w.id, w.label, w.read?.topic, w.write?.topic]));
+    }
+    for (const w of widgets) {
+      assert.ok(W.TYPES[w.type], w.type);
+      for (const k of Object.keys(w.props)) assert.ok(W.TYPES[w.type].props.some((x) => x.key === k), `${w.id} ${k}`);
+      assert.ok(w.x >= 0 && w.y >= 0 && w.x + w.w <= 400 && w.y + w.h <= 720, w.id);
+      for (const b of widgets) if (b !== w) assert.ok(w.x + w.w <= b.x || b.x + b.w <= w.x || w.y + w.h <= b.y || b.y + b.h <= w.y, `${w.id} on ${b.id}`);
+    }
+  }
+});

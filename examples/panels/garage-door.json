@@ -1,0 +1,152 @@
+{
+  "title": "Garage door · state",
+  "description": "What the Robot page (/robot.html, ＋ Garage door) uses for the board of example #81. Here you see its state; the door itself is moved from the Robot page only, because every order needs a code made from your key.",
+  "product": 81,
+  "panel": {
+    "name": "Garage door",
+    "description": "",
+    "device": "garage81",
+    "broker": {
+      "url": "mqtt://127.0.0.1:1883",
+      "username": "",
+      "password": ""
+    },
+    "size": {
+      "w": 960,
+      "h": 420
+    },
+    "background": {
+      "color": "#eef2ef",
+      "image": "",
+      "fit": "cover"
+    },
+    "widgets": [
+      {
+        "id": "title",
+        "type": "text",
+        "x": 30,
+        "y": 22,
+        "w": 760,
+        "h": 50,
+        "label": "",
+        "props": {
+          "text": "Garage door",
+          "size": 30,
+          "color": "#17302a",
+          "bold": true,
+          "align": "left"
+        }
+      },
+      {
+        "id": "closed",
+        "type": "lamp",
+        "x": 40,
+        "y": 110,
+        "w": 200,
+        "h": 80,
+        "label": "Closed",
+        "props": {},
+        "read": {
+          "device": "",
+          "topic": "door/state",
+          "field": "closed"
+        }
+      },
+      {
+        "id": "since",
+        "type": "value",
+        "x": 260,
+        "y": 110,
+        "w": 200,
+        "h": 80,
+        "label": "For",
+        "props": {
+          "unit": "s",
+          "decimals": 0
+        },
+        "read": {
+          "device": "",
+          "topic": "door/state",
+          "field": "since"
+        }
+      },
+      {
+        "id": "presses",
+        "type": "value",
+        "x": 480,
+        "y": 110,
+        "w": 200,
+        "h": 80,
+        "label": "Moved",
+        "props": {
+          "decimals": 0
+        },
+        "read": {
+          "device": "",
+          "topic": "door/state",
+          "field": "presses"
+        }
+      },
+      {
+        "id": "refused",
+        "type": "value",
+        "x": 700,
+        "y": 110,
+        "w": 200,
+        "h": 80,
+        "label": "Refused",
+        "props": {
+          "decimals": 0
+        },
+        "read": {
+          "device": "",
+          "topic": "door/state",
+          "field": "refused"
+        }
+      },
+      {
+        "id": "cancel",
+        "type": "button",
+        "x": 40,
+        "y": 220,
+        "w": 200,
+        "h": 60,
+        "label": "Cancel the warning",
+        "props": {
+          "color": "#b42318"
+        },
+        "write": {
+          "device": "",
+          "topic": "door/cmd",
+          "press": "cancel",
+          "release": ""
+        }
+      },
+      {
+        "id": "press",
+        "type": "slider",
+        "x": 40,
+        "y": 310,
+        "w": 640,
+        "h": 70,
+        "label": "Code (the Robot page fills it in)",
+        "props": {
+          "min": 0,
+          "max": 1000000000,
+          "step": 1,
+          "decimals": 0
+        },
+        "read": {
+          "device": "",
+          "topic": "door/state",
+          "field": "none"
+        },
+        "write": {
+          "device": "",
+          "topic": "door/cmd",
+          "payload": "press {value}"
+        }
+      }
+    ]
+  }
+}

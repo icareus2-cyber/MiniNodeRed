@@ -7,7 +7,7 @@
     <title>Microflow · Phone device</title>
     <link rel="manifest" href="/phone/manifest.webmanifest" />
     <link rel="icon" href="/phone/icon.svg" type="image/svg+xml" />
-    <link rel="stylesheet" href="/phone/phone.css" />
+    <link rel="stylesheet" href="/phone/phone.css?v=53.19" />
   </head>
   <body>
     <header>
@@ -18,6 +18,8 @@
       <!-- Before the start: which panel's broker, this phone's ID, what to send. -->
       <section id="setup" class="card">
         <h2>Set up</h2>
+        <p id="robotHelp" class="help" hidden></p>
+        <details id="more" open><summary>Settings</summary>
         <p class="help">
           This phone becomes a device for a Microflow control panel: it sends its camera pictures and GPS position, and
           does what the panel tells it, including switching a Bluetooth device (an ESP32 with a BLE phone node). Keep
@@ -33,6 +35,7 @@
           <label>Camera<select id="facing"><option value="environment">Back</option><option value="user">Front (selfie)</option></select></label>
           <label class="check"><input id="gps" type="checkbox" /> Send the GPS position</label>
         </div>
+        </details>
         <button id="start" class="primary big">▶ Start</button>
         <p id="setupMsg" class="help"></p>
       </section>
@@ -46,7 +49,7 @@
           <img id="last" alt="" hidden />
           <div class="camBar"><span id="picInfo">No picture sent yet</span><button id="snap">📷 Send a picture</button></div>
         </div>
-        <div class="card">
+        <div class="card need" id="bleCard">
           <h3>Bluetooth device</h3>
           <p id="bleInfo" class="help">Not connected. Connect once each time the app starts (Android Chrome).</p>
           <div class="buttons"><button id="bleConnect" class="primary">ᛒ Connect…</button><button id="bleOff" hidden>Disconnect</button></div>
@@ -63,7 +66,8 @@
             Commands (on microflow/&lt;phone ID&gt;/cmd/set): <code>snap</code>, <code>every 10</code> / <code>every off</code>,
             <code>gps</code>, <code>torch on</code> / <code>off</code>, <code>vibrate 300</code>, <code>say hello</code>,
             <code>ble out 1 on</code> (any text after ble goes to the Bluetooth device), <code>camera front</code> /
-            <code>back</code>, <code>status</code>.
+            <code>back</code>, <code>live on</code> / <code>off</code> (moving pictures), <code>speed 50</code> and
+            <code>drive f</code> (a robot, example #79), <code>status</code>.
           </p>
         </div>
         <button id="stop" class="danger big">■ Stop</button>
@@ -71,6 +75,6 @@
     </main>
     <canvas id="canvas" hidden></canvas>
     <script src="/api.js"></script>
-    <script src="/phone/phone.js"></script>
+    <script src="/phone/phone.js?v=53.32"></script>
   </body>
 </html>

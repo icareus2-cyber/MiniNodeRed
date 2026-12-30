@@ -1375,12 +1375,18 @@ function phoneOwnWork(doc, outputs) {
 // Device ID and the broker, so until then it is not uploaded. Flows where a phone is
 // optional (the relay cards) are not held back.
 // → [] when the flow may be uploaded, else what is missing.
+// A BLE phone node wired into a program of its own, such as #79: Microflow's phone app
+// (/phone/) talks to it over Bluetooth. Nothing to set up, no WiFi and no MQTT. (The product
+// #69 has its own set-up.)
+const blePhoneWired = () =>
+  !flow.product && (chipFlow().nodes || []).some((n) => n.type === "ble-phone" && flow.edges.some((e) => e.from === n.id));
 function pwaMissing() {
   const nodes = chipFlow().nodes || [];
   const panel = nodes.some((n) => n.type === "pwa" || String(n.config?.vars || "").includes(PHONE_MARK));
   const local = nodes.some((n) => String(n.config?.html || "").includes(PHONE_PAGE_MARK));
   const ble = nodes.some((n) => n.type === "ble-phone");
   if (!flow.phone && !panel && !local && !ble) return [];
+  if (!flow.phone && !panel && !local && blePhoneWired()) return [];
   const missing = [];
   // The button's own program (cloud: the C/C++ node it marks; local: its web page).
   const made = local || nodes.some((n) => String(n.config?.vars || "").includes(PHONE_MARK));

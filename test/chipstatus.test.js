@@ -107,3 +107,11 @@ test("node reports from PC input emulation builds are parsed and hidden", () => 
     { n: "tpl", v: '{"t":2} C:\\' },
   ]);
 });
+test("a Release build's answer to mf? is said once, in plain words", () => {
+  const p = new ChipStatusParser();
+  const line = "» error: unknown command 'mf?' (try help)\r\n";
+  assert.match(p.feed(line), /^ℹ This board runs a Release build/);
+  assert.equal(p.feed(line.slice(0, 12)) + p.feed(line.slice(12) + line), "");
+  assert.equal(p.feed("» error: unknown command 'abc' (try help)\n"), "» error: unknown command 'abc' (try help)\n");
+  assert.equal(p.feed("» hello\n"), "» hello\n");
+});

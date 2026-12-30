@@ -98,9 +98,21 @@ export function portOf(device) {
   const cdc = (device.configurations || []).some((c) => c.interfaces.some((i) => i.alternates[0].interfaceClass === 10));
   if (cdc) return new CdcPort(device);
   if (device.vendorId === WCH) return new WebUSBSerialPort(device);
-  throw Error(`This USB device (${device.productName || "no name"}) is not a board this page knows.`);
+  const hex = (n) => n.toString(16).padStart(4, "0");
+  throw Error(`The phone sees “${device.productName || "no name"}” (USB ${hex(device.vendorId)}:${hex(device.productId || 0)}), but this page does not know that USB chip yet.`);
 }
-// The phone's own list of USB devices: only right after a tap.
-export async function chooseBoard(usb = navigator.usb) {
+// The board plugged in, when it is the only one and the visitor allowed it before: at
+// once. Else Chrome's own list, which it shows only right after a tap; asking() is called
+// before it opens.
+export async function chooseBoard(asking, usb = navigator.usb) {
+  const known = (await usb.getDevices?.().catch(() => [])) || [];
+  const mine = known.filter((d) => FILTERS.some((f) => f.vendorId === d.vendorId));
+  if (mine.length === 1) return portOf(mine[0]);
+  asking?.();
   return portOf(await usb.requestDevice({ filters: FILTERS }));
+}
+// Every USB device the phone sees: is the board missing, or only not known here?
+export async function chooseAny(asking, usb = navigator.usb) {
+  asking?.();
+  return portOf(await usb.requestDevice({ filters: [] }));
 }

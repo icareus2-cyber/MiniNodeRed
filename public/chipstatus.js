@@ -36,10 +36,15 @@ const describeWifi = (code, family = "esp8266") =>
 const describeMqtt = (state) => CHIP_MQTT[state] || `state ${state}`;
 // Splits serial text into status reports and console text. Complete MF: lines are
 // removed from the console; a partial line that could still become one is held back.
+// A Release build (every program uploaded from a phone is one) does not know "mf?", which
+// is asked every 2 s: said once, in plain words, instead of its error again and again.
+const CHIP_RELEASE = "» error: unknown command 'mf?' (try help)";
+const CHIP_RELEASE_SAYS = "ℹ This board runs a Release build, for example one uploaded from a phone. It works, but it does not tell this screen what it does. ↥ Upload a Debug build from here to see that.\n";
 class ChipStatusParser {
   constructor(onStatus = () => {}) {
     this.onStatus = onStatus;
     this.buffer = "";
+    this.release = false; // CHIP_RELEASE_SAYS was shown
     this.samples = []; // [time, bytes, unreadable] for garbage detection
   }
   feed(text, now = Date.now()) {
@@ -63,12 +68,18 @@ class ChipStatusParser {
         try {
           status = JSON.parse(match[1]);
         } catch {}
-      if (status) {
+      if (line.trim() === CHIP_RELEASE) {
+        if (!this.release) shown += CHIP_RELEASE_SAYS;
+        this.release = true;
+      } else if (status) {
+        this.release = false;
         this.onStatus(status, now);
         const before = line.slice(0, match.index);
         if (before.trim()) shown += before + "\n";
       } else shown += line;
     }
+    const start = this.buffer.trim();
+    if (start && CHIP_RELEASE.startsWith(start)) return shown; // the rest may still come
     if (
       !/^\r?(M(F(:(\{.*)?)?)?)?$/.test(this.buffer) ||
       this.buffer.length > 512

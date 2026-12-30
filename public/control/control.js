@@ -2,7 +2,7 @@
 // them live. Widgets (widgets.js) draw themselves; this file places them, edits them,
 // saves panels (/api/control-panels) and follows the board values the server streams
 // (/api/control-panels/<id>/live). Using a widget posts /send: the server publishes.
-/* global Widgets, Machine, makeApp, api */
+/* global Widgets, Machine, makeApp, api, PhoneDesigns */
 const $ = (id) => document.getElementById(id);
 const W = Widgets;
 const SNAP = 10;
@@ -20,6 +20,7 @@ const state = {
   pending: new Map(), // widget id → { until, from }
   source: null,
   scale: 1,
+  design: { at: 0, own: null }, // ◀ ▶: 0 your own, 1… the ready-made ones
 };
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -60,6 +61,12 @@ function undo(back = true) {
   if (!from.length) return;
   to.push(JSON.stringify(state.panel));
   state.panel = JSON.parse(from.pop());
+  if (isPhone(state.panel)) {
+    // Back over a turn of ◀ ▶: which design is it now?
+    const look = JSON.stringify(state.panel.widgets);
+    state.design.at = 1 + PhoneDesigns.DESIGNS.findIndex((d) => JSON.stringify(PhoneDesigns.widgetsOf(d)) === look);
+    if (state.design.at) state.design.shown = JSON.stringify(lookOf(state.panel));
+  }
   if (!state.panel.widgets.some((w) => w.id === state.selected)) state.selected = null;
   render();
 }
@@ -89,6 +96,7 @@ function show(panel, { keepSaved = false } = {}) {
   state.selected = null;
   state.undo = [];
   state.redo = [];
+  state.design = { at: 0, own: null };
   state.live.clear();
   state.history.clear();
   state.pics.clear();
@@ -97,12 +105,15 @@ function show(panel, { keepSaved = false } = {}) {
   connect();
   render();
 }
-const blank = (name) => ({
+// The screen a panel is for: a computer (lying) or a phone held upright (standing).
+const SCREENS = { wide: { w: 1280, h: 720 }, phone: { w: 400, h: 720 } };
+const isPhone = (p) => p.size.h > p.size.w;
+const blank = (name, screen = "wide") => ({
   name,
   description: "",
   device: "",
   broker: { url: "", username: "", password: "" },
-  size: { w: 1280, h: 720 },
+  size: { ...SCREENS[screen] },
   background: { color: "#eef2ef", image: "", fit: "cover" },
   widgets: [],
 });
@@ -119,12 +130,13 @@ async function newPanel() {
       b.onclick = () => done(value);
       list.append(b);
     };
-    item("Empty panel", "Add switches, lamps, gauges and mimic symbols yourself.", { blank: true });
+    item("🖥 Empty panel for a computer", "A lying screen. Add switches, lamps, gauges and mimic symbols yourself.", { blank: "wide" });
+    item("📱 Panel for a phone", `A standing screen, as a phone is held. ${PhoneDesigns.DESIGNS.length} ready-made designs to choose from with ◀ ▶, or start empty.`, { blank: "phone" });
     for (const t of templates) item(t.title, t.description, { template: t });
     form.append(list);
   });
   if (!choice) return;
-  const base = choice.template ? structuredClone(choice.template.panel) : blank("New panel");
+  const base = choice.template ? structuredClone(choice.template.panel) : blank("New panel", choice.blank);
   delete base.id;
   const details = await dialog("New control panel", (form, done) => {
     const name = field(form, "Name", "text", base.name);
@@ -149,6 +161,7 @@ async function newPanel() {
   show(saved);
   setMode(base.widgets.length ? "run" : "edit");
   history.replaceState(null, "", "?panel=" + encodeURIComponent(saved.id));
+  if (choice.blank === "phone") turnDesign(1); // the first ready-made one; ◀ is the empty panel
   toast(`“${saved.name}” created`);
 }
 async function save() {
@@ -235,6 +248,94 @@ async function more() {
     show(state.list[0] ? await api("control-panels/" + encodeURIComponent(state.list[0].id)) : null);
     toast("Deleted");
   }
+}
+// 🖥 Computer | 📱 Phone. A drawing that does not fit the other screen stays as it is, and
+// a copy is made with the widgets put under each other.
+async function setScreen(screen) {
+  const p = state.panel;
+  if (!p || (screen === "phone") === isPhone(p)) return;
+  const to = SCREENS[screen];
+  const bottom = Math.max(0, ...p.widgets.map((w) => w.y + w.h));
+  if (screen === "wide" || p.widgets.every((w) => w.x + w.w <= to.w)) {
+    remember();
+    p.size = { w: to.w, h: Math.max(to.h, Math.min(2160, bottom + SNAP)) };
+    render();
+    if (screen === "phone" && !p.widgets.length) turnDesign(1);
+    return;
+  }
+  const yes = await dialog("This panel for a phone", (form, done) => {
+    form.append(
+      el("p", "", "This panel was drawn for a computer and is too wide for a phone held upright."),
+      el("p", "help", "Microflow can make a copy for the phone, with the widgets under each other; you then move them as you like. This panel stays as it is. Frames and pipes are not copied."),
+    );
+    actions(form, done, "Make a phone copy", () => true);
+  });
+  if (!yes) return;
+  if (dirty() && !confirm("This panel has unsaved changes: they go into the phone copy, but this panel does not keep them. Go on?")) return;
+  const copy = structuredClone(p);
+  delete copy.id;
+  copy.name = copy.name.slice(0, 72) + " (phone)";
+  copy.broker = { ...copy.broker, password: "" };
+  stack(copy);
+  const saved = await api("control-panels", copy);
+  await loadList(saved.id);
+  show(saved);
+  history.replaceState(null, "", "?panel=" + encodeURIComponent(saved.id));
+  toast(p.broker.hasPassword ? "Phone copy made. Enter the broker password again in ⚙ Panel settings." : `“${saved.name}” made`);
+}
+// ◀ ▶ under the phone: the ready-made designs (phonedesigns.js). What you drew or changed
+// yourself is kept as "Your own", before the first one; Ctrl+Z also goes back.
+const lookOf = (p) => ({ widgets: p.widgets, background: p.background, size: p.size });
+function designLook(at) {
+  const d = PhoneDesigns.DESIGNS[at - 1];
+  return { widgets: PhoneDesigns.widgetsOf(d), background: { color: d.color, image: "", fit: "cover" }, size: { ...SCREENS.phone } };
+}
+function turnDesign(step) {
+  const p = state.panel, all = PhoneDesigns.DESIGNS.length + 1, d = state.design;
+  if (!p || !isPhone(p)) return;
+  const now = JSON.stringify(lookOf(p));
+  if (d.at === 0 || now !== d.shown) d.own = now;
+  let at = (d.at + step + all) % all;
+  if (at === 0 && d.own === now) at = (at + step + all) % all; // (it is on the screen already)
+  remember();
+  Object.assign(p, at ? designLook(at) : JSON.parse(d.own));
+  d.at = at;
+  d.shown = JSON.stringify(lookOf(p));
+  state.selected = null;
+  render();
+}
+function designBar() {
+  const p = state.panel, bar = $("designs"), d = state.design;
+  bar.hidden = !p || !isPhone(p) || state.mode !== "edit";
+  if (bar.hidden) return;
+  const all = PhoneDesigns.DESIGNS, own = d.at === 0;
+  const name = own ? (p.widgets.length ? "Your own" : "Empty") : all[d.at - 1].name;
+  $("designName").replaceChildren(el("b", "", name), el("small", "", own ? `◀ ▶ ${all.length} ready-made designs` : `Design ${d.at} of ${all.length}`));
+}
+// Puts the widgets in rows on a phone's width, in reading order.
+function stack(p) {
+  const { w: width, h: height } = SCREENS.phone, gap = SNAP, room = width - 2 * gap;
+  const list = p.widgets.filter((w) => w.type !== "frame" && w.type !== "pipe");
+  const line = (w) => Math.round(w.y / 60);
+  list.sort((a, b) => line(a) - line(b) || a.x - b.x);
+  let x = gap, y = gap, row = 0;
+  for (const w of list) {
+    if (w.type === "slider" || w.type === "setpoint") w.h = Math.max(w.h, 76); // (its name above it)
+    if (w.w > room) {
+      if (!["text", "slider", "setpoint"].includes(w.type)) w.h = Math.max(40, Math.round((w.h * room) / w.w));
+      w.w = room;
+    } else if (w.w > (room - gap) / 2 && w.w <= 260 && ["value", "lamp", "button", "switch", "setpoint", "status"].includes(w.type)) w.w = (room - gap) / 2; // two beside each other
+    if (x > gap && x + w.w > width - gap) {
+      x = gap;
+      y += row + gap;
+      row = 0;
+    }
+    Object.assign(w, { x, y });
+    x += w.w + gap;
+    row = Math.max(row, w.h);
+  }
+  p.widgets = list;
+  p.size = { w: width, h: Math.min(2160, Math.max(height, y + row + gap)) };
 }
 // ── Panel settings ──
 async function settings() {
@@ -488,6 +589,13 @@ function liveOf(w) {
     const p = W.propsOf(w);
     const mid = W.number(p.min) !== null && W.number(p.max) !== null ? (Number(p.min) + Number(p.max)) / 2 : 42;
     if (["gauge", "bar", "tank", "value", "slider", "setpoint"].includes(w.type)) out.value = mid;
+    const unit = isPhone(state.panel) && { "°C": 21.5, "%": 58, W: 640, V: 230, A: 2.8, kWh: 4.2, hPa: 1013, ppm: 620, lx: 420, "L/min": 12.5, L: 580, min: 15, s: 8 }[p.unit];
+    if (unit) out.value = unit;
+    if (w.type === "switch" && isPhone(state.panel)) out.on = !!(out.value = (state.panel.widgets.indexOf(w) + 1) % 2);
+    if (w.type === "chart" && !out.history?.length) {
+      const now = Date.now(), step = (Number(p.span) || 120) * 20, base = unit || 42;
+      out.history = Array.from({ length: 50 }, (_, i) => [now - (49 - i) * step, Math.round(base * (1 + 0.12 * Math.sin(i / 5) + 0.05 * Math.sin(i / 1.7)) * (base > 100 ? 1 : 10)) / (base > 100 ? 1 : 10)]);
+    }
   }
   return out;
 }
@@ -504,6 +612,8 @@ function render() {
   if (!p) {
     $("empty").replaceChildren(emptyCard());
     $("inspector").replaceChildren();
+    $("stageWrap").style.background = "";
+    designBar();
     Machine.frame();
     document.title = "Microflow · Control panel";
     return;
@@ -513,6 +623,14 @@ function render() {
   stage.style.width = p.size.w + "px";
   stage.style.height = p.size.h + "px";
   stage.style.backgroundColor = p.background.color;
+  stage.classList.toggle("phone", isPhone(p));
+  // Light letters on a dark phone background (control.css).
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(p.background.color.slice(i, i + 2), 16));
+  stage.classList.toggle("night", isPhone(p) && r * 0.3 + g * 0.59 + b * 0.11 < 110);
+  $("stageWrap").style.background = isPhone(p) && state.mode === "run" ? p.background.color : "";
+  designBar();
+  $("shapePhone").setAttribute("aria-pressed", String(isPhone(p)));
+  $("shapeWide").setAttribute("aria-pressed", String(!isPhone(p)));
   const parts = [];
   if (p.background.image) {
     const bg = el("img", "bg");
@@ -532,10 +650,14 @@ function widgetEl(w) {
   const box = el("div", "widget t-" + w.type);
   box.dataset.id = w.id;
   Object.assign(box.style, { left: w.x + "px", top: w.y + "px", width: w.w + "px", height: w.h + "px" });
+  if (w.type === "button") box.style.setProperty("--n", w.label.length);
   if (w.id === state.selected) box.classList.add("selected");
   const clickable = t.write && w.write?.topic && ["toggle", "press", "value", "send"].includes(t.write);
   box.classList.toggle("clickable", !!clickable);
-  box.innerHTML = W.draw(w, liveOf(w));
+  const live = liveOf(w);
+  // A lamp the board has said nothing about yet is not "Closed" or "Stopped".
+  const quiet = state.mode === "run" && w.type === "lamp" && live.value === undefined && w.props?.offText;
+  box.innerHTML = W.draw(quiet ? { ...w, props: { ...w.props, offText: "– no news yet" } } : w, live);
   if (state.mode === "edit") {
     const h = el("span", "handle");
     h.title = "Drag to resize";
@@ -576,13 +698,18 @@ function fit() {
   let s = 1;
   if (state.mode === "run") {
     const r = wrap.getBoundingClientRect();
-    s = Math.min((r.width - 24) / p.size.w, (r.height - 24) / p.size.h);
+    const edge = isPhone(p) && innerWidth <= 600 ? 0 : 24;
+    const across = (r.width - edge) / p.size.w, down = (r.height - edge) / p.size.h;
+    // A panel for a phone, on a phone: as wide as the screen; a long one scrolls.
+    s = isPhone(p) && r.height > r.width && down < across * 0.8 ? across : Math.min(across, down);
     s = Math.max(0.2, Math.min(s, 3));
   } else {
     const r = wrap.getBoundingClientRect();
     s = Math.min(1, (r.width - 48) / p.size.w);
+    if (isPhone(p)) s = Math.max(0.6, Math.min(s, (r.height - 118) / SCREENS.phone.h)); // whole, with ◀ ▶ under it
     s = Math.max(0.35, s);
   }
+  stage.style.marginLeft = state.mode === "edit" ? Math.max(0, (wrap.clientWidth - 48 - p.size.w * s) / 2) + "px" : "";
   state.scale = s;
   stage.style.transform = `scale(${s})`;
   stage.style.marginBottom = `${p.size.h * (s - 1)}px`;
@@ -712,6 +839,12 @@ function add(type, at) {
     const st = $("stage").getBoundingClientRect();
     x = (wrap.left + wrap.width / 2 - st.left) / state.scale - t.w / 2;
     y = (wrap.top + wrap.height / 2 - st.top) / state.scale - t.h / 2;
+    if (isPhone(p)) {
+      // A phone's screen is narrow: under the last widget, not on top of it.
+      x = SNAP;
+      y = SNAP + Math.max(0, ...p.widgets.filter((w) => w.type !== "frame").map((w) => w.y + w.h));
+      p.size.h = Math.min(2160, Math.max(p.size.h, y + t.h + SNAP)); // (a long panel scrolls)
+    }
   }
   x = Math.max(0, Math.min(p.size.w - t.w, Math.round(x / SNAP) * SNAP));
   y = Math.max(0, Math.min(p.size.h - t.h, Math.round(y / SNAP) * SNAP));
@@ -1023,6 +1156,10 @@ async function start() {
   $("panelPick").onchange = attempt((e) => open(e.target.value));
   $("newPanel").onclick = attempt(newPanel);
   $("savePanel").onclick = attempt(save);
+  $("designPrev").onclick = () => turnDesign(-1);
+  $("designNext").onclick = () => turnDesign(1);
+  $("shapeWide").onclick = attempt(() => setScreen("wide"));
+  $("shapePhone").onclick = attempt(() => setScreen("phone"));
   $("settings").onclick = attempt(settings);
   $("appPanel").onclick = attempt(makeApp);
   $("pinDiagram").onclick = attempt(() => Machine.diagram());

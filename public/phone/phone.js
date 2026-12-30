@@ -12,7 +12,7 @@ const NUS_RX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"; // the phone writes here
 const NUS_TX = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"; // the device notifies here
 const SAVED = "mf-phone-setup";
 const cfg = Object.assign(
-  { panel: "", phone: "phone-" + Math.random().toString(36).slice(2, 6), every: 0, size: "640", facing: "environment", gps: true },
+  { panel: "", phone: "phone-" + Math.random().toString(36).slice(2, 6), every: 0, size: "640", facing: "environment", gps: true, speed: 50 },
   (() => {
     try {
       return JSON.parse(localStorage.getItem(SAVED) || "{}");
@@ -37,6 +37,10 @@ const run = {
   battery: null,
   lastCommand: "",
   stateTimer: null,
+  live: 0, // moving pictures until this time (ms); 0: off
+  liveOn: false,
+  drive: { next: null, busy: false, told: 0 },
+  soonest: Infinity, // the quickest an order arrived (this clock minus the server's), ms
   ble: { device: null, rx: null, buffer: "", last: "", queue: Promise.resolve(), wanted: false, retry: null },
 };
 // ── Small helpers ──
@@ -69,7 +73,7 @@ async function load() {
   } catch (e) {
     $("start").disabled = true;
     if (e.status === 403 || e.status === 401) {
-      $("setupMsg").innerHTML = 'Log in to Microflow first: <a href="/login.html?next=%2Fphone%2F">Log in</a>';
+      $("setupMsg").innerHTML = 'Log in to Microflow first: <a href="/login.html?next=' + encodeURIComponent(location.pathname + location.search) + '">Log in</a>';
     } else $("setupMsg").textContent = message(e);
     return;
   }
@@ -80,9 +84,52 @@ async function load() {
     $("setupMsg").textContent = "Make a control panel first (Microflow → 🎛 Control panels), then come back.";
     return;
   }
-  sel.value = panels.some((p) => p.id === cfg.panel) ? cfg.panel : panels[0].id;
+  // ?panel=<id>: the link of the Robot page. A panel chosen now gives the phone its
+  // Device ID, so that both have the same.
+  const asked = new URLSearchParams(location.search).get("panel");
+  const known = (id) => panels.some((p) => p.id === id);
+  sel.value = known(asked) ? asked : known(cfg.panel) ? cfg.panel : panels[0].id;
+  sel.onchange = () => sameId(sel.value).catch(() => {});
+  if (sel.value !== cfg.panel || sel.value === asked) await sel.onchange();
+  else await sameId(sel.value, false).catch(() => {}); // (opened from the home screen)
   if (!navigator.bluetooth) $("setupMsg").textContent = "This browser has no Bluetooth (use Chrome on Android for it). Camera, GPS and commands still work.";
   if (new URLSearchParams(location.search).has("start") && cfg.panel) start().catch((e) => log(message(e), true));
+}
+async function sameId(panel, fill = true) {
+  const { device, widgets, description } = await api("control-panels/" + encodeURIComponent(panel));
+  if ($("panel").value !== panel) return;
+  if (device && fill) $("phone").value = device;
+  // The Robot page's panel: one button does it all, the settings are folded away.
+  run.camOnly = String(description || "").startsWith("Camera only"); // (public/robot.js)
+  run.robot = (widgets || []).some((w) => w.id === "go_f");
+  document.body.classList.toggle("robot", run.robot);
+  $("more").open = !run.robot;
+  $("start").textContent = !run.robot ? "▶ Start" : byBluetooth() ? "▶ Start and connect the board" : "▶ Start the camera";
+  $("robotHelp").hidden = !run.robot;
+  $("robotHelp").textContent = byBluetooth()
+    ? "One tap. A list opens: choose MF robot or MF door, then Pair. Allow the camera and the position when asked. The list stays empty? Another phone has the board: tap Stop there first."
+    : "One tap. Allow the camera and the position when asked. No Bluetooth is needed.";
+}
+// The board is reached by this phone's Bluetooth (not with &ble=0: WiFi · MQTT, #80).
+const byBluetooth = () => !!navigator.bluetooth && !run.camOnly && new URLSearchParams(location.search).get("ble") !== "0";
+const pickDevice = () => navigator.bluetooth.requestDevice({ filters: [{ services: [NUS] }], optionalServices: [NUS] });
+// ▶ Start for a robot: first the board (the list may only open right after a tap), then the rest.
+async function startRobot() {
+  let device = run.ble.device;
+  if (!device)
+    try {
+      device = await pickDevice();
+    } catch (e) {
+      if (e?.name !== "NotFoundError") log("Bluetooth: " + message(e), true); // (else: the list was closed)
+    }
+  await start();
+  if (!device) return;
+  try {
+    await bleAttach(device);
+  } catch (e) {
+    log("Bluetooth: " + message(e), true);
+    if (run.on) (bleShow(), bleRetry(1500));
+  }
 }
 async function start() {
   const id = $("phone").value.trim();
@@ -107,6 +154,7 @@ async function start() {
 }
 function stop() {
   run.on = false;
+  run.live = 0;
   run.source?.close();
   run.source = null;
   clearInterval(run.timer);
@@ -124,6 +172,7 @@ function stop() {
 // ── Microflow: commands in ──
 function connect() {
   run.source?.close();
+  run.soonest = Infinity;
   chip("cBroker", "", "Connecting…");
   const es = (run.source = new EventSource(`${base()}/live?phone=${encodeURIComponent(cfg.phone)}`));
   es.onmessage = (e) => {
@@ -141,10 +190,16 @@ function connect() {
         sendState(0);
         if (run.gps) sendGps(true);
       } else if (!/^Connecting/.test(ev.message)) log(ev.message, true);
-    } else if (ev.kind === "command") command(ev.text);
+    } else if (ev.kind === "command") command(ev.text, ev.time);
     else if (ev.kind === "reload") setTimeout(() => run.on && connect(), 500);
   };
-  es.onerror = () => run.source === es && chip("cBroker", "bad", "Microflow: reconnecting…");
+  es.onerror = () => {
+    if (run.source !== es) return;
+    chip("cBroker", "bad", "Microflow: reconnecting…");
+    // Microflow is restarting: the website answers with an error page meanwhile, and the
+    // browser then gives up for good. So it is tried again here.
+    if (es.readyState === EventSource.CLOSED) setTimeout(() => run.on && run.source === es && connect(), 3000);
+  };
 }
 // What the phone is doing, retained on microflow/<phone>/state.
 function state() {
@@ -155,6 +210,8 @@ function state() {
     torch: run.torch ? 1 : 0,
     ble: run.ble.rx ? 1 : 0,
     bleName: run.ble.device?.name || "",
+    speed: cfg.speed,
+    live: run.live ? 1 : 0,
     camera: cfg.facing === "user" ? "front" : "back",
     front: cfg.facing === "user" ? 1 : 0,
     battery: run.battery,
@@ -167,9 +224,12 @@ function sendState(delay = 300) {
   run.stateTimer = setTimeout(() => publish("state", state()).catch(() => {}), delay);
 }
 // A command from the panel (microflow/<phone>/cmd/set).
-async function command(text) {
+async function command(text, sent) {
   const line = String(text || "").trim();
   if (!line) return;
+  const late = lateness(sent);
+  if (/^drive\s/i.test(line)) return drive(line.slice(6).trim().toLowerCase(), late);
+  if (run.live && /^live on$/i.test(line)) return void (run.live = Date.now() + LIVE_FOR); // go on
   const word = line.split(/\s+/)[0].toLowerCase();
   const arg = line.slice(word.length).trim();
   run.lastCommand = line;
@@ -188,6 +248,9 @@ async function act(word, arg) {
   switch (word) {
     case "snap":
     case "picture":
+      // During moving pictures: they end, and one full picture is taken.
+      run.live = 0;
+      for (let k = 0; run.busy && k < 100; k++) await new Promise((r) => setTimeout(r, 50));
       return snap();
     case "every": {
       const s = /^(off|0)$/i.test(arg) ? 0 : Number(arg);
@@ -221,6 +284,18 @@ async function act(word, arg) {
       if (!arg) throw Error("ble <text for the Bluetooth device>");
       await bleWrite(arg);
       return "sent to Bluetooth";
+    case "speed": {
+      const pct = Number(arg);
+      if (!arg || !(pct >= 0 && pct <= 100)) throw Error("speed <0-100>");
+      cfg.speed = Math.round(pct);
+      save();
+      return `speed ${cfg.speed} %`;
+    }
+    case "live":
+      if (!/^(on|off)$/i.test(arg)) throw Error("live on or live off");
+      run.live = /^on$/i.test(arg) ? Date.now() + LIVE_FOR : 0;
+      livePictures();
+      return run.live ? "moving pictures" : "moving pictures off";
     case "camera":
       if (!/^(front|back)$/i.test(arg)) throw Error("camera front or camera back");
       cfg.facing = /^front$/i.test(arg) ? "user" : "environment";
@@ -232,6 +307,61 @@ async function act(word, arg) {
     default:
       throw Error(`unknown command “${word}”`);
   }
+}
+// ── Driving a robot (the Robot page, /robot.html) ──
+// "drive f" comes again and again while a button is held; the board (example #79) stops
+// by itself when nothing comes for half a second. So an order is never kept for later:
+// only the newest one is sent, and one that was long on its way is left out.
+const DIRECTIONS = ["f", "b", "l", "r", "fl", "fr", "bl", "br"];
+const TOO_LATE = 700; // ms later than the quickest order so far
+function lateness(sent) {
+  if (!Number.isFinite(sent)) return 0;
+  const took = Date.now() - sent; // (the two clocks differ: only the difference counts)
+  run.soonest = Math.min(run.soonest, took);
+  return took - run.soonest;
+}
+async function drive(where, late) {
+  const d = run.drive;
+  if (where !== "stop" && (late > TOO_LATE || !DIRECTIONS.includes(where))) return;
+  d.next = where === "stop" ? "stop" : `go ${where} ${cfg.speed}`;
+  if (d.busy) return;
+  d.busy = true;
+  try {
+    while (d.next) {
+      const line = d.next;
+      d.next = null;
+      await bleWrite(line);
+    }
+  } catch (e) {
+    d.next = null;
+    if (Date.now() - d.told > 3000) {
+      d.told = Date.now();
+      log("Drive: " + message(e), true);
+      publish("log", "drive: error: " + message(e)).catch(() => {});
+    }
+  } finally {
+    d.busy = false;
+  }
+}
+// Moving pictures: small ones, the next as soon as the last has gone (at most 5 a
+// second). The page that watches says "live on" again and again; without it they end.
+const LIVE_FOR = 30000;
+async function livePictures() {
+  if (run.liveOn) return;
+  run.liveOn = true;
+  while (run.on && run.live > Date.now()) {
+    const from = Date.now();
+    let wait = 200;
+    try {
+      await snap(480, 0.5);
+    } catch {
+      wait = 1000;
+    }
+    await new Promise((r) => setTimeout(r, Math.max(20, from + wait - Date.now())));
+  }
+  run.liveOn = false;
+  run.live = 0;
+  if (run.on) sendState();
 }
 // ── Camera ──
 async function camera() {
@@ -253,20 +383,19 @@ async function camera() {
     log("Camera: " + message(e), true);
   }
 }
-async function snap() {
+async function snap(size = Number(cfg.size) || 640, quality = 0.75) {
   if (run.busy) throw Error("a picture is on its way");
   const v = $("video");
   if (!run.track || !v.videoWidth) throw Error("the camera is not on");
   run.busy = true;
   $("snap").disabled = true;
   try {
-    const side = Number(cfg.size) || 640;
-    const k = Math.min(1, side / Math.max(v.videoWidth, v.videoHeight));
+    const k = Math.min(1, size / Math.max(v.videoWidth, v.videoHeight));
     const c = $("canvas");
     c.width = Math.round(v.videoWidth * k);
     c.height = Math.round(v.videoHeight * k);
     c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
-    const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", 0.75));
+    const blob = await new Promise((r) => c.toBlob(r, "image/jpeg", quality));
     const res = await fetch(`${base()}/picture?phone=${encodeURIComponent(cfg.phone)}`, {
       method: "POST",
       headers: { "Content-Type": "image/jpeg" },
@@ -360,8 +489,7 @@ function gpsNow() {
 // ── Bluetooth (Web Bluetooth, Nordic UART service) ──
 async function bleConnect() {
   if (!navigator.bluetooth) throw Error("No Bluetooth in this browser: use Chrome on Android.");
-  const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [NUS] }], optionalServices: [NUS] });
-  await bleAttach(device);
+  await bleAttach(await pickDevice());
 }
 // A device allowed before (Chrome remembers it): connect without asking again.
 async function bleRestore() {
@@ -410,7 +538,7 @@ function bleRetry(ms) {
     try {
       await bleLink();
     } catch {
-      bleRetry(Math.min(30000, ms * 2));
+      bleRetry(Math.min(8000, ms * 2));
     }
   }, ms);
 }
@@ -459,6 +587,7 @@ function bleShow() {
   chip("cBle", on ? "ok" : b.device ? "bad" : "", on ? "Bluetooth ✓" : b.device ? "Bluetooth ✗" : "Bluetooth");
   $("bleConnect").hidden = on;
   $("bleOff").hidden = !on;
+  $("bleCard").classList.toggle("need", !on);
   if (!on) $("bleInfo").textContent = b.device ? `${b.device.name || "Device"}: not connected${b.wanted ? " (retrying)" : ""}` : "Not connected. Connect once each time the app starts (Android Chrome).";
 }
 // ── Screen awake, battery ──
@@ -491,7 +620,7 @@ const tryIt = (fn) => async (e) => {
     if (!run.on) $("setupMsg").textContent = message(err);
   }
 };
-$("start").onclick = tryIt(start);
+$("start").onclick = tryIt(() => (run.robot && byBluetooth() ? startRobot() : start()));
 $("stop").onclick = tryIt(stop);
 $("snap").onclick = tryIt(async () => log(await snap()));
 $("bleConnect").onclick = tryIt(bleConnect);
