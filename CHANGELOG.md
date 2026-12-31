@@ -8,7 +8,23 @@ Something broke? Find the last step that still worked. Not committed yet: put ba
 of the step after it, from the folder in its last column. Committed: that commit's code.
 Say the number to Claude, for example "go back to 50.1" or "go back to 49".
 
-## Update 55 · 2026-12-31 · not committed yet
+## Update 56 · 2026-12-31 · not committed yet
+
+| Step | Time | What | The files before it |
+| --- | --- | --- | --- |
+| 56.11 | 15:42 (31 Dec) | **📢 Announcements**: the leader speaks (turned into text) or types, reads it over and sends it; every phone shows it large until OK is pressed, then as a line above the map. May carry the meeting place. The leader sees who has read it and can take it back. Tested with imitated speech recognition only. **Needs a restart.** (`lib/trips.js`, `public/tripnotes.js`, `public/trip.html`) | `_to_delete/before-step103` |
+| 56.10 | 15:38 (31 Dec) | **The person whose name is pressed comes on top of the map**: dot with a ring, route thicker, the others pale; press again for all. (`public/trip.js`) | `_to_delete/before-step102` |
+| 56.9 | 15:38 (31 Dec) | **📷 Photos opens an album** with everybody's pictures, take one or choose from the phone, ◀ ▶, Save; a number on the button says how many are new. A person who follows chooses: whole group or leader only. **Needs a restart.** (`lib/trips.js`, `public/trip.html`, `public/trip.js`) | `_to_delete/before-step102` |
+| 56.8 | 15:22 (31 Dec) | **Back in the tour after a call or another app**: connected again at once; when Android had shut the page, it goes on by itself (within 12 hours, same choice about the position) without Start. Refresh the page is enough. (`public/trip.js`) | `_to_delete/before-step101` |
+| 56.7 | 15:14 (31 Dec) | **A larger map on the phones of a tour**: four smaller buttons in one row, Go there (navigation) among them. The first one says how it is: Not shared, Locating… or Sharing. Refresh the page is enough. (`public/trip.html`, `public/trip.js`) | `_to_delete/before-step100` |
+| 56.6 | 14:47 (31 Dec) | **The dots on the map of a tour or trip are a quarter of the area** (half as wide); the picture marks are smaller too. Refresh the page is enough. (`public/trip.html`, `public/trip.js`) | `_to_delete/before-step99` |
+| 56.5 | 13:58 (31 Dec) | **🚩 Follow the leader is the eleventh ready-made phone design** (◀ ▶ under the phone): Save, or the yellow button on the right, makes the tour and shows its two QR codes. Refresh the page is enough. (`public/control/phonedesigns.js`, `public/control/phones.js`) | `_to_delete/before-step98` |
+| 56.4 | 13:45 (31 Dec) | **🚩 Tour group: follow the leader** (Control panel → ＋ New, or ☰ → Tours and road trips): the leader's phone sends its position, up to 100 people follow it and talk with the leader; they do not see each other. The road trip of 56.1 is the second choice there. **Needs a restart.** (`lib/trips.js`, `public/trip.js`, `public/trips.js`) | `_to_delete/before-step97` |
+| 56.3 | 13:45 (31 Dec) | **🖥 Computer / 📱 Phone turns every panel on the spot**, old ones drawn for a computer too; no copy is made any more. Each screen keeps its own drawing and Save keeps both (needs a restart). (`public/control/control.js`, `lib/controlpanel.js`) | `_to_delete/before-step97` |
+| 56.2 | 13:31 (31 Dec) | **📱 Phone after 🖥 Computer works again**, also after Save or a reload: each screen keeps its own drawing (in this browser), and a saved ready-made design is recognised. Refresh the page is enough. (`public/control/control.js`) | `_to_delete/before-step96` |
+| 56.1 | 13:04 (31 Dec) | **🚗 Road trips: phones only, no board** (☰ → Road trips). One QR code for several people; each phone sees the others on a map with route and pictures, voice messages (Hold to talk), a live call, and may let the others take a picture with it. Tested with three imitated phones, not on real ones. **Needs a restart.** (`lib/trips.js`, `public/trips.html`, `public/trip.html`, `public/tripcall.js`) | `_to_delete/before-step95` |
+
+## Update 55 · 2026-12-31 · `3c95e57`
 
 | Step | Time | What | The files before it |
 | --- | --- | --- | --- |

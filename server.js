@@ -54,6 +54,7 @@ const simPage = require("./lib/simpage");
 const controlPanel = require("./lib/controlpanel");
 const panelPins = require("./lib/panelpins");
 const panelPhones = require("./lib/panelphones");
+const { Trips, setupTrips } = require("./lib/trips");
 const boardLink = require("./public/control/boardlink");
 const phoneDevice = require("./lib/phonedevice");
 const { remoteInstallerLink } = require("./public/remoteinstaller");
@@ -64,6 +65,7 @@ if (dbPath !== ":memory:")
 const store = openStore(dbPath);
 const db = store.db;
 const phones = new panelPhones.PanelPhones(db);
+const trips = new Trips(db, dbPath === ":memory:" ? null : path.join(path.dirname(path.resolve(dbPath)), "trips"));
 // /sim/api takes raw JSON of any kind (numbers too), like the board does.
 // A project of 8 chips × 64 nodes with code is several MB; a login is small.
 const json = express.json({ limit: "10mb" });
@@ -591,6 +593,8 @@ app.delete(
     return { ok: phones.remove(row.ref, req.query.both === "1") };
   }),
 );
+// Road trips: phones only (lib/trips.js, public/trips.html, public/trip.html).
+setupTrips(app, trips, { route, cookies, https });
 // An address opened on a phone. Looking changes nothing; Yes (POST) spends it.
 const linkPage = (res, status, ...args) =>
   res.status(status).set({ "Cache-Control": "no-store", "Referrer-Policy": "same-origin", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" }).type("html").send(panelPhones.page(...args));
@@ -625,6 +629,7 @@ app.get(
   "/api/panel-phone/:id/:place",
   route((req, res) => {
     const panel = controlPanel.publicPanel(phonePanel(req)), { id, place } = req.params;
+    delete panel.other; // (only the editor needs the drawing of the other screen)
     // The board's key is for the phone that speaks with the board.
     if (panel.chip && place !== "home") panel.chip = { board: panel.chip.board };
     const name = panelPhones.cookieName(id, place);

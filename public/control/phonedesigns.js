@@ -107,6 +107,16 @@
       chart(426, 180, "Temperature", "temp", "°C", "#6a4be0"),
       lamp(M, 620, FULL, 72, "🔔 Alarm", "alarm", "#dc3b30", "Look now", "All is well"),
     ] },
+    // Not for a board: Save makes the tour (lib/trips.js) and its two QR codes. What is drawn
+    // here shows what the people who follow will have.
+    { id: "tour", name: "🚩 Follow the leader 跟隨領隊", color: "#e2ebe4", widgets: [
+      box("text", M, 18, FULL, 40, "", { text: "🚩 Follow the leader", size: 28, color: INK, bold: true, align: "left" }),
+      box("text", M, 58, FULL, 24, "", { text: "旅行團：所有團友在地圖上跟隨領隊", size: 16, color: GREY, bold: false, align: "left" }),
+      box("map", M, 96, FULL, 300, "🚩 Where the leader is 領隊的位置", {}, read("gps")),
+      val(M, 408, HALF, 84, "📏 Distance 距離", "distance", "mi", "#d9480f"), lamp(B, 408, HALF, 84, "🚩 Leader 領隊", "leader", "#1f9d61", "Here 在線", "Not here 離線"),
+      push(M, 506, FULL, 90, "🎙 Hold: talk to the leader 按住說話", "talk", "#1f6b52", "1", "0"),
+      box("text", M, 610, FULL, 90, "", { text: "Press Save: you get two QR codes, for the leader and for everybody who follows. 按 Save 取得兩個 QR code：領隊和團友。", size: 16, color: INK, bold: true, align: "center" }),
+    ] },
   ];
   const wideTitle = (text, sub, color, soft) => [
     box("text", 30, 14, 700, 40, "", { text, size: 30, color, bold: true, align: "left" }),

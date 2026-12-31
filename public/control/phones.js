@@ -179,13 +179,16 @@ const TwoPhones = (() => {
     b.onclick = () => ((shown = !shown), number());
   }
   // ── The line at the top ──
+  // Is the design "Follow the leader" on the screen? (also after changes: by its widgets)
+  T.tour = () => !me && !!state.panel?.widgets.some((w) => /^tour\d+$/.test(w.id));
   T.show = () => {
+    if ($("tourGo")) ($("tourGo").hidden = !T.tour()), ($("tourGo").onclick = attempt(() => T.dialog()));
     const b = $("phonesBtn"), h = T.here, chip = $("phonesHere");
     if (!b) return;
     b.hidden = !!me || !state.panel?.id;
     chip.hidden = !me;
     if (!me) {
-      b.textContent = `🔗 Two phones${h.home || h.away ? ` ${h.home ? "📡" : ""}${h.away ? "🎮" : ""}` : ""}`;
+      b.textContent = T.tour() ? "🚩 QR codes 跟隨領隊" : `🔗 Two phones${h.home || h.away ? ` ${h.home ? "📡" : ""}${h.away ? "🎮" : ""}` : ""}`;
       return;
     }
     const ok = me.as === "home" ? h.away : h.home && (h.board || !PanelBoard.used());
@@ -640,6 +643,13 @@ const TwoPhones = (() => {
   T.dialog = async () => {
     if (!state.panel?.id) return;
     if (dirty()) await save(false);
+    if (T.tour()) {
+      // This one is for a group: its leader and all who follow, on the page of the tours.
+      const name = state.panel.name === "New panel" ? "Tour" : state.panel.name.slice(0, 60).trim();
+      const has = (await api("trips")).find((t) => t.kind === "tour" && t.name === name) || (await api("trips", { name, kind: "tour" }));
+      location.href = "/trips#" + has.id;
+      return;
+    }
     const id = state.panel.id, ask = (renew) => api(`control-panels/${encodeURIComponent(id)}/phones`, renew ? { renew } : {});
     let all = (await ask()).phones;
     await dialog("Two phones for " + state.panel.name, (form, done) => {
@@ -700,9 +710,9 @@ const TwoPhones = (() => {
       if (state.panel.size.w > state.panel.size.h) notes.push("⚠ This panel is drawn for a computer and is very small on a phone. Make it for a phone first: the button below.");
       if (!PanelBoard.used()) notes.push("Next step: no widget is connected to a pin yet. Choose the pins under Board and pins, make the program and upload it to the ESP32.");
       if (state.panel.size.w > state.panel.size.h) extra.push(button("📱 Make it for a phone", () => (done(null), setTimeout(attempt(async () => {
-        const was = state.panel;
         await setScreen("phone");
-        if (state.panel !== was || state.panel.size.h > state.panel.size.w) await T.dialog();
+        await save(); // (the phones get what is saved)
+        await T.dialog();
       }), 50)), "primary"));
       form.append(el("p", "", "Open each address on its own phone, or scan the code with its camera. A new phone asks once: press Yes."), ...notes.map((t) => el("p", "help note", t)), ...extra, box, list, " ", manage, table, close);
       manage.href = "/phonelinks";

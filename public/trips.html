@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tours and road trips · Microflow</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=51" />
+    <style>
+      :root { color-scheme: light; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #eef2ee; color: #17302a; font: 17px/1.5 "DM Sans", system-ui, sans-serif; }
+      header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 5px 16px; background: #fff; border-bottom: 1px solid #d8dfd8; }
+      header b { font-size: 18px; }
+      header span { color: #5c6b64; }
+      main { max-width: 820px; margin: 0 auto; padding: 16px; }
+      button, .open { display: inline-block; padding: 10px 16px; border: 1px solid #c9d3cb; border-radius: 10px; background: #fff; color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
+      button:hover, .open:hover { background: #edf4ea; }
+      button.main { border-color: #1f6b52; background: #1f6b52; color: #fff; font-weight: 700; }
+      button.danger { border-color: #e0b4ae; color: #a32c20; }
+      :focus-visible { outline: 2px solid #459577; outline-offset: 2px; }
+      form { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+      fieldset { flex: 1 1 100%; display: grid; gap: 10px; margin: 0; padding: 12px 16px 16px; border: 0; border-radius: 16px; background: #fff; }
+      legend { float: left; font-weight: 700; }
+      fieldset label { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid #c9d3cb; border-radius: 12px; cursor: pointer; }
+      fieldset label:has(:checked) { border-color: #1f6b52; background: #edf4ea; }
+      fieldset input { flex: none; width: 22px; height: 22px; margin: 2px 0 0; accent-color: #1f6b52; }
+      .codes { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 14px; }
+      .codes > div { flex: 1 1 250px; min-width: 0; padding: 12px; border: 1px solid #dde4de; border-radius: 12px; }
+      .codes > .leader { border: 2px solid #ffc928; }
+      input:not([type="radio"]) { flex: 1 1 220px; min-width: 0; padding: 10px 12px; border: 1px solid #9fb0a6; border-radius: 10px; font: inherit; }
+      .trip { margin-bottom: 14px; padding: 16px; border-radius: 16px; background: #fff; }
+      .trip h2 { margin: 0 0 10px; font-size: 21px; overflow-wrap: anywhere; }
+      .cols { display: flex; flex-wrap: wrap; gap: 18px; }
+      .cols > div { flex: 1 1 260px; min-width: 0; }
+      .qr { width: 210px; }
+      .qr svg { display: block; width: 100%; height: auto; }
+      .link { width: 100%; margin: 6px 0; font-size: 14px; }
+      .who { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+      .who i { flex: none; width: 13px; height: 13px; border-radius: 50%; }
+      .who span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+      .who button { padding: 4px 10px; font-size: 15px; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+      .note { color: #5c6b64; font-size: 15px; }
+      #wrong { padding: 10px 14px; border-radius: 10px; background: #fdecea; color: #8d1f14; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <header><b>🚩 Tours and road trips</b><span lang="zh-Hant">旅行團、自駕遊</span></header>
+    <script src="/topbar.js?v=56"></script>
+    <main>
+      <p>Phones only, no board. Follow a phone on the map, see its pictures and speak with it. <span lang="zh-Hant">只需要手機，不需要開發板。在地圖上跟隨另一部手機、查看相片並與對方說話。</span></p>
+      <p id="wrong" role="alert" hidden></p>
+      <form id="make">
+        <fieldset>
+          <legend>What for? 用途</legend>
+          <label><input type="radio" name="kind" value="tour" checked /><span><b>🚩 Tour group: follow the leader 旅行團：跟隨領隊</b><br />One phone sends its position; up to 100 people follow it and talk with the leader. They do not see each other. 領隊手機發送位置，最多 100 人跟隨並與領隊對話；團友互相看不到對方。</span></label>
+          <label><input type="radio" name="kind" value="friends" /><span><b>🚗 Road trip with friends 自駕遊</b><br />Up to 20 people; everybody sees and hears everybody. 最多 20 人，所有人互相看到位置並可通話。</span></label>
+        </fieldset><input id="name" maxlength="60" aria-label="Name 名稱" placeholder="Name 名稱" /><button class="main">＋ Make it 建立</button></form>
+      <div id="trips"></div>
+      <p class="note">The QR code for the group is for everybody: let each phone scan it. The one of the leader works once, for one phone. Both are valid for 7 days. Whoever has it can join, so give it only to your own people. Pictures and routes are kept on this server until you delete the trip. <span lang="zh-Hant">團友使用同一個 QR code，每部手機都要掃描；領隊的 QR code 只能使用一次。有效期為 7 天。持有 QR code 的人都可以加入，請只交給同行的人。相片和路線會保存在這個伺服器，直到您刪除行程。</span></p>
+    </main>
+    <script src="/api.js"></script>
+    <script src="/vendor/qrcode.js"></script>
+    <script src="/trips.js?v=56.3"></script>
+  </body>
+</html>

@@ -26,11 +26,11 @@ test("every ready-made panel fits a phone: nothing outside, nothing on top of an
     }
   }
 });
-test("the ready-made designs: ten for a phone, five for a computer, kept by the server as they are, nothing outside or overlapping", () => {
+test("the ready-made designs: eleven for a phone, five for a computer, kept by the server as they are, nothing outside or overlapping", () => {
   const { DESIGNS, WIDE, widgetsOf } = require("../public/control/phonedesigns.js");
   const { checkPanel } = require("../lib/controlpanel.js");
-  assert.equal(DESIGNS.length, 10);
-  assert.equal(new Set(DESIGNS.map((d) => d.id)).size, 10);
+  assert.equal(DESIGNS.length, 11);
+  assert.equal(new Set(DESIGNS.map((d) => d.id)).size, 11);
   assert.equal(WIDE.length, 5);
   assert.equal(new Set(WIDE.map((d) => d.id)).size, 5);
   for (const d of [...DESIGNS, ...WIDE]) {
@@ -49,4 +49,12 @@ test("the ready-made designs: ten for a phone, five for a computer, kept by the 
       for (const b of widgets) if (b !== w) assert.ok(w.x + w.w <= b.x || b.x + b.w <= w.x || w.y + w.h <= b.y || b.y + b.h <= w.y, `${w.id} on ${b.id}`);
     }
   }
+});
+test("a panel keeps the drawing for the other screen; phones do not get it", () => {
+  const { checkPanel } = require("../lib/controlpanel");
+  const w = (x) => ({ id: "a1", type: "text", label: "Hi", x, y: 10, w: 200, h: 40 });
+  const p = checkPanel({ name: "P", size: { w: 1280, h: 720 }, widgets: [w(900)], other: { size: { w: 400, h: 720 }, widgets: [w(10)], other: { size: { w: 500, h: 500 } }, name: "x" } });
+  assert.deepEqual([p.widgets[0].x, p.other.widgets[0].x, p.other.size.w], [900, 10, 400]);
+  assert.deepEqual(Object.keys(p.other).sort(), ["background", "size", "widgets"]);
+  assert.throws(() => checkPanel({ name: "P", widgets: [], other: { widgets: [{ type: "nonsense" }] } }));
 });

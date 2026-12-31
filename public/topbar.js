@@ -15,11 +15,12 @@
     ["🎛", "Control panels", "/controlpanel", "microflow-control"],
     ["🎮", "Remote control", "/robot.html", "microflow-robot"],
     ["🔗", "Phone links", "/phonelinks", "microflow-phones"],
+    ["🚩", "Tours and road trips", "/trips", "microflow-trips"],
     ["🩺", "Board Doctor", "/diagnostic", "microflow-doctor"],
     ["🧰", "Remote Installer", "remoteInstaller"],
     ["⚙", "Settings", "settings"],
   ];
-  const here = { "/controlpanel": /^\/controlpanel/, "/robot.html": /^\/robot\.html/, "/phonelinks": /^\/phonelinks/, "/diagnostic": /^\/(diagnostic|doctor)/ };
+  const here = { "/controlpanel": /^\/controlpanel/, "/robot.html": /^\/robot\.html/, "/phonelinks": /^\/phonelinks/, "/trips": /^\/trips/, "/diagnostic": /^\/(diagnostic|doctor)/ };
   const mine = ITEMS.find((i) => here[i[2]]?.test(location.pathname));
   if (mine) window.name = mine[3]; // chosen again anywhere: this window, not another one
   const style = document.createElement("style");

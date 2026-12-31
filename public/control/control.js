@@ -101,7 +101,7 @@ function show(panel, { keepSaved = false } = {}) {
   state.selected = null;
   state.undo = [];
   state.redo = [];
-  state.design = { at: 0, own: null };
+  state.design = panel ? designNow(panel) : { at: 0, own: null };
   state.live.clear();
   state.history.clear();
   state.pics.clear();
@@ -140,10 +140,13 @@ async function newPanel() {
     };
     item("🖥 Panel for a computer", `A lying screen. ${PhoneDesigns.WIDE.length} ready-made designs to choose from with ◀ ▶ (home with doorbell, cameras, energy …), or start empty.`, { blank: "wide" });
     item("📱 Panel for a phone", `A standing screen, as a phone is held. ${PhoneDesigns.DESIGNS.length} ready-made designs to choose from with ◀ ▶, or start empty.`, { blank: "phone" });
+    item("🚩 Tour group: follow the leader 旅行團：跟隨領隊", "Phones only, no board. One phone, the leader's, sends its GPS position; many people see it on a map and can talk with the leader. 只需要手機：領隊的手機發送位置，團友在地圖上跟隨，並可與領隊對話。", { go: "/trips#tour" });
+    item("🚗 Road trip with friends 自駕遊", "Phones only, no board. Everybody sees everybody on the map, with pictures and voice. 只需要手機：所有人互相看到位置和相片，並可通話。", { go: "/trips#friends" });
     for (const t of templates) item(t.title, t.description, { template: t });
     form.append(list);
   });
   if (!choice) return;
+  if (choice.go) return void (location.href = choice.go);
   const base = choice.template ? structuredClone(choice.template.panel) : blank("New panel", choice.blank);
   delete base.id;
   const details = await dialog("New control panel", (form, done) => {
@@ -174,11 +177,15 @@ async function newPanel() {
 }
 async function save(offer = false) {
   if (!state.panel) return;
+  const { other } = state.panel;
   const saved = await api("control-panels", state.panel);
+  if (other && !saved.other) saved.other = other; // (a server from before this)
   const wasSelected = state.selected;
   state.panel = saved;
   state.saved = JSON.stringify(saved);
   state.selected = saved.widgets.some((w) => w.id === wasSelected) ? wasSelected : null;
+  const { at, shown } = designNow(saved); // (◀ still goes back to your own drawing)
+  if (at && at === state.design.at) state.design.shown = shown;
   await loadList(saved.id);
   connect();
   render();
@@ -258,51 +265,49 @@ async function more() {
     toast("Deleted");
   }
 }
-// 🖥 Computer | 📱 Phone. A drawing that does not fit the other screen stays as it is, and
-// a copy is made with the widgets put under each other.
+// 🖥 Computer | 📱 Phone: always turns the panel on the screen, never makes another panel.
+// Each screen has its own drawing; the one that is not shown is kept in panel.other and saved
+// with it. The first time, the other drawing is made from this one.
 async function setScreen(screen) {
   const p = state.panel;
   if (!p || (screen === "phone") === isPhone(p)) return;
-  const to = SCREENS[screen];
-  const d = state.design;
-  if (!p.widgets.length || (d.at && JSON.stringify(lookOf(p)) === d.shown)) {
+  const d = state.design, here = structuredClone(lookOf(p));
+  remember();
+  state.selected = null;
+  if (p.other && (screen === "phone") === isPhone(p.other)) {
+    Object.assign(p, p.other, { other: here });
+    if (!p.look) delete p.look;
+    state.design = designNow(p);
+    return render();
+  }
+  if (p.widgets.length) p.other = here;
+  if (!p.widgets.length || (d.at && JSON.stringify(here) === d.shown)) {
     // Nothing of your own yet: the ready-made design of the same kind for the other screen.
     const kind = d.at && designsOf(p)[d.at - 1].id;
-    remember();
     p.widgets = [];
-    p.size = { ...to };
+    p.size = { ...SCREENS[screen] };
     state.design = { at: 0, own: null };
     return turnDesign(1 + Math.max(0, designsOf(p).findIndex((x) => x.id === kind)), false);
   }
-  const bottom = Math.max(0, ...p.widgets.map((w) => w.y + w.h));
-  if (screen === "wide" || p.widgets.every((w) => w.x + w.w <= to.w)) {
-    remember();
-    p.size = { w: to.w, h: Math.max(to.h, Math.min(2160, bottom + SNAP)) };
-    state.design = { at: 0, own: null };
-    return render();
-  }
-  const yes = await dialog("This panel for a phone", (form, done) => {
-    form.append(
-      el("p", "", "This panel was drawn for a computer and is too wide for a phone held upright."),
-      el("p", "help", "Microflow can make a copy for the phone, with the widgets under each other; you then move them as you like. This panel stays as it is. Frames and pipes are not copied."),
-    );
-    actions(form, done, "Make a phone copy", () => true);
-  });
-  if (!yes) return;
-  if (dirty() && !confirm("This panel has unsaved changes: they go into the phone copy, but this panel does not keep them. Go on?")) return;
-  const copy = structuredClone(p);
-  delete copy.id;
-  copy.name = copy.name.slice(0, 72) + " (phone)";
-  copy.broker = { ...copy.broker, password: "" };
-  stack(copy);
-  const saved = await api("control-panels", copy);
-  await loadList(saved.id);
-  show(saved);
-  history.replaceState(null, "", "?panel=" + encodeURIComponent(saved.id));
-  toast(p.broker.hasPassword ? "Phone copy made. Enter the broker password again in ⚙ Panel settings." : `“${saved.name}” made`);
+  if (screen === "phone") stack(p);
+  else spread(p);
+  state.design = { at: 0, own: null };
+  render();
+  toast(`Your drawing, laid out for a ${screen === "phone" ? "phone" : "computer"}: move the widgets as you like. The other drawing is kept.`);
 }
 // ◀ ▶ under the panel: the ready-made designs (phonedesigns.js). What you drew or changed
 // yourself is kept as "Your own", before the first one; Ctrl+Z also goes back.
+// Which ready-made design is on the screen (0: a drawing of your own). By what one sees: a
+// saved panel comes back with its parts in another order.
+function designNow(p) {
+  if (typeof PhoneDesigns === "undefined") return { at: 0, own: null }; // (the Windows program of a panel)
+  const seen = (list) => JSON.stringify(list.map((w) => [w.type, w.label || "", w.x, w.y, w.w, w.h]));
+  const now = seen(p.widgets);
+  const at = p.widgets.length ? 1 + designsOf(p).findIndex((d) => seen(PhoneDesigns.widgetsOf(d)) === now) : 0;
+  if (!at) return { at, own: null };
+  const empty = blank("", isPhone(p) ? "phone" : "wide");
+  return { at, own: JSON.stringify(lookOf(empty)), shown: JSON.stringify(lookOf(p)) };
+}
 const lookOf = (p) => ({ widgets: p.widgets, background: p.background, size: p.size, look: p.look || "" });
 function designLook(at) {
   const p = state.panel, d = designsOf(p)[at - 1];
@@ -356,6 +361,28 @@ function stack(p) {
   }
   p.widgets = list;
   p.size = { w: width, h: Math.min(2160, Math.max(height, y + row + gap)) };
+}
+// The other way: a tall drawing cut into columns beside each other, for a computer.
+function spread(p) {
+  const { w: width, h: height } = SCREENS.wide, column = SCREENS.phone.w, list = [...p.widgets].sort((a, b) => a.y - b.y);
+  const rows = []; // widgets that stand beside or in each other stay together
+  for (const w of list) {
+    const r = rows.at(-1);
+    if (r && w.y < r.end) r.list.push(w), (r.end = Math.max(r.end, w.y + w.h));
+    else rows.push({ list: [w], from: w.y, end: w.y + w.h });
+  }
+  const total = rows.reduce((n, r) => n + r.end - r.from + SNAP, SNAP);
+  const room = Math.max(height, Math.ceil(total / 3) + 60), side = (width - 3 * column) / 2;
+  let at = 0, y = SNAP, low = 0;
+  for (const r of rows) {
+    if (at < 2 && y > SNAP && y + r.end - r.from + SNAP > room) at++, (y = SNAP);
+    for (const w of r.list) Object.assign(w, { x: Math.round(w.x + side + at * column), y: w.y - r.from + y });
+    y += r.end - r.from + SNAP;
+    low = Math.max(low, y);
+  }
+  for (const w of list) w.x += Math.round(((2 - at) * column) / 2); // (in the middle when there is little)
+  p.look = "cards"; // (as on the phone)
+  p.size = { w: width, h: Math.min(2160, Math.max(height, low)) };
 }
 // ── Panel settings ──
 async function settings() {
@@ -1062,7 +1089,7 @@ function inspector() {
     const s = el("button", "", "⚙ Panel settings");
     s.onclick = attempt(settings);
     box.append(s);
-    onBoard?.panel(box);
+    if (!twoPhones?.tour()) onBoard?.panel(box); // (a tour needs no board)
     box.append(
       el("h4", "", "Help"),
       el("p", "help", "Click a widget in the palette (or drag it onto the panel) to add it. Click a widget on the panel to set it up; drag to move, the orange corner to resize (Shift: no grid). Arrows nudge it, Delete removes it, Ctrl+D copies it, Ctrl+Z undoes."),

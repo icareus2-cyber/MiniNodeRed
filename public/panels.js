@@ -911,6 +911,7 @@ $("controlPanels").onclick = () => window.open("/controlpanel", "microflow-contr
 // The Robot page: a phone and an ESP32 driven from here (public/robot.html).
 $("robotPage").onclick = () => window.open("/robot.html", "microflow-robot");
 $("phoneLinks").onclick = () => window.open("/phonelinks", "microflow-phones");
+$("roadTrips").onclick = () => window.open("/trips", "microflow-trips");
 // Board Doctor: the board test program (/diagnostic, public/diagnostic.html), in its own tab.
 $("boardDoctor").onclick = () => window.open("/diagnostic", "microflow-doctor");
 $("modal").addEventListener("close", () => (devicesOpen = false));

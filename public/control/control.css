@@ -542,6 +542,23 @@ body.run .stage.phone {
 .designs small {
   color: var(--muted);
 }
+/* The design that makes a tour, not a program for a board. */
+.tour-go {
+  display: block;
+  width: 100%;
+  margin: 0 0 14px;
+  padding: 13px 16px;
+  white-space: normal;
+  border: 0;
+  border-radius: 30px;
+  background: #ffc928;
+  color: #17302a;
+  font-size: 18px;
+  font-weight: 700;
+}
+.tour-go[hidden] {
+  display: none;
+}
 /* Used on a phone: one line of buttons, the rest is the panel. */
 @media (max-width: 600px) {
   body.run .bar {
