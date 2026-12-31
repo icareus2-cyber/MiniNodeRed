@@ -7,12 +7,12 @@ const read = (f) => fs.readFileSync(path.join(__dirname, "../public", f), "utf8"
 const bar = read("topbar.js"), index = read("index.html");
 
 test("every page has the top line", () => {
-  for (const f of ["robot.html", "control.html", "control/pins.html", "diagnostic.html", "help.html", "mobile.html"]) assert.match(read(f), /<script src="\/topbar\.js/, f);
+  for (const f of ["robot.html", "control.html", "control/pins.html", "diagnostic.html", "help.html", "mobile.html", "phonelinks.html"]) assert.match(read(f), /<script src="\/topbar\.js/, f);
 });
 test("the menu is the one of the editor: every tool of it, by the same name", () => {
   const menu = index.slice(index.indexOf('id="moreMenu"'), index.indexOf("</div>", index.indexOf('id="moreMenu"')));
   const names = [...menu.matchAll(/<\/span>([^<]+)<\/button>/g)].map((m) => m[1]);
-  assert.equal(names.length, 8);
+  assert.equal(names.length, 9);
   for (const n of names) assert.ok(bar.includes(`"${n}"`), n);
 });
 test("a tool of the editor asked for from another page opens there", () => {

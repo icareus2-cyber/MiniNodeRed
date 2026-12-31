@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Phone links · Microflow</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=51" />
+    <style>
+      :root { color-scheme: light; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #eef2ee; color: #17302a; font: 15px/1.45 "DM Sans", system-ui, sans-serif; }
+      header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 5px 16px; background: #fff; border-bottom: 1px solid #d8dfd8; }
+      header b { font-size: 17px; }
+      header span { color: #5c6b64; }
+      header .grow { flex: 1; }
+      main { max-width: 1040px; margin: 0 auto; padding: 16px; }
+      button { padding: 8px 14px; border: 1px solid #c9d3cb; border-radius: 9px; background: #fff; color: inherit; font: inherit; cursor: pointer; }
+      button:hover { background: #edf4ea; }
+      button.danger { border-color: #e0b4ae; color: #a32c20; }
+      button.danger:hover { background: #fdecea; }
+      :focus-visible { outline: 2px solid #459577; outline-offset: 2px; }
+      .sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+      .sum div { padding: 12px 16px; border-radius: 14px; background: #fff; }
+      .sum small, .use small { display: block; color: #5c6b64; }
+      .sum b { font-size: 25px; font-variant-numeric: tabular-nums; }
+      .pair { margin-bottom: 14px; padding: 14px 16px; border-radius: 16px; background: #fff; }
+      .pair > .top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+      .pair h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+      .pill { padding: 3px 11px; border-radius: 20px; background: #eceff0; color: #56636b; font-size: 13px; font-weight: 600; white-space: nowrap; }
+      .pill.ok { background: #dcf5e7; color: #14613c; }
+      .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
+      .phone { padding: 12px 14px; border: 1px solid #dde4de; border-radius: 12px; }
+      .phone h3 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin: 0 0 6px; font-size: 16px; }
+      .phone .ref { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; }
+      .phone p { margin: 3px 0; color: #5c6b64; }
+      .use { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 10px 0; }
+      .use b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .end { margin-left: auto; }
+      .empty { padding: 30px; border-radius: 16px; background: #fff; text-align: center; }
+      .note { color: #5c6b64; font-size: 13.5px; }
+      #wrong { margin: 0 0 12px; padding: 10px 14px; border-radius: 10px; background: #fdecea; color: #8d1f14; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <b>Phone links</b><span lang="zh-Hant">手機連接管理</span>
+      <span class="grow"></span>
+      <button id="again" type="button">↻ Refresh 更新</button>
+    </header>
+    <script src="/topbar.js?v=54.11"></script>
+    <main>
+      <p id="wrong" role="alert" hidden></p>
+      <div id="sum" class="sum"></div>
+      <div id="pairs"></div>
+      <p class="note">Data is what passed between each phone and this server: orders, values, camera pictures. The page itself, its libraries and the map are not counted, nor is Bluetooth between the passive phone and the ESP32, which costs no mobile data. <span lang="zh-Hant">數據用量只計算手機與伺服器之間的指令、數值和鏡頭畫面；不包括網頁本身、地圖，以及被動手機與 ESP32 之間的藍牙通訊。</span></p>
+    </main>
+    <script src="/api.js"></script>
+    <script src="/phonelinks.js"></script>
+  </body>
+</html>

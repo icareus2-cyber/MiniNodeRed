@@ -26,22 +26,26 @@ test("every ready-made panel fits a phone: nothing outside, nothing on top of an
     }
   }
 });
-test("the ready-made designs: ten, kept by the server as they are, nothing outside or overlapping", () => {
-  const { DESIGNS, widgetsOf } = require("../public/control/phonedesigns.js");
+test("the ready-made designs: ten for a phone, five for a computer, kept by the server as they are, nothing outside or overlapping", () => {
+  const { DESIGNS, WIDE, widgetsOf } = require("../public/control/phonedesigns.js");
   const { checkPanel } = require("../lib/controlpanel.js");
   assert.equal(DESIGNS.length, 10);
   assert.equal(new Set(DESIGNS.map((d) => d.id)).size, 10);
-  for (const d of DESIGNS) {
+  assert.equal(WIDE.length, 5);
+  assert.equal(new Set(WIDE.map((d) => d.id)).size, 5);
+  for (const d of [...DESIGNS, ...WIDE]) {
+    const size = WIDE.includes(d) ? SCREENS.wide : SCREENS.phone;
     const widgets = widgetsOf(d);
     if (checkPanel) {
-      const out = checkPanel({ name: d.name, size: SCREENS.phone, background: { color: d.color }, widgets });
+      const out = checkPanel({ name: d.name, size, look: "cards", background: { color: d.color }, widgets });
+      assert.equal(out.look, "cards");
       assert.equal(out.background.color, d.color);
       assert.deepEqual(out.widgets.map((w) => [w.id, w.label, w.read?.topic, w.write?.topic]), widgets.map((w) => [w.id, w.label, w.read?.topic, w.write?.topic]));
     }
     for (const w of widgets) {
       assert.ok(W.TYPES[w.type], w.type);
       for (const k of Object.keys(w.props)) assert.ok(W.TYPES[w.type].props.some((x) => x.key === k), `${w.id} ${k}`);
-      assert.ok(w.x >= 0 && w.y >= 0 && w.x + w.w <= 400 && w.y + w.h <= 720, w.id);
+      assert.ok(w.x >= 0 && w.y >= 0 && w.x + w.w <= size.w && w.y + w.h <= size.h, w.id);
       for (const b of widgets) if (b !== w) assert.ok(w.x + w.w <= b.x || b.x + b.w <= w.x || w.y + w.h <= b.y || b.y + b.h <= w.y, `${w.id} on ${b.id}`);
     }
   }

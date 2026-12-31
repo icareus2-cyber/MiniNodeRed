@@ -1,6 +1,6 @@
-// The ready-made phone designs, for the designer only (the program of a panel has operator.js
-// in place of this file, and no designer).
-document.write('<script src="/control/phonedesigns.js"></script>');
+// The ready-made designs and the link to the panel's own board, for this page only (the
+// program of a panel has operator.js in place of this file: no designer, no Bluetooth).
+document.write('<script src="/control/phonedesigns.js"></script><script src="/control/boardlink.js"></script><script src="/control/board.js"></script><script src="/vendor/qrcode.js"></script><script src="/control/phones.js"></script>');
 // ⬇ App: makes the operator app, this panel as one Windows program (lib/panelapp.js).
 // Loaded before control.js, whose helpers it uses.
 /* global state, el, dialog, field, select, check, actions, api, toast, dirty, save */

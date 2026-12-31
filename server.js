@@ -34,7 +34,7 @@ const {
 } = require("./lib/boards");
 const { openStore } = require("./lib/store");
 const products = require("./lib/products");
-const { setupAuth, proxied, loopback, localHost } = require("./lib/auth");
+const { setupAuth, proxied, loopback, localHost, cookies, https } = require("./lib/auth");
 const webfw = require("./lib/webfw");
 const { matches } = require("./lib/runtime");
 const { SimGroup } = require("./lib/simgroup");
@@ -52,6 +52,9 @@ const remoteInstaller = require("./lib/remoteinstaller");
 const mfManager = require("./lib/mfmanager");
 const simPage = require("./lib/simpage");
 const controlPanel = require("./lib/controlpanel");
+const panelPins = require("./lib/panelpins");
+const panelPhones = require("./lib/panelphones");
+const boardLink = require("./public/control/boardlink");
 const phoneDevice = require("./lib/phonedevice");
 const { remoteInstallerLink } = require("./public/remoteinstaller");
 const app = express();
@@ -60,6 +63,7 @@ if (dbPath !== ":memory:")
   fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
 const store = openStore(dbPath);
 const db = store.db;
+const phones = new panelPhones.PanelPhones(db);
 // /sim/api takes raw JSON of any kind (numbers too), like the board does.
 // A project of 8 chips × 64 nodes with code is several MB; a login is small.
 const json = express.json({ limit: "10mb" });
@@ -148,6 +152,11 @@ app.use(LONG_REQUESTS, holdOpen);
 app.get(["/controlpanel", "/controlpanel/"], (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.sendFile(path.join(__dirname, "public", "control.html"));
+});
+// The phones linked to control panels: pairs, data used, delete (public/phonelinks.html).
+app.get(["/phonelinks", "/phonelinks/"], (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.sendFile(path.join(__dirname, "public", "phonelinks.html"));
 });
 // Board Doctor, the board test program (public/diagnostic.html): /diagnostic or /doctor.
 app.get(["/diagnostic", "/doctor"], (req, res) => {
@@ -441,6 +450,15 @@ app.get(
     return { ...m, roles: machineIo.ROLES, boards, board, pins: machineIo.boardPins(board), defaults: machineIo.defaultPins(req.params.machine, board) };
   }),
 );
+// The boards a panel can use by Bluetooth, and the pins of one (lib/panelpins.js).
+app.get(
+  "/api/control-panels/pins",
+  route((req) => {
+    const all = panelPins.boards();
+    const board = all.some((b) => b.id === req.query.board) ? req.query.board : panelPins.DEFAULT_BOARD;
+    return { boards: all, board, pins: panelPins.pinsOf(board) };
+  }),
+);
 app.get("/api/control-panels/:id", route((req) => controlPanel.publicPanel(panelOrThrow(req))));
 app.post(
   "/api/control-panels",
@@ -450,6 +468,7 @@ app.post(
     const saved = store.savePanel(was ? id : null, controlPanel.checkPanel(req.body, was), req.user);
     panelHub.changed(saved.id, saved);
     phoneHub.changed(saved.id, saved);
+    phones.tell(saved.id, { kind: "panel" }); // the linked phones draw it again
     return controlPanel.publicPanel(saved);
   }),
 );
@@ -460,6 +479,7 @@ app.delete(
     const ok = store.deletePanel(req.params.id, req.user);
     panelHub.changed(req.params.id, null);
     phoneHub.changed(req.params.id, null);
+    for (const place of panelPhones.PLACES) phones.drop(req.params.id, place);
     return { ok };
   }),
 );
@@ -501,30 +521,177 @@ app.post(
     return { id: saved.id };
   }),
 );
-app.get("/api/control-panels/:id/live", (req, res, next) => {
-  let panel;
-  try {
-    panel = panelOrThrow(req);
-  } catch (e) {
-    return next(e);
-  }
+// The same program to read: the panel's own part, and the whole program of the board.
+app.get(
+  "/api/control-panels/:id/source",
+  route((req) => {
+    const flow = upgradeForSave(controlPanel.machineProgram(panelOrThrow(req)));
+    const c = flow.nodes.find((n) => n.type === "arduino").config;
+    const { source } = build(validate(structuredClone(flow)), { board: flow.board, ssid: "", password: "", mqtt: false, profile: "release" });
+    return { name: flow.name, panel: [c.vars, "// ── In setup() ──\n" + c.setup, "// ── For every message ──\n" + c.message, "// ── In loop() ──\n" + c.loop].filter((t) => !/──\n$/.test(t)).join("\n\n"), source };
+  }),
+);
+// The live stream of a panel: its MQTT values (panelHub), and the two phones and the board
+// behind the one at home (phones). place: "home" and "away" are the phones, "owner" the page
+// of the panel's owner.
+function panelStream(req, res, panel, place) {
   res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", "X-Accel-Buffering": "no" });
   res.flushHeaders();
-  const write = (event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
+  const say = (text) => res.writableEnded || res.destroyed || res.write(text); // (a phone put out has ended)
+  const write = (event) => say(`data: ${JSON.stringify(event)}\n\n`);
   const leave = panelHub.watch(panel.id, panel, write);
-  const beat = setInterval(() => res.write(": heartbeat\n\n"), 20000);
-  req.on("close", () => {
+  const part = phones.attach(panel.id, place, write, () => res.end());
+  const beat = setInterval(() => say(": heartbeat\n\n"), 20000);
+  res.on("close", () => {
     clearInterval(beat);
     leave();
+    part();
   });
+}
+function panelSend(req, panel, place = "owner") {
+  // "Press to test" on the active phone: a number on the passive one.
+  if (place === "away" && req.body?.test === true) return phones.test(panel.id);
+  const id = typeof req.body?.widget === "string" ? req.body.widget : "";
+  const input = req.body?.input && typeof req.body.input === "object" ? req.body.input : {};
+  const w = panel.widgets.find((x) => x.id === id);
+  if (w && panel.chip && !panel.demo && boardLink.isSet(w))
+    return phones.order(panel.id, w, input, { from: req.body.from, seq: Number.isSafeInteger(req.body.seq) ? req.body.seq : 0, widgets: panel.widgets });
+  // No pin, no broker, no board: on a linked phone the press shows on the other phone.
+  if (w && place === "away" && !panel.demo && !panel.device && !panel.broker?.url && !w.write?.device)
+    return phones.test(panel.id, { label: w.label || w.type, value: panelPhones.PanelPhones.valueOf(w, input), w, widgets: panel.widgets });
+  return panelHub.send(panel.id, panel, id, input);
+}
+app.get("/api/control-panels/:id/live", (req, res, next) => {
+  try {
+    panelStream(req, res, panelOrThrow(req), "owner");
+  } catch (e) {
+    next(e);
+  }
 });
+// 🔗 Two phones: the address of each (made when missing; renew: "home" or "away" gives that
+// place a new one, and the phone that had it is out).
+app.post(
+  "/api/control-panels/:id/phones",
+  route((req) => {
+    const panel = panelOrThrow(req), renew = req.body?.renew;
+    return { phones: phones.addresses(panel.id, panelPhones.isPlace(renew) ? renew : null), board: phones.presence(panel.id).board };
+  }),
+);
+// All linked phones of this user's panels, with their reference numbers.
+app.get(
+  "/api/panel-phones",
+  route((req) => (phones.flush(), phones.linked(new Set(store.listPanels(req.user).map((p) => p.id))))),
+);
+// Delete a link by its number (?both=1: the pair).
+app.delete(
+  "/api/panel-phones/:ref",
+  route((req) => {
+    const row = phones.q.byRef.get(req.params.ref);
+    if (!row || !store.getPanel(row.panel, req.user)) throw notFound("Phone link");
+    return { ok: phones.remove(row.ref, req.query.both === "1") };
+  }),
+);
+// An address opened on a phone. Looking changes nothing; Yes (POST) spends it.
+const linkPage = (res, status, ...args) =>
+  res.status(status).set({ "Cache-Control": "no-store", "Referrer-Policy": "same-origin", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" }).type("html").send(panelPhones.page(...args));
+const phonePage = (l) => `/controlpanel?phone=${encodeURIComponent(l.panel)}&as=${l.place}&remote=1`;
+app.get("/p/:token", (req, res) => {
+  const l = phones.look(req.params.token), panel = l && store.getPanel(l.panel);
+  if (!panel) return linkPage(res, 404, "old");
+  if (l.state === "used" && phones.known(cookies(req), l.panel, l.place)) return res.redirect(303, phonePage(l));
+  linkPage(res, l.state === "new" ? 200 : 410, l.state, { name: panel.name, place: l.place, action: "/p/" + encodeURIComponent(req.params.token) });
+});
+app.post("/p/:token", (req, res) => {
+  const l = phones.look(req.params.token);
+  if (l?.state === "used" && phones.known(cookies(req), l.panel, l.place)) return res.redirect(303, phonePage(l));
+  const joined = phones.join(req.params.token);
+  if (!joined) return linkPage(res, 410, l?.state === "used" ? "used" : "old");
+  phones.setCookie(res, joined.name, joined.secret, https(req));
+  res.set("Cache-Control", "no-store").redirect(303, phonePage(joined));
+});
+// What a linked phone may do: read, watch and work its own panel; nothing else.
+function phonePanel(req) {
+  const { id, place } = req.params;
+  const panel = phones.known(cookies(req), id, place) && store.getPanel(id);
+  if (!panel) throw Object.assign(Error("This phone is not linked to the panel. Ask for a new address (🔗 Two phones)."), { status: 403 });
+  return panel;
+}
+app.use("/api/panel-phone/:id/:place", (req, res, next) => {
+  const { id, place } = req.params;
+  if (phones.known(cookies(req), id, place)) phones.meter(req, res, id, place);
+  next();
+});
+app.get(
+  "/api/panel-phone/:id/:place",
+  route((req, res) => {
+    const panel = controlPanel.publicPanel(phonePanel(req)), { id, place } = req.params;
+    // The board's key is for the phone that speaks with the board.
+    if (panel.chip && place !== "home") panel.chip = { board: panel.chip.board };
+    const name = panelPhones.cookieName(id, place);
+    phones.setCookie(res, name, cookies(req)[name], https(req)); // kept while it is used
+    return panel;
+  }),
+);
+app.get("/api/panel-phone/:id/:place/live", (req, res, next) => {
+  try {
+    panelStream(req, res, phonePanel(req), req.params.place);
+  } catch (e) {
+    next(e);
+  }
+});
+app.post("/api/panel-phone/:id/:place/send", route((req) => panelSend(req, phonePanel(req), req.params.place)));
+// The active phone starts or allows the Bluetooth connection of the passive one.
+app.post(
+  "/api/panel-phone/:id/:place/pair",
+  route((req) => {
+    const panel = phonePanel(req);
+    if (req.params.place !== "away") throw Object.assign(Error("Only the active phone asks for this."), { status: 403 });
+    return phones.pair(panel.id);
+  }),
+);
+// The camera of the passive phone, and where each phone is (only what its person allowed).
+app.post(
+  "/api/panel-phone/:id/:place/share",
+  route((req) => {
+    const panel = phonePanel(req), { place } = req.params, b = req.body || {};
+    if (place === "home" && typeof b.cam === "boolean") phones.camera(panel.id, b.cam);
+    if (place === "away" && typeof b.look === "boolean") phones.lookAt(panel.id, b.look, b.facing);
+    if (place === "away" && "gyro" in b) phones.gyro(panel.id, b.gyro);
+    if (place === "away" && typeof b.gyroAsk === "boolean") phones.gyroAsk(panel.id, b.gyroAsk);
+    if ("gps" in b) phones.position(panel.id, place, b.gps);
+    return { ok: true };
+  }),
+);
+app.post(
+  "/api/panel-phone/:id/:place/picture",
+  express.raw({ type: "image/jpeg", limit: "600kb" }),
+  route((req) => {
+    const panel = phonePanel(req);
+    if (req.params.place !== "home") throw Object.assign(Error("Only the passive phone sends pictures."), { status: 403 });
+    return phones.picture(panel.id, req.body);
+  }),
+);
+app.get("/api/panel-phone/:id/:place/picture", (req, res, next) => {
+  try {
+    const pic = req.params.place === "away" && phones.rooms.get(phonePanel(req).id)?.pic;
+    if (!pic) return res.status(404).json({ error: "No picture now." });
+    res.set({ "Content-Type": "image/jpeg", "Cache-Control": "no-store" }).send(pic.body);
+  } catch (e) {
+    next(e);
+  }
+});
+app.post(
+  "/api/panel-phone/:id/:place/relay",
+  route((req) => {
+    const panel = phonePanel(req);
+    if (req.params.place !== "home") throw Object.assign(Error("Only the passive phone speaks for the board."), { status: 403 });
+    return phones.relay(panel.id, new Set(["gyro", ...boardLink.pinned(panel).map((w) => w.id)]), req.body);
+  }),
+);
 app.post(
   "/api/control-panels/:id/send",
   route((req) => {
-    const panel = panelOrThrow(req);
-    const widget = typeof req.body?.widget === "string" ? req.body.widget : "";
-    const input = req.body?.input && typeof req.body.input === "object" ? req.body.input : {};
-    return panelHub.send(panel.id, panel, widget, input);
+    return panelSend(req, panelOrThrow(req));
   }),
 );
 // ── Phone devices (lib/phonedevice.js, public/phone.html) ───────

@@ -2,10 +2,14 @@
 // them live. Widgets (widgets.js) draw themselves; this file places them, edits them,
 // saves panels (/api/control-panels) and follows the board values the server streams
 // (/api/control-panels/<id>/live). Using a widget posts /send: the server publishes.
-/* global Widgets, Machine, makeApp, api, PhoneDesigns */
+/* global Widgets, Machine, makeApp, api, PhoneDesigns, PanelBoard, TwoPhones */
 const $ = (id) => document.getElementById(id);
 const W = Widgets;
 const SNAP = 10;
+// Widgets on the pins of the panel's own board (board.js); not in the operator program.
+const onBoard = typeof PanelBoard === "undefined" ? null : PanelBoard;
+// The two phones of a panel (phones.js); not in the operator program either.
+const twoPhones = typeof TwoPhones === "undefined" ? null : TwoPhones;
 const state = {
   list: [],
   panel: null, // the panel on screen (id once saved)
@@ -61,10 +65,10 @@ function undo(back = true) {
   if (!from.length) return;
   to.push(JSON.stringify(state.panel));
   state.panel = JSON.parse(from.pop());
-  if (isPhone(state.panel)) {
+  if (typeof PhoneDesigns !== "undefined") {
     // Back over a turn of ◀ ▶: which design is it now?
     const look = JSON.stringify(state.panel.widgets);
-    state.design.at = 1 + PhoneDesigns.DESIGNS.findIndex((d) => JSON.stringify(PhoneDesigns.widgetsOf(d)) === look);
+    state.design.at = 1 + designsOf(state.panel).findIndex((d) => JSON.stringify(PhoneDesigns.widgetsOf(d)) === look);
     if (state.design.at) state.design.shown = JSON.stringify(lookOf(state.panel));
   }
   if (!state.panel.widgets.some((w) => w.id === state.selected)) state.selected = null;
@@ -91,6 +95,7 @@ async function open(id) {
   history.replaceState(null, "", "?panel=" + encodeURIComponent(p.id) + (state.mode === "run" ? "&run" : ""));
 }
 function show(panel, { keepSaved = false } = {}) {
+  onBoard?.close();
   state.panel = panel;
   if (!keepSaved) state.saved = panel ? JSON.stringify(panel) : "";
   state.selected = null;
@@ -108,6 +113,9 @@ function show(panel, { keepSaved = false } = {}) {
 // The screen a panel is for: a computer (lying) or a phone held upright (standing).
 const SCREENS = { wide: { w: 1280, h: 720 }, phone: { w: 400, h: 720 } };
 const isPhone = (p) => p.size.h > p.size.w;
+// The look of the widgets: rounded cards (always on a phone) or the classic one.
+const isCards = (p) => isPhone(p) || p.look === "cards";
+const designsOf = (p) => (isPhone(p) ? PhoneDesigns.DESIGNS : PhoneDesigns.WIDE);
 const blank = (name, screen = "wide") => ({
   name,
   description: "",
@@ -130,7 +138,7 @@ async function newPanel() {
       b.onclick = () => done(value);
       list.append(b);
     };
-    item("🖥 Empty panel for a computer", "A lying screen. Add switches, lamps, gauges and mimic symbols yourself.", { blank: "wide" });
+    item("🖥 Panel for a computer", `A lying screen. ${PhoneDesigns.WIDE.length} ready-made designs to choose from with ◀ ▶ (home with doorbell, cameras, energy …), or start empty.`, { blank: "wide" });
     item("📱 Panel for a phone", `A standing screen, as a phone is held. ${PhoneDesigns.DESIGNS.length} ready-made designs to choose from with ◀ ▶, or start empty.`, { blank: "phone" });
     for (const t of templates) item(t.title, t.description, { template: t });
     form.append(list);
@@ -161,10 +169,10 @@ async function newPanel() {
   show(saved);
   setMode(base.widgets.length ? "run" : "edit");
   history.replaceState(null, "", "?panel=" + encodeURIComponent(saved.id));
-  if (choice.blank === "phone") turnDesign(1); // the first ready-made one; ◀ is the empty panel
+  if (choice.blank) turnDesign(1); // the first ready-made one; ◀ is the empty panel
   toast(`“${saved.name}” created`);
 }
-async function save() {
+async function save(offer = false) {
   if (!state.panel) return;
   const saved = await api("control-panels", state.panel);
   const wasSelected = state.selected;
@@ -175,6 +183,7 @@ async function save() {
   connect();
   render();
   toast("Saved");
+  if (offer === true) await twoPhones?.saved();
 }
 async function more() {
   if (!state.panel) return;
@@ -255,13 +264,22 @@ async function setScreen(screen) {
   const p = state.panel;
   if (!p || (screen === "phone") === isPhone(p)) return;
   const to = SCREENS[screen];
+  const d = state.design;
+  if (!p.widgets.length || (d.at && JSON.stringify(lookOf(p)) === d.shown)) {
+    // Nothing of your own yet: the ready-made design of the same kind for the other screen.
+    const kind = d.at && designsOf(p)[d.at - 1].id;
+    remember();
+    p.widgets = [];
+    p.size = { ...to };
+    state.design = { at: 0, own: null };
+    return turnDesign(1 + Math.max(0, designsOf(p).findIndex((x) => x.id === kind)), false);
+  }
   const bottom = Math.max(0, ...p.widgets.map((w) => w.y + w.h));
   if (screen === "wide" || p.widgets.every((w) => w.x + w.w <= to.w)) {
     remember();
     p.size = { w: to.w, h: Math.max(to.h, Math.min(2160, bottom + SNAP)) };
-    render();
-    if (screen === "phone" && !p.widgets.length) turnDesign(1);
-    return;
+    state.design = { at: 0, own: null };
+    return render();
   }
   const yes = await dialog("This panel for a phone", (form, done) => {
     form.append(
@@ -283,22 +301,24 @@ async function setScreen(screen) {
   history.replaceState(null, "", "?panel=" + encodeURIComponent(saved.id));
   toast(p.broker.hasPassword ? "Phone copy made. Enter the broker password again in ⚙ Panel settings." : `“${saved.name}” made`);
 }
-// ◀ ▶ under the phone: the ready-made designs (phonedesigns.js). What you drew or changed
+// ◀ ▶ under the panel: the ready-made designs (phonedesigns.js). What you drew or changed
 // yourself is kept as "Your own", before the first one; Ctrl+Z also goes back.
-const lookOf = (p) => ({ widgets: p.widgets, background: p.background, size: p.size });
+const lookOf = (p) => ({ widgets: p.widgets, background: p.background, size: p.size, look: p.look || "" });
 function designLook(at) {
-  const d = PhoneDesigns.DESIGNS[at - 1];
-  return { widgets: PhoneDesigns.widgetsOf(d), background: { color: d.color, image: "", fit: "cover" }, size: { ...SCREENS.phone } };
+  const p = state.panel, d = designsOf(p)[at - 1];
+  return { widgets: PhoneDesigns.widgetsOf(d), background: { color: d.color, image: "", fit: "cover" }, size: { ...SCREENS[isPhone(p) ? "phone" : "wide"] }, look: isPhone(p) ? "" : "cards" };
 }
-function turnDesign(step) {
-  const p = state.panel, all = PhoneDesigns.DESIGNS.length + 1, d = state.design;
-  if (!p || !isPhone(p)) return;
+function turnDesign(step, undoable = true) {
+  const p = state.panel;
+  if (!p) return;
+  const all = designsOf(p).length + 1, d = state.design;
   const now = JSON.stringify(lookOf(p));
   if (d.at === 0 || now !== d.shown) d.own = now;
   let at = (d.at + step + all) % all;
   if (at === 0 && d.own === now) at = (at + step + all) % all; // (it is on the screen already)
-  remember();
+  if (undoable) remember();
   Object.assign(p, at ? designLook(at) : JSON.parse(d.own));
+  if (!p.look) delete p.look;
   d.at = at;
   d.shown = JSON.stringify(lookOf(p));
   state.selected = null;
@@ -306,9 +326,9 @@ function turnDesign(step) {
 }
 function designBar() {
   const p = state.panel, bar = $("designs"), d = state.design;
-  bar.hidden = !p || !isPhone(p) || state.mode !== "edit";
+  bar.hidden = !p || !!p.demo || state.mode !== "edit"; // (a simulated machine keeps its picture)
   if (bar.hidden) return;
-  const all = PhoneDesigns.DESIGNS, own = d.at === 0;
+  const all = designsOf(p), own = d.at === 0;
   const name = own ? (p.widgets.length ? "Your own" : "Empty") : all[d.at - 1].name;
   $("designName").replaceChildren(el("b", "", name), el("small", "", own ? `◀ ▶ ${all.length} ready-made designs` : `Design ${d.at} of ${all.length}`));
 }
@@ -366,6 +386,7 @@ async function settings() {
     form.append(bg);
     const color = field(bg, "Background colour", "color", p.background.color);
     const fit = select(bg, "Background picture", p.background.fit, { cover: "Fill the screen", contain: "Whole picture" });
+    const look = isPhone(p) ? null : select(form, "Look of the widgets", p.look || "", { "": "Classic", cards: "Rounded cards" });
     let image = p.background.image;
     const pic = el("div", "row");
     const choose = el("button", "", image ? "Change picture…" : "Choose a picture…");
@@ -394,11 +415,13 @@ async function settings() {
       broker: { url: url.value.trim(), username: user.value.trim(), password: pass.value, clearPassword: !!clear?.checked, hasPassword: p.broker.hasPassword },
       size: { w: Number(w.value) || p.size.w, h: Number(h.value) || p.size.h },
       background: { color: color.value, fit: fit.value, image },
+      ...(look?.value || p.look ? { look: look ? look.value : p.look } : {}),
     }));
   });
   if (!result) return;
   remember();
   Object.assign(state.panel, result);
+  if (!state.panel.look) delete state.panel.look;
   render();
   toast("Applied: Save to keep it");
 }
@@ -505,7 +528,8 @@ function connect() {
   const p = state.panel;
   if (!p?.id) return link("no panel", "");
   link("connecting…", "");
-  const es = (state.source = new EventSource(`/api/control-panels/${encodeURIComponent(p.id)}/live`));
+  const es = (state.source = new EventSource(`/api/${twoPhones ? twoPhones.base() : "control-panels/" + encodeURIComponent(p.id)}/live`));
+  es.onopen = () => state.source === es && twoPhones?.again();
   es.onmessage = (e) => {
     let ev;
     try {
@@ -514,6 +538,7 @@ function connect() {
       return;
     }
     if (state.source !== es) return;
+    if (twoPhones?.event(ev)) return;
     if (ev.kind === "broker") link(ev.message, ev.connected ? "ok" : "bad");
     else if (ev.kind === "value") {
       state.live.set(ev.topic, { payload: ev.payload, time: ev.time });
@@ -530,7 +555,7 @@ function connect() {
       refresh(ev.topic);
     } else if (ev.kind === "reload" || ev.kind === "deleted") {
       if (ev.kind === "deleted") toast("This panel was deleted.", true);
-      setTimeout(connect, 300);
+      setTimeout(async () => (!twoPhones?.me || (await twoPhones.reload())) && connect(), 300);
     }
   };
   es.onerror = () => state.source === es && link("connection to Microflow lost: retrying…", "bad");
@@ -543,9 +568,9 @@ function link(text, cls) {
 }
 function addPoint(w, topic, payload, time) {
   if (!w.read || topicOf(w, "read") !== topic) return;
-  const n = W.number(W.pick(payload, w.read.field));
+  const n = W.number(W.pick(payload, fieldOf(w)));
   if (n === null) return;
-  const k = `${topic}|${w.read.field}`;
+  const k = `${topic}|${fieldOf(w)}`;
   const h = state.history.get(k) || [];
   if (h.at(-1)?.[0] === time) return; // already from the server's history
   h.push([time, n]);
@@ -553,8 +578,11 @@ function addPoint(w, topic, payload, time) {
   state.history.set(k, h);
 }
 const deviceOf = (w, part) => w[part]?.device || state.panel.device;
+const fieldOf = (w) => (onBoard?.source(w) ? "" : w.read?.field || "");
 function topicOf(w, part) {
   const t = W.TYPES[w.type];
+  const pin = part === "read" && onBoard?.topic(w);
+  if (pin) return pin;
   const x = w[part];
   if (!x) return "";
   const dev = deviceOf(w, part);
@@ -578,20 +606,20 @@ function liveOf(w) {
   } else if (t.read === "value" && topic) {
     const got = state.live.get(topic);
     if (got) {
-      out.value = W.pick(got.payload, w.read.field);
+      out.value = W.pick(got.payload, fieldOf(w));
       out.on = W.isOn(out.value);
       out.time = got.time;
     }
-    if (w.type === "chart") out.history = state.history.get(`${topic}|${w.read.field}`) || [];
+    if (w.type === "chart") out.history = state.history.get(`${topic}|${fieldOf(w)}`) || [];
   }
   if (state.mode === "edit" && out.value === undefined && t.read === "value") {
     // Designing with no data yet: show a sample so the widget is visible.
     const p = W.propsOf(w);
     const mid = W.number(p.min) !== null && W.number(p.max) !== null ? (Number(p.min) + Number(p.max)) / 2 : 42;
     if (["gauge", "bar", "tank", "value", "slider", "setpoint"].includes(w.type)) out.value = mid;
-    const unit = isPhone(state.panel) && { "°C": 21.5, "%": 58, W: 640, V: 230, A: 2.8, kWh: 4.2, hPa: 1013, ppm: 620, lx: 420, "L/min": 12.5, L: 580, min: 15, s: 8 }[p.unit];
+    const unit = isCards(state.panel) && { "°C": 21.5, "%": 58, W: 640, V: 230, A: 2.8, kWh: 4.2, hPa: 1013, ppm: 620, lx: 420, "L/min": 12.5, L: 580, min: 15, s: 8 }[p.unit];
     if (unit) out.value = unit;
-    if (w.type === "switch" && isPhone(state.panel)) out.on = !!(out.value = (state.panel.widgets.indexOf(w) + 1) % 2);
+    if (w.type === "switch" && isCards(state.panel)) out.on = !!(out.value = (state.panel.widgets.indexOf(w) + 1) % 2);
     if (w.type === "chart" && !out.history?.length) {
       const now = Date.now(), step = (Number(p.span) || 120) * 20, base = unit || 42;
       out.history = Array.from({ length: 50 }, (_, i) => [now - (49 - i) * step, Math.round(base * (1 + 0.12 * Math.sin(i / 5) + 0.05 * Math.sin(i / 1.7)) * (base > 100 ? 1 : 10)) / (base > 100 ? 1 : 10)]);
@@ -604,7 +632,7 @@ function render() {
   const p = state.panel;
   $("empty").hidden = !!p;
   $("stage").hidden = !p;
-  $("savePanel").disabled = !p;
+  $("savePanel").disabled = !state.panel; // (with nothing to save it still shows the two addresses)
   $("settings").disabled = !p;
   $("appPanel").disabled = !p;
   $("morePanel").disabled = !p;
@@ -624,11 +652,14 @@ function render() {
   stage.style.height = p.size.h + "px";
   stage.style.backgroundColor = p.background.color;
   stage.classList.toggle("phone", isPhone(p));
-  // Light letters on a dark phone background (control.css).
+  stage.classList.toggle("cards", isCards(p));
+  // Light letters on a dark background (control.css).
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(p.background.color.slice(i, i + 2), 16));
-  stage.classList.toggle("night", isPhone(p) && r * 0.3 + g * 0.59 + b * 0.11 < 110);
-  $("stageWrap").style.background = isPhone(p) && state.mode === "run" ? p.background.color : "";
+  stage.classList.toggle("night", isCards(p) && r * 0.3 + g * 0.59 + b * 0.11 < 110);
+  $("stageWrap").style.background = isCards(p) && state.mode === "run" ? p.background.color : "";
   designBar();
+  onBoard?.button();
+  twoPhones?.show();
   $("shapePhone").setAttribute("aria-pressed", String(isPhone(p)));
   $("shapeWide").setAttribute("aria-pressed", String(!isPhone(p)));
   const parts = [];
@@ -650,15 +681,17 @@ function widgetEl(w) {
   const box = el("div", "widget t-" + w.type);
   box.dataset.id = w.id;
   Object.assign(box.style, { left: w.x + "px", top: w.y + "px", width: w.w + "px", height: w.h + "px" });
+  if (w.type === "lamp") box.style.setProperty("--lamp", W.propsOf(w).onColor);
   if (w.type === "button") box.style.setProperty("--n", w.label.length);
   if (w.id === state.selected) box.classList.add("selected");
-  const clickable = t.write && w.write?.topic && ["toggle", "press", "value", "send"].includes(t.write);
+  const clickable = t.write && (w.write?.topic || onBoard?.onPin(w) || twoPhones?.tests(w)) && ["toggle", "press", "value", "send"].includes(t.write);
   box.classList.toggle("clickable", !!clickable);
   const live = liveOf(w);
   // A lamp the board has said nothing about yet is not "Closed" or "Stopped".
   const quiet = state.mode === "run" && w.type === "lamp" && live.value === undefined && w.props?.offText;
   box.innerHTML = W.draw(quiet ? { ...w, props: { ...w.props, offText: "– no news yet" } } : w, live);
   if (state.mode === "edit") {
+    if (onBoard?.onPin(w)) box.dataset.pin = w.pin.kind === "alloff" ? "all off" : "GPIO " + w.pin.gpio;
     const h = el("span", "handle");
     h.title = "Drag to resize";
     box.append(h);
@@ -701,12 +734,12 @@ function fit() {
     const edge = isPhone(p) && innerWidth <= 600 ? 0 : 24;
     const across = (r.width - edge) / p.size.w, down = (r.height - edge) / p.size.h;
     // A panel for a phone, on a phone: as wide as the screen; a long one scrolls.
-    s = isPhone(p) && r.height > r.width && down < across * 0.8 ? across : Math.min(across, down);
+    s = isPhone(p) && (r.height > r.width || (twoPhones?.me && innerWidth <= 600)) && down < across * 0.8 ? across : Math.min(across, down);
     s = Math.max(0.2, Math.min(s, 3));
   } else {
     const r = wrap.getBoundingClientRect();
     s = Math.min(1, (r.width - 48) / p.size.w);
-    if (isPhone(p)) s = Math.max(0.6, Math.min(s, (r.height - 118) / SCREENS.phone.h)); // whole, with ◀ ▶ under it
+    if (!$("designs").hidden) s = Math.max(isPhone(p) ? 0.6 : 0.5, Math.min(s, (r.height - 118) / 720)); // whole, with ◀ ▶ under it
     s = Math.max(0.35, s);
   }
   stage.style.marginLeft = state.mode === "edit" ? Math.max(0, (wrap.clientWidth - 48 - p.size.w * s) / 2) + "px" : "";
@@ -730,7 +763,8 @@ function emptyCard() {
 // ── Run mode: using the widgets ──
 function wireRun(box, w) {
   const t = W.TYPES[w.type];
-  if (!t.write || !w.write?.topic) return;
+  const pin = !!onBoard?.onPin(w);
+  if (!t.write || (!w.write?.topic && !pin && !twoPhones?.tests(w))) return;
   if (t.write === "toggle") {
     box.onclick = attempt(async () => {
       const now = liveOf(w);
@@ -744,13 +778,15 @@ function wireRun(box, w) {
       b.setPointerCapture?.(e.pointerId);
       down = true;
       b.classList.add("down");
+      if (pin) onBoard.held.set(w.id, up);
       await use(w, { down: true });
     });
     const up = attempt(async () => {
       if (!down) return;
       down = false;
+      onBoard?.held.delete(w.id);
       b.classList.remove("down");
-      if (w.write.release) await use(w, { down: false });
+      if (pin ? w.pin.kind === "hold" && (onBoard.link?.ok || twoPhones?.canReach()) : w.write.release) await use(w, { down: false });
     });
     b.onpointerup = up;
     b.onpointercancel = up;
@@ -758,7 +794,13 @@ function wireRun(box, w) {
     const input = box.querySelector("input");
     const out = box.querySelector("output");
     const p = W.propsOf(w);
-    input.oninput = () => (out.textContent = W.fmt(input.value, p.decimals, p.unit));
+    let sent = 0;
+    input.oninput = () => {
+      out.textContent = W.fmt(input.value, p.decimals, p.unit);
+      if (!pin || !onBoard.link?.ok || dirty() || Date.now() - sent < 150) return;
+      sent = Date.now(); // by Bluetooth the board follows the finger
+      onBoard.use(w, { value: Number(input.value) });
+    };
     input.onpointerdown = () => (box.dataset.dragging = "1");
     input.onchange = attempt(async () => {
       delete box.dataset.dragging;
@@ -785,6 +827,9 @@ function wireRun(box, w) {
 // Sends through the server. revert: a toggle waits for the board's state (4 s).
 async function use(w, input, { revert = false, picture = "" } = {}) {
   if (dirty()) throw Error("Save the panel first: widgets send what the saved panel says.");
+  if (w.type === "camera" && twoPhones?.me && topicOf(w, "read") === "phone/cam") return twoPhones.lookNow();
+  const pin = !!onBoard?.onPin(w);
+  if (pin) onBoard.ready();
   if (revert || picture) {
     const before = state.live.get(topicOf(w, "read"))?.time || 0;
     state.pending.set(w.id, { from: before, picture, start: performance.now() });
@@ -801,7 +846,12 @@ async function use(w, input, { revert = false, picture = "" } = {}) {
     }, wait);
   }
   try {
-    await api(`control-panels/${encodeURIComponent(state.panel.id)}/send`, { widget: w.id, input });
+    const done = pin ? await onBoard.use(w, input) : await api(`${twoPhones ? twoPhones.base() : "control-panels/" + encodeURIComponent(state.panel.id)}/send`, { widget: w.id, input });
+    if (done?.test) {
+      state.pending.delete(w.id);
+      redraw(w);
+      twoPhones.tested(done);
+    }
   } catch (e) {
     state.pending.delete(w.id);
     redraw(w);
@@ -923,7 +973,7 @@ document.addEventListener("keydown", (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || $("dialog").open;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault();
-    if (state.panel) attempt(save)();
+    if (state.panel) $("savePanel").click();
     return;
   }
   if (e.key === "Escape" && document.body.classList.contains("full")) return setFull(false);
@@ -967,6 +1017,7 @@ function removeWidget(w) {
 function duplicate(w) {
   remember();
   const copy = { ...structuredClone(w), id: uid(), x: w.x + 20, y: w.y + 20 };
+  delete copy.pin; // (one pin, one widget)
   state.panel.widgets.splice(state.panel.widgets.indexOf(w) + 1, 0, copy);
   state.selected = copy.id;
   render();
@@ -990,7 +1041,7 @@ function liveText(w) {
   }
   const got = state.live.get(topic);
   if (!got) return "nothing received yet";
-  const v = t.read === "value" ? W.pick(got.payload, w.read.field) : got.payload;
+  const v = t.read === "value" ? W.pick(got.payload, fieldOf(w)) : got.payload;
   return `${typeof v === "object" ? JSON.stringify(v) : String(v)}   (${new Date(got.time).toLocaleTimeString()})`;
 }
 function inspector() {
@@ -1007,12 +1058,16 @@ function inspector() {
     box.replaceChildren(
       el("h2", "", p.name),
       el("p", "help", `${p.widgets.length} widget${p.widgets.length === 1 ? "" : "s"} · ${p.size.w}×${p.size.h} · board ${p.device || "(no Device ID yet)"}`),
-      el("p", "help", "Click a widget in the palette (or drag it onto the panel) to add it. Click a widget on the panel to set it up; drag to move, the orange corner to resize (Shift: no grid). Arrows nudge it, Delete removes it, Ctrl+D copies it, Ctrl+Z undoes."),
-      el("p", "help", "Board side: a Radio out publishes on microflow/<Device ID>/<topic> (retained); a Radio in on …/<topic>/set receives commands. ▶ Run uses the panel."),
     );
     const s = el("button", "", "⚙ Panel settings");
     s.onclick = attempt(settings);
     box.append(s);
+    onBoard?.panel(box);
+    box.append(
+      el("h4", "", "Help"),
+      el("p", "help", "Click a widget in the palette (or drag it onto the panel) to add it. Click a widget on the panel to set it up; drag to move, the orange corner to resize (Shift: no grid). Arrows nudge it, Delete removes it, Ctrl+D copies it, Ctrl+Z undoes."),
+      el("p", "help", "By MQTT, with a program of your own: a Radio out publishes on microflow/<Device ID>/<topic> (retained); a Radio in on …/<topic>/set receives commands. ▶ Run uses the panel."),
+    );
     return;
   }
   const t = W.TYPES[w.type];
@@ -1027,6 +1082,7 @@ function inspector() {
   const lab = field(box, "Label", "text", w.label);
   lab.maxLength = 80;
   lab.onchange = change((i) => (w.label = i.value), false);
+  onBoard?.widget(box, w, change);
   const geo = el("div", "row4");
   box.append(geo);
   for (const k of ["x", "y", "w", "h"]) {
@@ -1131,7 +1187,7 @@ function setMode(mode) {
   if (mode === "run") state.selected = null;
   if (mode === "run" && dirty()) toast("Unsaved changes: Save so that the controls send what you see.");
   render();
-  if (state.panel?.id) history.replaceState(null, "", "?panel=" + encodeURIComponent(state.panel.id) + (mode === "run" ? "&run" : ""));
+  if (state.panel?.id && !twoPhones?.me) history.replaceState(null, "", "?panel=" + encodeURIComponent(state.panel.id) + (mode === "run" ? "&run" : ""));
 }
 function setFull(on) {
   document.body.classList.toggle("full", on);
@@ -1155,7 +1211,8 @@ setInterval(() => {
 async function start() {
   $("panelPick").onchange = attempt((e) => open(e.target.value));
   $("newPanel").onclick = attempt(newPanel);
-  $("savePanel").onclick = attempt(save);
+  $("savePanel").onclick = attempt(() => (dirty() ? save(true) : twoPhones?.saved()));
+  if (twoPhones) $("phonesBtn").onclick = attempt(twoPhones.dialog);
   $("designPrev").onclick = () => turnDesign(-1);
   $("designNext").onclick = () => turnDesign(1);
   $("shapeWide").onclick = attempt(() => setScreen("wide"));
@@ -1167,11 +1224,13 @@ async function start() {
   $("morePanel").onclick = attempt(more);
   $("modeEdit").onclick = () => setMode("edit");
   $("modeRun").onclick = () => setMode("run");
+  if (onBoard) $("bleBtn").onclick = attempt(() => onBoard.connect());
   $("fullscreen").onclick = () => {
     if (state.mode !== "run") setMode("run");
     setFull(true);
   };
   palette();
+  if (twoPhones?.me) return twoPhones.start();
   try {
     await loadList();
   } catch (e) {

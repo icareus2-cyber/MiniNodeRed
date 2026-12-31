@@ -25,6 +25,10 @@
       <span id="dirty" class="dirty" hidden>unsaved</span>
       <span class="grow"></span>
       <span id="link" class="link-state" title="The panel's connection to its MQTT broker">no panel</span>
+      <span id="phonesHere" class="link-state" role="status" hidden></span>
+      <button id="phonesRef" type="button" hidden title="The reference number of this phone's connection" aria-pressed="false">№</button>
+      <button id="phonesBtn" type="button" hidden title="An address for each of two phones: the active one controls, the passive one stays beside the board">🔗 Two phones</button>
+      <button id="bleBtn" class="ble" type="button" hidden title="Connect the panel to its board by Bluetooth (Chrome, beside the board)">🔵 Connect the board</button>
       <button id="ioPins" hidden title="The board and the pins of the machine, on the right">🔌 I/O pins</button>
       <button id="pinDiagram" hidden title="A drawing of the board with every connection, to wire the machine or print">🗺 Pin diagram</button>
       <button id="appPanel" title="Make this panel a Windows program (.exe) for operators">⬇ App</button>
@@ -39,7 +43,7 @@
       <section id="stageWrap" class="stage-wrap">
         <div id="stage" class="stage"></div>
         <div id="empty" class="empty" hidden></div>
-        <div id="designs" class="designs" role="group" aria-label="Ready-made designs for a phone" hidden>
+        <div id="designs" class="designs" role="group" aria-label="Ready-made designs" hidden>
           <button id="designPrev" type="button" title="The design before this one" aria-label="The design before this one">◀</button>
           <span id="designName" role="status"></span>
           <button id="designNext" type="button" title="The next design" aria-label="The next design">▶</button>
