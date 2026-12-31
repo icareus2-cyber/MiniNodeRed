@@ -40,9 +40,10 @@ test("the kinds of connection: both languages, a page or “not ready yet”, an
   const { WAYS, WAY_WORDS } = require("../public/help/ways.js"), { INSTALLS } = require("../public/help/install.js");
   const pair = (t, where) => assert.ok(Array.isArray(t) && t.length === 2 && t.every((x) => typeof x === "string"), where);
   Object.values(WAY_WORDS).forEach((t) => pair(t, t[0]));
-  assert.equal(new Set(WAYS.map((w) => w.id)).size, 5);
+  assert.equal(new Set(WAYS.map((w) => w.id)).size, 6);
   for (const w of WAYS) {
     for (const t of [w.name, w.says, w.gpio, w.good, w.limits, ...w.steps, ...w.links.map((l) => l[2])]) pair(t, w.id);
+    if (w.soon) pair(w.soon, w.id);
     for (const [from, to] of w.links) assert.ok(w.nodes[from] && w.nodes[to], w.id);
     assert.equal(w.steps.length, w.links.filter((l) => l[3]).length, w.id + ": one step for each number in the picture");
     assert.equal(!!w.open, w.ready, w.id);

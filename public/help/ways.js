@@ -84,6 +84,23 @@ const WAYS = [
     limits: ["Needs WiFi (2.4 GHz) with internet at that place. The door has its own key.", "該處必須有可以上網的 WiFi（2.4 GHz）。門有自己的密碼。"],
     install: ["door-wifi"], open: "/robot.html?page=garage&way=mqtt",
   },
+  {
+    id: "sim", icons: ["phone", "server", "sim", "car"], ready: false,
+    name: ["Phone to a board with its own SIM card", "手機控制自備 SIM 卡的電路板"],
+    says: ["For a car or a place without WiFi: the board has 4G and GPS itself. No second phone.", "適合汽車或沒有 WiFi 的地方：電路板本身已有 4G 和 GPS，不需要第二部手機。"],
+    zones: [[338, 50, 290, 236, ["Anywhere with a 4G signal", "任何有 4G 訊號的地方"]]],
+    nodes: { you: ["phone", 65, 165, ["You", "您"]], server: ["server", 225, 165, ["Server\n+ broker", "伺服器\n+ broker"]], sim: ["sim", 412, 165, ["LILYGO\nT-SIM7670G S3", "LILYGO\nT-SIM7670G S3"]], out: ["car", 565, 165, ["Car: horn,\nlight, sensor", "汽車：喇叭、\n燈、感測器"]] },
+    links: [["you", "server", ["Internet", "網路"], 1], ["server", "sim", ["4G", "4G"], 1], ["sim", "out", ["GPIO", "GPIO"], 1]],
+    steps: [
+      ["You open the page: it shows the last place the server knows, and passes your orders on.", "您開啟網頁，頁面會顯示伺服器所知的最後位置，並轉達您的指令。"],
+      ["The board goes online with its own SIM card, sends its GPS position and fetches the orders. In between it sleeps, to spare the battery.", "電路板使用自己的 SIM 卡上網，送出 GPS 位置並取得指令。其餘時間進入休眠，以節省電池。"],
+      ["It switches its pins, and a motion sensor can wake it when the car is moved.", "它會切換接腳；汽車被移動時，動作感測器可以將它喚醒。"],
+    ],
+    gpio: ["Yes, on the board's own pins. No WiFi, no Bluetooth.", "有，直接使用電路板自己的接腳，不需要 WiFi 或藍牙。"],
+    good: ["Finding a car, a trailer or a boat; a shed or a field without WiFi. It starts by itself when the power comes back, which a phone does not.", "尋找汽車、拖車或船隻，以及沒有 WiFi 的倉庫或田地。恢復供電後會自動啟動，手機則不會。"],
+    limits: ["Needs a data SIM card with a monthly plan; ask the carrier whether it accepts the SIM7670G. The GPS antenna must see the sky, and in an underground car park there is no position. In a car: a fuse close to the battery, a 12 V to 5 V converter made for cars, and a cut-off at low voltage. Never use it to stop a running engine.", "需要有月費數據計劃的 SIM 卡，請先向電訊商確認是否接受 SIM7670G。GPS 天線必須朝向天空，地下停車場無法定位。安裝在汽車時，必須在電池附近加裝保險絲，使用汽車專用的 12 V 轉 5 V 模組，並設有低電壓自動斷電。切勿用來關閉行駛中的引擎。"],
+    soon: ["Microflow cannot make the program for this board yet: the 4G and GPS parts have to be written and tried on a real board first. Look for the version “S3 Standard”: it uses the least power asleep and has a camera connector.", "Microflow 尚未能為這塊電路板產生程式：必須先編寫 4G 和 GPS 零件，並在實際的電路板上測試。選購時請留意「S3 Standard」版本：休眠時最省電，並設有鏡頭接口。"],
+  },
 ];
 const WAY_WORDS = {
   press: ["Orders", "指令"], back: ["Picture, answers", "畫面、回應"],
@@ -100,6 +117,8 @@ else {
     camera: '<rect x="-23" y="-40" width="46" height="80" rx="8" fill="#23332c"/><rect x="-18" y="-31" width="36" height="58" rx="2" fill="#bfe0f2"/><path d="M-18 14 -6 0 2 9 9 2 18 14V27H-18Z" fill="#7fae86"/><circle cy="-12" r="9" fill="#23332c"/><circle cy="-12" r="5" fill="#6db3dd"/><circle cy="33.5" r="3" fill="#dff1d3"/>',
     server: '<g stroke="#fff" stroke-width="2"><rect x="-36" y="-37" width="72" height="24" rx="5" fill="#1f6b52"/><rect x="-36" y="-12" width="72" height="24" rx="5" fill="#1f6b52"/><rect x="-36" y="13" width="72" height="24" rx="5" fill="#1f6b52"/></g><g fill="#c3e7aa"><circle cx="-25" cy="-25" r="4"/><circle cx="-25" r="4"/><circle cx="-25" cy="25" r="4"/></g><g stroke="#8fc3a6" stroke-width="3"><path d="M-10-25H26M-10 0H26M-10 25H26"/></g>',
     esp: `<g fill="#c9a24a">${[-24, -12, 0, 12, 24].map((y) => `<rect x="-36" y="${y - 3}" width="72" height="6"/>`).join("")}</g><rect x="-29" y="-38" width="58" height="76" rx="5" fill="#17212b"/><rect x="-20" y="-16" width="40" height="36" rx="2" fill="#b9c1c6"/><path d="M-19-22V-32H-9V-25H1V-32H11V-25H19V-32" fill="none" stroke="#e0b64a" stroke-width="3"/><rect x="-9" y="27" width="18" height="11" rx="2" fill="#8b959b"/>`,
+    sim: `<path d="M22-30V-50" stroke="#23332c" stroke-width="5" stroke-linecap="round"/><path d="M30-54q5 6 0 12M37-58q9 10 0 20" stroke="#d9480f" stroke-width="3" stroke-linecap="round"/><g fill="#c9a24a">${[-24, -12, 0, 12, 24].map((y) => `<rect x="-36" y="${y - 3}" width="72" height="6"/>`).join("")}</g><rect x="-29" y="-38" width="58" height="76" rx="5" fill="#17212b"/><rect x="-21" y="-30" width="42" height="25" rx="2" fill="#b9c1c6"/><path d="M-15 3H8L16 11V31H-15Z" fill="#f4f1e6"/><rect x="-8" y="13" width="16" height="12" rx="2" fill="#e0b64a"/>`,
+    car: '<path d="M-40 8Q-40-6-26-8L-14-26H14L27-8Q40-6 40 8V18H-40Z" fill="#2b7fc0"/><path d="M-17-9-9-20H-2V-9ZM3-9V-20H11L18-9Z" fill="#dff1f9"/><g fill="#23332c"><circle cx="-22" cy="19" r="10"/><circle cx="22" cy="19" r="10"/></g><g fill="#b9c1c6"><circle cx="-22" cy="19" r="4"/><circle cx="22" cy="19" r="4"/></g>',
     motor: '<circle r="33" fill="#3b4a43"/><circle r="22" fill="#b9c1c6"/><g stroke="#3b4a43" stroke-width="5"><path d="M0-22V22M-19-11 19 11M-19 11 19-11"/></g><circle r="7" fill="#e2892b"/>',
     door: '<path d="M-38-14 0-40 38-14V38H-38Z" fill="#c98f62"/><rect x="-28" y="-8" width="56" height="46" fill="#f7f7f4"/><path d="M-28 4H28M-28 15H28M-28 26H28" stroke="#a5a196" stroke-width="3"/>',
   };
@@ -187,7 +206,7 @@ else {
         a.href = w.open;
         a.target = "_top"; // floating: the page under the help changes, the help stays
         go.append(a);
-      } else go.append(el("b", WAY_WORDS.soon));
+      } else go.append(el("b", WAY_WORDS.soon), ...(w.soon ? [el("span", w.soon)] : []));
       part.append(go);
       shown.push([w, card, part]);
       cards.append(card);

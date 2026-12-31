@@ -8,7 +8,13 @@ Something broke? Find the last step that still worked. Not committed yet: put ba
 of the step after it, from the folder in its last column. Committed: that commit's code.
 Say the number to Claude, for example "go back to 50.1" or "go back to 49".
 
-## Update 54 · 2026-12-30 · not committed yet
+## Update 55 · 2026-12-31 · not committed yet
+
+| Step | Time | What | The files before it |
+| --- | --- | --- | --- |
+| 55.1 | 09:09 (31 Dec) | **A sixth kind of connection in the help: a board with its own SIM card** (LILYGO T-SIM7670G S3, 4G and GPS, for a car): card, moving picture, what to mind, and a row in the comparison. Marked “Not ready yet”: Microflow cannot make its program yet. Refresh the page is enough. (`public/help/ways.js`, `public/help/help.js`) | `_to_delete/before-step94` |
+
+## Update 54 · 2026-12-30 · `c4782e6`
 
 | Step | Time | What | The files before it |
 | --- | --- | --- | --- |

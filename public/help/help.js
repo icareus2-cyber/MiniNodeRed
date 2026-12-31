@@ -12,6 +12,7 @@ const HELP = [
       [["Phone to ESP32, at home (#83)", "手機控制 ESP32，家中（#83）"], ["–", "–"], ["✓", "✓"], ["–", "–"], ["✓", "✓"], ["–", "–"]],
       [["Phone to ESP32, anywhere (#80)", "手機控制 ESP32，任何地方（#80）"], ["✓", "✓"], ["–", "–"], ["–", "–"], ["✓", "✓"], ["–", "–"]],
       [["Phone and ESP32, each on WiFi (#81)", "手機與 ESP32，各自使用 WiFi（#81）"], ["✓", "✓"], ["–", "–"], ["✓", "✓"], ["✓", "✓"], ["–", "–"]],
+      [["Phone to a board with its own SIM card (not ready yet)", "手機控制自備 SIM 卡的電路板（尚未完成）"], ["✓", "✓"], ["–", "–"], ["–", "–"], ["✓", "✓"], ["–", "–"]],
     ]],
     ["p", ["Control panels with gauges, tanks and charts are on the tab More screens.", "有儀表、水箱和圖表的控制畫面，在「More screens」分頁。"]],
   ]],
